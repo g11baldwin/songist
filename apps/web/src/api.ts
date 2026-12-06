@@ -39,6 +39,22 @@ export function analysisJsonUrl(id: string): string {
   return `/api/jobs/${id}/analysis.json`;
 }
 
+export function stemUrl(id: string, name: string): string {
+  return `/api/jobs/${id}/stems/${name}.wav`;
+}
+
+export async function startStems(id: string): Promise<AnalysisJob> {
+  const res = await fetch(`/api/jobs/${id}/stems/start`, { method: "POST" });
+  if (!res.ok) throw new Error(await readError(res));
+  return res.json();
+}
+
+export async function skipStems(id: string): Promise<AnalysisJob> {
+  const res = await fetch(`/api/jobs/${id}/stems/skip`, { method: "POST" });
+  if (!res.ok) throw new Error(await readError(res));
+  return res.json();
+}
+
 export type InboxTrack = {
   filename: string;
   bytes: number;
@@ -51,8 +67,27 @@ export type Inbox = {
   tracks: InboxTrack[];
 };
 
+export type Health = {
+  ok: boolean;
+  engine: string;
+  version: string;
+  stems: {
+    available: boolean;
+    device: string;
+    model: string;
+    cpuSlow: boolean;
+    warning: string | null;
+  };
+};
+
 export async function getInbox(): Promise<Inbox> {
   const res = await fetch("/api/inbox");
+  if (!res.ok) throw new Error(await readError(res));
+  return res.json();
+}
+
+export async function getHealth(): Promise<Health> {
+  const res = await fetch("/api/health");
   if (!res.ok) throw new Error(await readError(res));
   return res.json();
 }

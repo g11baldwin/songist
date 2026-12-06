@@ -3,7 +3,6 @@ from __future__ import annotations
 import secrets
 import shutil
 import threading
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -12,11 +11,21 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from .config import ALLOWED_EXTENSIONS, DATA_DIR, INBOX_DIR, MAX_UPLOAD_BYTES, PROJECT_UPLOADS
+from .config import (
+    ALLOWED_EXTENSIONS,
+    DATA_DIR,
+    ENGINE_VERSION,
+    INBOX_DIR,
+    MAX_UPLOAD_BYTES,
+    PROJECT_UPLOADS,
+    STEM_NAMES,
+)
 from .decode import extension_ok
 from .inbox import list_tracks, resolve_track, sync_inbox
 from .jobs import analysis_path, job_dir, new_document, read_document, write_document
-from .pipeline import run_job
+from .modules.stems import stems_runtime
+from .pipeline import skip_stems
+from .workers import shutdown_workers, submit_fast, submit_stems
 
 CONTENT_TYPES = {
     ".wav": "audio/wav",
@@ -27,7 +36,6 @@ CONTENT_TYPES = {
     ".aac": "audio/aac",
 }
 
-executor = ThreadPoolExecutor(max_workers=1)
 _stop_watch = threading.Event()
 
 
@@ -51,10 +59,10 @@ async def lifespan(_app: FastAPI):
     thread.start()
     yield
     _stop_watch.set()
-    executor.shutdown(wait=False)
+    shutdown_workers()
 
 
-app = FastAPI(title="Songist analyze", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="Songist analyze", version=ENGINE_VERSION, lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -67,9 +75,30 @@ class InboxJobRequest(BaseModel):
     filename: str
 
 
+def _create_job_from_file(source: Path, filename: str) -> dict:
+    job_id = "job_" + secrets.token_hex(6)
+    dest_dir = job_dir(job_id)
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    original = dest_dir / f"original{source.suffix.lower()}"
+    if source.resolve() != original.resolve():
+        shutil.copy2(source, original)
+    if original.stat().st_size == 0:
+        raise HTTPException(status_code=400, detail="Empty file")
+    doc = new_document(job_id, filename)
+    write_document(job_id, doc)
+    submit_fast(job_id, original)
+    return doc
+
+
 @app.get("/health")
 def health() -> dict:
-    return {"ok": True, "engine": "songist-analyze", "version": "0.1.0"}
+    runtime = stems_runtime()
+    return {
+        "ok": True,
+        "engine": "songist-analyze",
+        "version": ENGINE_VERSION,
+        "stems": runtime,
+    }
 
 
 @app.get("/inbox")
@@ -89,19 +118,7 @@ def create_job_from_inbox(body: InboxJobRequest) -> dict:
         raise HTTPException(status_code=404, detail="Track not found in the VM inbox") from None
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
-
-    filename = source.name
-    job_id = "job_" + secrets.token_hex(6)
-    dest_dir = job_dir(job_id)
-    dest_dir.mkdir(parents=True, exist_ok=True)
-    original = dest_dir / f"original{source.suffix.lower()}"
-    shutil.copy2(source, original)
-    if original.stat().st_size == 0:
-        raise HTTPException(status_code=400, detail="Empty file")
-    doc = new_document(job_id, filename)
-    write_document(job_id, doc)
-    executor.submit(run_job, job_id, original)
-    return doc
+    return _create_job_from_file(source, source.name)
 
 
 @app.post("/jobs")
@@ -143,7 +160,7 @@ async def create_job(file: UploadFile = File(...)) -> dict:
 
     doc = new_document(job_id, filename)
     write_document(job_id, doc)
-    executor.submit(run_job, job_id, original)
+    submit_fast(job_id, original)
     return doc
 
 
@@ -153,6 +170,40 @@ def get_job(job_id: str) -> dict:
     if doc is None:
         raise HTTPException(status_code=404, detail="Job not found")
     return doc
+
+
+@app.post("/jobs/{job_id}/stems/start")
+def start_stems(job_id: str) -> dict:
+    doc = read_document(job_id)
+    if doc is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+    stems = (doc.get("analyses") or {}).get("stems") or {}
+    status = stems.get("status")
+    if status == "running":
+        return doc
+    if status == "complete":
+        return doc
+    if doc.get("status") not in {"complete", "running"}:
+        raise HTTPException(status_code=409, detail="Fast analysis has not finished")
+    runtime = stems_runtime()
+    if not runtime["available"]:
+        raise HTTPException(
+            status_code=503,
+            detail="Demucs is not installed. pip install -r requirements-stems.txt",
+        )
+    submit_stems(job_id)
+    return read_document(job_id) or doc
+
+
+@app.post("/jobs/{job_id}/stems/skip")
+def skip_stems_endpoint(job_id: str) -> dict:
+    doc = read_document(job_id)
+    if doc is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+    stems = (doc.get("analyses") or {}).get("stems") or {}
+    if stems.get("status") == "complete":
+        return doc
+    return skip_stems(job_id)
 
 
 @app.get("/jobs/{job_id}/audio")
@@ -170,6 +221,16 @@ def get_audio(job_id: str):
         media_type=media,
         filename=doc["audio"]["filename"],
     )
+
+
+@app.get("/jobs/{job_id}/stems/{name}.wav")
+def get_stem_wav(job_id: str, name: str):
+    if name not in STEM_NAMES:
+        raise HTTPException(status_code=404, detail="Unknown stem")
+    path = job_dir(job_id) / "stems" / f"{name}.wav"
+    if not path.exists():
+        raise HTTPException(status_code=404, detail="Stem not ready")
+    return FileResponse(path, media_type="audio/wav", filename=f"{name}.wav")
 
 
 @app.get("/jobs/{job_id}/spectrogram.png")

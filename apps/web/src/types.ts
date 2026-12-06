@@ -4,6 +4,7 @@ export type ModuleStatus = "pending" | "running" | "complete" | "skipped" | "fai
 export type EngineInfo = {
   name: string;
   version: string;
+  device?: string;
 };
 
 export type Band = {
@@ -52,12 +53,43 @@ export type LoudnessPayload = {
   truePeakDbtp: number | null;
 };
 
+export type StemName = "vocals" | "drums" | "bass" | "other";
+
+export type StemsPayload = {
+  names: StemName[];
+  files: Record<StemName, string>;
+  sampleRate: number;
+  disclaimer: string;
+};
+
+export type InstrumentationItem = {
+  id: StemName;
+  present: boolean;
+  confidence: number;
+  pan: number;
+  energyRatio: number;
+  rmsDb: number;
+};
+
+export type InstrumentationPayload = {
+  present: InstrumentationItem[];
+};
+
+export type VocalsPayload = {
+  present: boolean;
+  label: "vocal" | "instrumental";
+  energyRatio: number;
+  rmsDb: number;
+};
+
 export type Module<T> = {
   status: ModuleStatus;
   confidence: number | null;
   engine: EngineInfo | null;
   payload: T | null;
   error?: string;
+  cpuSlow?: boolean;
+  warning?: string;
 };
 
 export type AnalysisJob = {
@@ -75,6 +107,9 @@ export type AnalysisJob = {
   };
   engine: {
     version: string;
+    stemsDevice?: string;
+    stemsCpuSlow?: boolean;
+    stemsAvailable?: boolean;
     modules: { name: string; version: string; status: ModuleStatus }[];
   };
   analyses: {
@@ -83,9 +118,11 @@ export type AnalysisJob = {
     key: Module<KeyPayload>;
     stereo: Module<StereoPayload>;
     loudness: Module<LoudnessPayload>;
-    stems: null;
-    instrumentation: null;
-    vocals: null;
+    stems: Module<StemsPayload> | null;
+    instrumentation: Module<InstrumentationPayload> | null;
+    vocals: Module<VocalsPayload> | null;
     lyrics: null;
   };
 };
+
+export const STEM_NAMES: StemName[] = ["vocals", "drums", "bass", "other"];
