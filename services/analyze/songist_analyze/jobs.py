@@ -1,0 +1,105 @@
+from __future__ import annotations
+
+import json
+import threading
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from .config import DATA_DIR, ENGINE_VERSION
+
+
+_lock = threading.Lock()
+
+MODULE_NAMES = ("frequencyTimeline", "tempo", "key", "stereo", "loudness")
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+
+
+def job_dir(job_id: str) -> Path:
+    return DATA_DIR / job_id
+
+
+def analysis_path(job_id: str) -> Path:
+    return job_dir(job_id) / "analysis.json"
+
+
+def pending_module() -> dict[str, Any]:
+    return {
+        "status": "pending",
+        "confidence": None,
+        "engine": None,
+        "payload": None,
+    }
+
+
+def new_document(job_id: str, filename: str) -> dict[str, Any]:
+    return {
+        "id": job_id,
+        "createdAt": utc_now(),
+        "status": "queued",
+        "error": None,
+        "audio": {
+            "filename": filename,
+            "durationSec": None,
+            "sampleRate": None,
+            "channels": None,
+            "format": Path(filename).suffix.lstrip(".").lower() or None,
+            "checksumSha256": None,
+        },
+        "engine": {
+            "version": ENGINE_VERSION,
+            "modules": [
+                {"name": name, "version": ENGINE_VERSION, "status": "pending"}
+                for name in MODULE_NAMES
+            ],
+        },
+        "analyses": {
+            "frequencyTimeline": pending_module(),
+            "tempo": pending_module(),
+            "key": pending_module(),
+            "stereo": pending_module(),
+            "loudness": pending_module(),
+            "stems": None,
+            "instrumentation": None,
+            "vocals": None,
+            "lyrics": None,
+        },
+    }
+
+
+def write_document(job_id: str, doc: dict[str, Any]) -> None:
+    path = analysis_path(job_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".json.tmp")
+    with _lock:
+        tmp.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+        tmp.replace(path)
+
+
+def read_document(job_id: str) -> dict[str, Any] | None:
+    path = analysis_path(job_id)
+    if not path.exists():
+        return None
+    with _lock:
+        return json.loads(path.read_text(encoding="utf-8"))
+
+
+def update_document(job_id: str, mutator) -> dict[str, Any]:
+    with _lock:
+        path = analysis_path(job_id)
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        mutator(doc)
+        tmp = path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(doc, indent=2), encoding="utf-8")
+        tmp.replace(path)
+        return doc
+
+
+def set_module_engine_status(doc: dict[str, Any], name: str, status: str) -> None:
+    for module in doc["engine"]["modules"]:
+        if module["name"] == name:
+            module["status"] = status
+            break

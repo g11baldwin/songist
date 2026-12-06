@@ -1,0 +1,462 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { analysisJsonUrl, audioUrl, createJob, createJobFromInbox, getInbox, getJob, spectrogramUrl } from "./api";
+import type { Inbox } from "./api";
+import type { AnalysisJob, Band } from "./types";
+
+const ACCEPT = ".wav,.flac,.mp3,.m4a,.ogg,.aac,audio/wav,audio/flac,audio/mpeg,audio/mp4,audio/ogg,audio/aac";
+
+function fmtTime(sec: number): string {
+  if (!Number.isFinite(sec) || sec < 0) return "0:00";
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return `${m}:${s.toString().padStart(2, "0")}`;
+}
+
+function pct(value: number | null | undefined): string {
+  if (value == null) return "—";
+  return `${Math.round(value * 100)}%`;
+}
+
+function bandAtTime(band: Band, timeHopSec: number, currentTime: number): number {
+  if (!band.dbOverTime.length) return -80;
+  const idx = Math.min(
+    band.dbOverTime.length - 1,
+    Math.max(0, Math.round(currentTime / Math.max(timeHopSec, 0.001))),
+  );
+  return band.dbOverTime[idx];
+}
+
+function dbToHeight(db: number): number {
+  const min = -70;
+  const max = -5;
+  return Math.max(6, Math.min(100, ((db - min) / (max - min)) * 100));
+}
+
+function fmtBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export default function App() {
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const specRef = useRef<HTMLDivElement | null>(null);
+  const fileRef = useRef<HTMLInputElement | null>(null);
+  const [job, setJob] = useState<AnalysisJob | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [over, setOver] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [inbox, setInbox] = useState<Inbox | null>(null);
+
+  const ready = job?.status === "complete";
+  const analyzing = job?.status === "queued" || job?.status === "running";
+  const durationSec = duration || job?.audio.durationSec || 0;
+
+  const beginJob = useCallback(async (runner: () => Promise<AnalysisJob>) => {
+    setError(null);
+    setJob(null);
+    setPlaying(false);
+    setCurrentTime(0);
+    setDuration(0);
+    setBusy(true);
+    try {
+      setJob(await runner());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Upload failed");
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
+  const upload = useCallback(
+    async (file: File) => {
+      await beginJob(() => createJob(file));
+    },
+    [beginJob],
+  );
+
+  const pickInbox = useCallback(
+    async (filename: string) => {
+      await beginJob(() => createJobFromInbox(filename));
+    },
+    [beginJob],
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    const tick = async () => {
+      try {
+        const next = await getInbox();
+        if (!cancelled) setInbox(next);
+      } catch {
+        /* inbox is optional until the API is up */
+      }
+    };
+    void tick();
+    const handle = window.setInterval(tick, 2000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(handle);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!job || (job.status !== "queued" && job.status !== "running")) return;
+    const id = job.id;
+    let cancelled = false;
+    const tick = async () => {
+      try {
+        const next = await getJob(id);
+        if (!cancelled) setJob(next);
+        if (next.status === "failed") {
+          setError(next.error ?? "Analysis failed");
+        }
+      } catch (err) {
+        if (!cancelled) setError(err instanceof Error ? err.message : "Polling failed");
+      }
+    };
+    const handle = window.setInterval(tick, 700);
+    void tick();
+    return () => {
+      cancelled = true;
+      window.clearInterval(handle);
+    };
+  }, [job?.id, job?.status]);
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio || !ready || !job) return;
+    audio.src = audioUrl(job.id);
+    const onTime = () => setCurrentTime(audio.currentTime);
+    const onMeta = () => setDuration(audio.duration || job.audio.durationSec || 0);
+    const onPlay = () => setPlaying(true);
+    const onPause = () => setPlaying(false);
+    audio.addEventListener("timeupdate", onTime);
+    audio.addEventListener("loadedmetadata", onMeta);
+    audio.addEventListener("play", onPlay);
+    audio.addEventListener("pause", onPause);
+    audio.addEventListener("ended", onPause);
+    return () => {
+      audio.removeEventListener("timeupdate", onTime);
+      audio.removeEventListener("loadedmetadata", onMeta);
+      audio.removeEventListener("play", onPlay);
+      audio.removeEventListener("pause", onPause);
+      audio.removeEventListener("ended", onPause);
+    };
+  }, [ready, job]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.code !== "Space") return;
+      const tag = (event.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA") return;
+      event.preventDefault();
+      const audio = audioRef.current;
+      if (!audio || !ready) return;
+      if (audio.paused) void audio.play();
+      else audio.pause();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [ready]);
+
+  const seek = (clientX: number) => {
+    const el = specRef.current;
+    const audio = audioRef.current;
+    if (!el || !audio || !durationSec) return;
+    const rect = el.getBoundingClientRect();
+    const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+    const next = ratio * durationSec;
+    audio.currentTime = next;
+    setCurrentTime(next);
+  };
+
+  const tempo = job?.analyses.tempo;
+  const key = job?.analyses.key;
+  const stereo = job?.analyses.stereo;
+  const loudness = job?.analyses.loudness;
+  const freq = job?.analyses.frequencyTimeline;
+  const beats = tempo?.payload?.beatTimesSec ?? [];
+  const playheadPct = durationSec > 0 ? (currentTime / durationSec) * 100 : 0;
+
+  const moduleLine = useMemo(() => {
+    if (!job) return "";
+    if (job.status === "complete") return "Analysis complete";
+    if (job.status === "failed") return job.error ?? "Failed";
+    const running = job.engine.modules.find((m) => m.status === "running");
+    const pending = job.engine.modules.filter((m) => m.status === "pending").length;
+    if (running) return `Running ${running.name} · ${pending} left`;
+    return "Queued…";
+  }, [job]);
+
+  return (
+    <div className="app">
+      <header className="top">
+        <div>
+          <h1 className="wordmark">
+            Son<span>gist</span>
+          </h1>
+          <p className="tag">Upload a mix. Read the room it was mixed in.</p>
+        </div>
+        <button className="upload" type="button" onClick={() => fileRef.current?.click()} disabled={busy || analyzing}>
+          Open file on this VM
+        </button>
+        <input
+          ref={fileRef}
+          className="file-input"
+          type="file"
+          accept={ACCEPT}
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) void upload(file);
+            e.target.value = "";
+          }}
+        />
+      </header>
+
+      {!job && (
+        <div
+          className={`drop ${over ? "over" : ""}`}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setOver(true);
+          }}
+          onDragLeave={() => setOver(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setOver(false);
+            const file = e.dataTransfer.files[0];
+            if (file) void upload(file);
+          }}
+          onClick={() => fileRef.current?.click()}
+        >
+          <h2>Open a file on this VM</h2>
+          <p>wav · flac · mp3 · m4a · ogg · aac · up to 8 minutes · Try Live file picker</p>
+        </div>
+      )}
+
+      <section className="inbox">
+        <header>
+          <h3>Tracks on this VM</h3>
+          {inbox && <span className="path">{inbox.inboxPath}</span>}
+        </header>
+        <p className="hint">
+          Drop a song into the Project folder{" "}
+          <code>{inbox?.dropPath ?? "/cursor/stores/bc-644e54a2-d94c-4379-ae4f-cd8684fd374f/media/uploads"}</code>
+          . It is copied here and listed below. Or use <strong>Open file on this VM</strong> and pick it from{" "}
+          <code>{inbox?.inboxPath ?? "~/Songist-Uploads"}</code>.
+        </p>
+        {(inbox?.tracks ?? []).length === 0 ? (
+          <p className="hint">No audio in the inbox yet.</p>
+        ) : (
+          <ul>
+            {(inbox?.tracks ?? []).map((track) => (
+              <li key={track.filename}>
+                <div>
+                  <strong>{track.filename}</strong>
+                  <span>{fmtBytes(track.bytes)}</span>
+                </div>
+                <button
+                  type="button"
+                  className="upload"
+                  disabled={busy || analyzing}
+                  onClick={() => void pickInbox(track.filename)}
+                >
+                  Analyze
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {error && <div className="error">{error}</div>}
+      {job && <div className="status">{moduleLine}</div>}
+
+      {job && (
+        <section className="stage">
+          <div className="spec-wrap">
+            <div className="freq-axis">
+              <span>20 kHz</span>
+              <span>2 kHz</span>
+              <span>200 Hz</span>
+              <span>20 Hz</span>
+            </div>
+            <div
+              className="spec"
+              ref={specRef}
+              onClick={(e) => seek(e.clientX)}
+            >
+              {ready && freq?.status === "complete" ? (
+                <img src={spectrogramUrl(job.id)} alt="Log-frequency spectrogram" />
+              ) : (
+                <div style={{ height: 280 }} />
+              )}
+              {ready &&
+                beats.map((t, i) => (
+                  <div
+                    key={`${t}-${i}`}
+                    className={`beat ${i % 4 === 0 ? "down" : ""}`}
+                    style={{ left: `${(t / (durationSec || 1)) * 100}%` }}
+                  />
+                ))}
+              <div className="playhead" style={{ left: `${playheadPct}%` }} />
+            </div>
+          </div>
+          <div className="transport">
+            <button
+              className="play"
+              type="button"
+              disabled={!ready}
+              onClick={() => {
+                const audio = audioRef.current;
+                if (!audio) return;
+                if (audio.paused) void audio.play();
+                else audio.pause();
+              }}
+            >
+              {playing ? "❚❚" : "▶"}
+            </button>
+            <div className="time">
+              {fmtTime(currentTime)} / {fmtTime(durationSec)}
+            </div>
+            <div className="filename">{job.audio.filename}</div>
+            <div className="meta">
+              {job.audio.sampleRate ? `${job.audio.sampleRate} Hz` : ""}{" "}
+              {job.audio.channels ? `· ${job.audio.channels} ch` : ""}
+            </div>
+          </div>
+        </section>
+      )}
+
+      <audio ref={audioRef} preload="metadata" />
+
+      {job && (
+        <div className="grid">
+          <article className="card">
+            <h3>Frequency</h3>
+            <div className="bands">
+              {(freq?.payload?.bands ?? []).map((band) => {
+                const db = bandAtTime(band, freq?.payload?.timeHopSec ?? 0.1, currentTime);
+                return (
+                  <div className="band" key={band.name}>
+                    <div className="col">
+                      <div className="fill" style={{ height: `${dbToHeight(db)}%` }} />
+                    </div>
+                    <span>{band.name}</span>
+                  </div>
+                );
+              })}
+            </div>
+            <p className="hint">Log-frequency spectrogram from the analysis engine, not a browser guess.</p>
+          </article>
+
+          <article className="card">
+            <h3>Tempo</h3>
+            <div className="value">
+              {tempo?.payload?.bpm ?? "—"}
+              <small>BPM</small>
+            </div>
+            <p className="hint">Confidence {pct(tempo?.confidence)}</p>
+            {tempo?.payload && !tempo.payload.constant && (
+              <p className="warn">Unstable tempo — showing a single BPM anyway.</p>
+            )}
+            {!!tempo?.payload?.octaveCandidates.length && (
+              <p className="hint">
+                2×/0.5× candidates: {tempo.payload.octaveCandidates.map((n) => `${n}`).join(" · ")}
+              </p>
+            )}
+          </article>
+
+          <article className="card">
+            <h3>Key</h3>
+            <div className="value">
+              {key?.payload ? `${key.payload.key} ${key.payload.scale}` : "—"}
+            </div>
+            <p className="hint">Confidence {pct(key?.confidence)} · estimate, not a guarantee</p>
+            {key?.payload?.alternate && (
+              <p className="hint">
+                Relative: {key.payload.alternate.key} {key.payload.alternate.scale}
+              </p>
+            )}
+          </article>
+
+          <article className="card">
+            <h3>Loudness</h3>
+            <div className="value">
+              {loudness?.payload?.integratedLufs ?? "—"}
+              <small>LUFS</small>
+            </div>
+            <p className="hint">
+              True peak {loudness?.payload?.truePeakDbtp ?? "—"} dBTP · ITU-R BS.1770
+            </p>
+          </article>
+        </div>
+      )}
+
+      {job && (
+        <article className="card" style={{ marginTop: 12 }}>
+          <h3>Stereo image</h3>
+          {stereo?.payload?.width == null ? (
+            <p className="hint">Mono source — width, balance, and phase are null.</p>
+          ) : (
+            <>
+              <div className="meter">
+                <div className="meter-label">
+                  <span>Width</span>
+                  <span>{stereo.payload.width.toFixed(2)}</span>
+                </div>
+                <div className="track">
+                  <div className="fill" style={{ width: `${stereo.payload.width * 100}%` }} />
+                </div>
+              </div>
+              <div className="meter">
+                <div className="meter-label">
+                  <span>L</span>
+                  <span>R · {(stereo.payload.lrBalance ?? 0).toFixed(2)}</span>
+                </div>
+                <div className="track">
+                  <div
+                    className="needle"
+                    style={{ left: `${((stereo.payload.lrBalance ?? 0) + 1) * 50}%` }}
+                  />
+                </div>
+              </div>
+              <div className="meter">
+                <div className="meter-label">
+                  <span>Phase −1</span>
+                  <span>+1 · {(stereo.payload.phaseCorrelation ?? 0).toFixed(2)}</span>
+                </div>
+                <div className="phase">
+                  <div
+                    className="needle"
+                    style={{ left: `${((stereo.payload.phaseCorrelation ?? 0) + 1) * 50}%` }}
+                  />
+                </div>
+              </div>
+            </>
+          )}
+        </article>
+      )}
+
+      {job && (
+        <section className="json">
+          <header>
+            <h3>analysis.json · engine {job.engine.version}</h3>
+            {ready && (
+              <a href={analysisJsonUrl(job.id)} download={`${job.audio.filename}.analysis.json`}>
+                Download
+              </a>
+            )}
+          </header>
+          <pre>{JSON.stringify(job, null, 2)}</pre>
+        </section>
+      )}
+
+      {!job && <p className="idle-note">CPU-only. No stems, lyrics, or mic in this slice.</p>}
+    </div>
+  );
+}
