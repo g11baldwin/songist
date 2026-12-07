@@ -2,7 +2,9 @@
 
 Local song analyzer. Python listens; TypeScript presents.
 
-Upload a mix (`wav`, `flac`, `mp3`, `m4a`, `ogg`, `aac`). The analyzer decodes it with ffmpeg and reports a log-frequency spectrogram, constant tempo, key, stereo image, and integrated loudness.
+Upload a mix (`wav`, `flac`, `mp3`, `m4a`, `ogg`, `aac`). The analyzer decodes it with ffmpeg and reports a log-frequency spectrogram, constant tempo, key, a chord timeline, stereo image, and integrated loudness.
+
+The chord timeline is a CPU chroma estimate (major/minor/dim triads). It will swap relatives, miss inversions, and smear on dense mixes — the UI always shows that disclaimer.
 
 ## Run locally
 
@@ -37,4 +39,4 @@ cd services/analyze
 
 ## Out of this slice
 
-Stem separation, lyrics, microphone input, accounts, and cloud GPU jobs are not in this demo.
+Stem separation, lyrics, Whisper, vocal effects, microphone input, accounts, and cloud GPU jobs are not in this demo.
