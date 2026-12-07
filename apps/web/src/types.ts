@@ -52,6 +52,24 @@ export type LoudnessPayload = {
   truePeakDbtp: number | null;
 };
 
+export type ChordQuality = "maj" | "min" | "dim" | "none";
+
+export type ChordSegment = {
+  startSec: number;
+  endSec: number;
+  label: string;
+  root: string | null;
+  quality: ChordQuality;
+  confidence: number;
+};
+
+export type ChordsPayload = {
+  disclaimer: string;
+  beatSynchronous: boolean;
+  keyHint?: { key: string; scale: string } | null;
+  segments: ChordSegment[];
+};
+
 export type Module<T> = {
   status: ModuleStatus;
   confidence: number | null;
@@ -83,6 +101,7 @@ export type AnalysisJob = {
     key: Module<KeyPayload>;
     stereo: Module<StereoPayload>;
     loudness: Module<LoudnessPayload>;
+    chords: Module<ChordsPayload>;
     stems: null;
     instrumentation: null;
     vocals: null;

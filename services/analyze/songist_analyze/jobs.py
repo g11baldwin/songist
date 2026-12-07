@@ -11,7 +11,7 @@ from .config import DATA_DIR, ENGINE_VERSION
 
 _lock = threading.Lock()
 
-MODULE_NAMES = ("frequencyTimeline", "tempo", "key", "stereo", "loudness")
+MODULE_NAMES = ("frequencyTimeline", "tempo", "key", "stereo", "loudness", "chords")
 
 
 def utc_now() -> str:
@@ -62,6 +62,7 @@ def new_document(job_id: str, filename: str) -> dict[str, Any]:
             "key": pending_module(),
             "stereo": pending_module(),
             "loudness": pending_module(),
+            "chords": pending_module(),
             "stems": None,
             "instrumentation": None,
             "vocals": None,

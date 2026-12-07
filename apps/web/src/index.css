@@ -265,6 +265,63 @@ input {
   background: rgba(241, 235, 224, 0.22);
 }
 
+.chord-wrap {
+  display: grid;
+  grid-template-columns: 52px 1fr;
+  border-top: 1px solid var(--line);
+  background: #050506;
+}
+
+.chord-now {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 4px;
+  border-right: 1px solid var(--line);
+  font-family: var(--mono);
+  font-size: 13px;
+  letter-spacing: -0.03em;
+  color: var(--ink);
+}
+
+.chord-lane {
+  position: relative;
+  height: 44px;
+  cursor: ew-resize;
+}
+
+.chord-seg {
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--ink);
+  overflow: hidden;
+  white-space: nowrap;
+  box-sizing: border-box;
+  border: 1px solid rgba(241, 235, 224, 0.08);
+}
+
+.chord-seg.active {
+  box-shadow: 0 0 0 1px var(--brass);
+  z-index: 1;
+}
+
+.chord-disclaimer {
+  margin: 0;
+  padding: 8px 16px 10px 68px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #d8b07a;
+  background: var(--panel-2);
+  border-top: 1px solid var(--line);
+}
+
 .transport {
   display: flex;
   align-items: center;

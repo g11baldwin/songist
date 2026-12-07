@@ -1,7 +1,26 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { analysisJsonUrl, audioUrl, createJob, createJobFromInbox, getInbox, getJob, spectrogramUrl } from "./api";
 import type { Inbox } from "./api";
-import type { AnalysisJob, Band } from "./types";
+import type { AnalysisJob, Band, ChordSegment } from "./types";
+
+const PITCH_CLASSES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+const CHORD_DISCLAIMER =
+  "Estimated from chroma. Relatives, inversions, and dense mixes will be wrong sometimes.";
+
+function chordFill(root: string | null, quality: string): string {
+  if (!root || quality === "none") return "rgba(241, 235, 224, 0.08)";
+  const i = Math.max(0, PITCH_CLASSES.indexOf(root));
+  const hue = (i * 30 + (quality === "min" ? 14 : 0)) % 360;
+  const sat = quality === "dim" ? 22 : quality === "min" ? 34 : 44;
+  return `hsl(${hue} ${sat}% 32%)`;
+}
+
+function chordAtTime(segments: ChordSegment[], time: number): ChordSegment | null {
+  if (!segments.length) return null;
+  const hit = segments.find((seg) => time >= seg.startSec && time < seg.endSec);
+  if (hit) return hit;
+  return segments[segments.length - 1];
+}
 
 const ACCEPT = ".wav,.flac,.mp3,.m4a,.ogg,.aac,audio/wav,audio/flac,audio/mpeg,audio/mp4,audio/ogg,audio/aac";
 
@@ -163,8 +182,7 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [ready]);
 
-  const seek = (clientX: number) => {
-    const el = specRef.current;
+  const seekFrom = (el: HTMLElement | null, clientX: number) => {
     const audio = audioRef.current;
     if (!el || !audio || !durationSec) return;
     const rect = el.getBoundingClientRect();
@@ -179,8 +197,12 @@ export default function App() {
   const stereo = job?.analyses.stereo;
   const loudness = job?.analyses.loudness;
   const freq = job?.analyses.frequencyTimeline;
+  const chords = job?.analyses.chords;
+  const chordSegments = chords?.payload?.segments ?? [];
+  const currentChord = chordAtTime(chordSegments, currentTime);
   const beats = tempo?.payload?.beatTimesSec ?? [];
   const playheadPct = durationSec > 0 ? (currentTime / durationSec) * 100 : 0;
+  const chordDisclaimer = chords?.payload?.disclaimer ?? CHORD_DISCLAIMER;
 
   const moduleLine = useMemo(() => {
     if (!job) return "";
@@ -288,7 +310,7 @@ export default function App() {
             <div
               className="spec"
               ref={specRef}
-              onClick={(e) => seek(e.clientX)}
+              onClick={(e) => seekFrom(specRef.current, e.clientX)}
             >
               {ready && freq?.status === "complete" ? (
                 <img src={spectrogramUrl(job.id)} alt="Log-frequency spectrogram" />
@@ -306,6 +328,38 @@ export default function App() {
               <div className="playhead" style={{ left: `${playheadPct}%` }} />
             </div>
           </div>
+          <div className="chord-wrap">
+            <div className="chord-now" title={currentChord?.label ?? "No chord"}>
+              <span>{currentChord?.label ?? "—"}</span>
+            </div>
+            <div
+              className="chord-lane"
+              onClick={(e) => seekFrom(e.currentTarget, e.clientX)}
+            >
+              {ready &&
+                chordSegments.map((seg, i) => {
+                  const widthPct = durationSec > 0 ? ((seg.endSec - seg.startSec) / durationSec) * 100 : 0;
+                  const leftPct = durationSec > 0 ? (seg.startSec / durationSec) * 100 : 0;
+                  const active = currentChord === seg;
+                  return (
+                    <div
+                      key={`${seg.startSec}-${seg.label}-${i}`}
+                      className={`chord-seg${active ? " active" : ""}`}
+                      title={`${seg.label} · ${seg.startSec.toFixed(1)}s–${seg.endSec.toFixed(1)}s · ${Math.round(seg.confidence * 100)}%`}
+                      style={{
+                        left: `${leftPct}%`,
+                        width: `${Math.max(widthPct, 0.4)}%`,
+                        background: chordFill(seg.root, seg.quality),
+                      }}
+                    >
+                      {widthPct > 4 ? seg.label : ""}
+                    </div>
+                  );
+                })}
+              <div className="playhead" style={{ left: `${playheadPct}%` }} />
+            </div>
+          </div>
+          <p className="chord-disclaimer">{chordDisclaimer}</p>
           <div className="transport">
             <button
               className="play"
@@ -456,7 +510,9 @@ export default function App() {
         </section>
       )}
 
-      {!job && <p className="idle-note">CPU-only. No stems, lyrics, or mic in this slice.</p>}
+      {!job && (
+        <p className="idle-note">CPU-only. Chord timeline is an estimate. No stems, lyrics, or mic in this slice.</p>
+      )}
     </div>
   );
 }
