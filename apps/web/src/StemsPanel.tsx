@@ -24,16 +24,17 @@ function audible(name: StemName, muted: Record<StemName, boolean>, solos: StemNa
 type Props = {
   job: AnalysisJob;
   ready: boolean;
-  currentTime: number;
   playing: boolean;
   stemsDrive: boolean;
+  listenStem: StemName | null;
   onJob: (job: AnalysisJob) => void;
   onError: (message: string | null) => void;
-  onRequestPlay: () => void;
+  onPlayStem: (name: StemName) => void;
+  onHearMix: () => void;
 };
 
 const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
-  { job, ready, currentTime, playing, stemsDrive, onJob, onError, onRequestPlay },
+  { job, ready, playing, stemsDrive, listenStem, onJob, onError, onPlayStem, onHearMix },
   ref,
 ) {
   const stems = job.analyses.stems;
@@ -99,44 +100,33 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
   );
 
   useEffect(() => {
-    if (!stemsDrive) return;
     for (const name of STEM_NAMES) {
-      const el = audioRefs.current[name];
-      if (!el) continue;
-      if (Math.abs(el.currentTime - currentTime) > 0.25) {
-        el.currentTime = currentTime;
-      }
+      audioRefs.current[name]?.pause();
     }
-  }, [currentTime, stemsDrive]);
-
-  useEffect(() => {
-    if (!stemsDrive) return;
-    for (const name of STEM_NAMES) {
-      const el = audioRefs.current[name];
-      if (!el) continue;
-      if (playing && el.paused) void el.play().catch(() => undefined);
-      if (!playing && !el.paused) el.pause();
-    }
-  }, [playing, stemsDrive]);
+  }, [playing, stemsDrive, listenStem]);
 
   const toggleMute = (name: StemName) => {
-    setMuted((prev) => ({ ...prev, [name]: !prev[name] }));
+    const nextMuted = !muted[name];
+    setMuted((prev) => ({ ...prev, [name]: nextMuted }));
+    if (nextMuted && listenStem === name) onHearMix();
   };
 
   const toggleSolo = (name: StemName) => {
-    setSolos((prev) => (prev.includes(name) ? prev.filter((item) => item !== name) : [...prev, name]));
+    if (solos.includes(name)) {
+      const next = solos.filter((item) => item !== name);
+      setSolos(next);
+      if (next.length === 1) onPlayStem(next[0]);
+      else if (next.length === 0) onHearMix();
+    } else {
+      setSolos([...solos, name]);
+      onPlayStem(name);
+    }
   };
 
   const playStem = (name: StemName) => {
     setSolos([name]);
     setMuted({ vocals: false, drums: false, bass: false, other: false });
-    for (const stem of STEM_NAMES) {
-      const el = audioRefs.current[stem];
-      if (!el) continue;
-      el.volume = stem === name ? 1 : 0;
-      void el.play().catch(() => undefined);
-    }
-    onRequestPlay();
+    onPlayStem(name);
   };
 
   const run = async (kind: "start" | "skip") => {
@@ -251,15 +241,30 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
                     <button type="button" className={isSolo ? "chip on" : "chip"} onClick={() => toggleSolo(name)}>
                       {isSolo ? "Soloing" : "Solo"}
                     </button>
-                    <button type="button" className="chip" onClick={() => playStem(name)}>
-                      Play
+                    <button
+                      type="button"
+                      className={listenStem === name ? "chip on" : "chip"}
+                      onClick={() => playStem(name)}
+                    >
+                      {listenStem === name && playing ? "Playing" : "Play"}
                     </button>
                   </span>
                 </li>
               );
             })}
           </ul>
-          <p className="hint">{stems.payload.disclaimer} Pan is where the stem’s energy sits, not a 3D mix.</p>
+          <p className="hint">
+            {listenStem
+              ? `Hearing the ${listenStem} stem. Tap Full mix or clear Solo to hear the original.`
+              : stems.payload.disclaimer + " Pan is where the stem’s energy sits, not a 3D mix. Play on a row hears that stem."}
+          </p>
+          {listenStem && (
+            <div className="stem-actions">
+              <button className="ghost" type="button" onClick={() => { setSolos([]); onHearMix(); }}>
+                Full mix
+              </button>
+            </div>
+          )}
         </>
       )}
 
