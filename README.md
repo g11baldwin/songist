@@ -6,6 +6,18 @@ Upload a mix (`wav`, `flac`, `mp3`, `m4a`, `ogg`, `aac`). The analyzer decodes i
 
 ## Run locally
 
+Do this **on your computer**, in your own Chrome (or Safari). Try Live is a picture of a VM: it has no speakers, and Download stays in that VM’s `~/Downloads`.
+
+Until [PR #1](https://github.com/g11baldwin/songist/pull/1) is merged, clone the stems branch:
+
+```bash
+git clone https://github.com/g11baldwin/songist.git
+cd songist
+git checkout cursor/stems-per-stem-pan-7316
+```
+
+Install `ffmpeg` (macOS: `brew install ffmpeg`). Python 3.11+ and Node 18+ are enough.
+
 Terminal 1 — analysis API:
 
 ```bash
