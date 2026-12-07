@@ -21,20 +21,31 @@ function audible(name: StemName, muted: Record<StemName, boolean>, solos: StemNa
   return !muted[name];
 }
 
+let sharedAudioCtx: AudioContext | null = null;
+
+async function unlockAudio(): Promise<void> {
+  const AC =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AC) return;
+  if (!sharedAudioCtx) sharedAudioCtx = new AC();
+  if (sharedAudioCtx.state === "suspended") await sharedAudioCtx.resume();
+}
+
 type Props = {
   job: AnalysisJob;
   ready: boolean;
   playing: boolean;
-  stemsDrive: boolean;
   listenStem: StemName | null;
   onJob: (job: AnalysisJob) => void;
   onError: (message: string | null) => void;
   onPlayStem: (name: StemName) => void;
   onHearMix: () => void;
+  onStemClock: (event: { playing?: boolean; time?: number }) => void;
 };
 
 const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
-  { job, ready, playing, stemsDrive, listenStem, onJob, onError, onPlayStem, onHearMix },
+  { job, ready, playing, listenStem, onJob, onError, onPlayStem, onHearMix, onStemClock },
   ref,
 ) {
   const stems = job.analyses.stems;
@@ -54,6 +65,8 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
     bass: null,
     other: null,
   });
+  const listenStemLocal = useRef<StemName | null>(null);
+  listenStemLocal.current = listenStem;
 
   const items = instrumentation?.payload?.present ?? [];
   const panById = useMemo(() => {
@@ -66,7 +79,14 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
     for (const name of STEM_NAMES) {
       const el = audioRefs.current[name];
       if (!el) continue;
-      el.volume = audible(name, muted, solos) ? 1 : 0;
+      el.muted = false;
+      const live = !el.paused && !el.ended;
+      if (!live) {
+        el.volume = 1;
+        continue;
+      }
+      const hear = listenStem ? listenStem === name : audible(name, muted, solos);
+      el.volume = hear && !muted[name] ? 1 : 0;
     }
   };
 
@@ -99,11 +119,34 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
     [muted, solos],
   );
 
-  useEffect(() => {
-    for (const name of STEM_NAMES) {
-      audioRefs.current[name]?.pause();
+  const hearStem = (name: StemName) => {
+    onPlayStem(name);
+    listenStemLocal.current = name;
+    for (const other of STEM_NAMES) {
+      if (other !== name) audioRefs.current[other]?.pause();
     }
-  }, [playing, stemsDrive, listenStem]);
+    const el = audioRefs.current[name];
+    if (!el) {
+      onError(`Stem player for ${name} is not ready`);
+      return;
+    }
+    el.muted = false;
+    el.volume = 1;
+    if (el.ended) el.currentTime = 0;
+    const started = el.play();
+    void (async () => {
+      try {
+        await started;
+        await unlockAudio();
+        if (el.paused) await el.play();
+        onError(null);
+      } catch (err) {
+        onError(
+          `Could not play ${name}: ${err instanceof Error ? err.message : "the browser blocked playback"}. Use the stem player below.`,
+        );
+      }
+    })();
+  };
 
   const toggleMute = (name: StemName) => {
     const nextMuted = !muted[name];
@@ -115,18 +158,18 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
     if (solos.includes(name)) {
       const next = solos.filter((item) => item !== name);
       setSolos(next);
-      if (next.length === 1) onPlayStem(next[0]);
+      if (next.length === 1) hearStem(next[0]);
       else if (next.length === 0) onHearMix();
     } else {
       setSolos([...solos, name]);
-      onPlayStem(name);
+      hearStem(name);
     }
   };
 
   const playStem = (name: StemName) => {
     setSolos([name]);
     setMuted({ vocals: false, drums: false, bass: false, other: false });
-    onPlayStem(name);
+    hearStem(name);
   };
 
   const run = async (kind: "start" | "skip") => {
@@ -249,13 +292,47 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
                       {listenStem === name && playing ? "Playing" : "Play"}
                     </button>
                   </span>
+                  <audio
+                    className="stem-native"
+                    controls
+                    preload="auto"
+                    src={stemUrl(job.id, name)}
+                    ref={(el) => {
+                      audioRefs.current[name] = el;
+                    }}
+                    onPlay={() => {
+                      const el = audioRefs.current[name];
+                      if (el) {
+                        el.muted = false;
+                        el.volume = 1;
+                      }
+                      for (const other of STEM_NAMES) {
+                        if (other !== name) audioRefs.current[other]?.pause();
+                      }
+                      listenStemLocal.current = name;
+                      onPlayStem(name);
+                      onStemClock({ playing: true, time: el?.currentTime });
+                    }}
+                    onPause={() => {
+                      if (listenStemLocal.current === name) onStemClock({ playing: false });
+                    }}
+                    onEnded={() => {
+                      if (listenStemLocal.current === name) onStemClock({ playing: false });
+                    }}
+                    onTimeUpdate={(event) => {
+                      if (listenStemLocal.current === name) {
+                        onStemClock({ time: (event.currentTarget as HTMLAudioElement).currentTime });
+                      }
+                    }}
+                    onError={() => onError(`Could not load the ${name} stem`)}
+                  />
                 </li>
               );
             })}
           </ul>
           <p className="hint">
             {listenStem
-              ? `Hearing the ${listenStem} stem. Tap Full mix or clear Solo to hear the original.`
+              ? `Hearing the ${listenStem} stem. Use the player on that row, or tap Full mix to hear the original.`
               : stems.payload.disclaimer + " Pan is where the stem’s energy sits, not a 3D mix. Play on a row hears that stem."}
           </p>
           {listenStem && (
@@ -267,17 +344,6 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
           )}
         </>
       )}
-
-      {STEM_NAMES.map((name) => (
-        <audio
-          key={`${job.id}-${name}`}
-          ref={(el) => {
-            audioRefs.current[name] = el;
-          }}
-          src={status === "complete" ? stemUrl(job.id, name) : undefined}
-          preload={status === "complete" ? "auto" : "none"}
-        />
-      ))}
     </article>
   );
 });

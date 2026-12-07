@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { analysisJsonUrl, audioUrl, createJob, createJobFromInbox, getInbox, getJob, spectrogramUrl, stemUrl } from "./api";
+import { analysisJsonUrl, audioUrl, createJob, createJobFromInbox, getInbox, getJob, spectrogramUrl } from "./api";
 import type { Inbox } from "./api";
 import StemsPanel from "./StemsPanel";
 import type { StemTransport } from "./StemsPanel";
@@ -45,6 +45,7 @@ export default function App() {
   const specRef = useRef<HTMLDivElement | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const stemsRef = useRef<StemTransport | null>(null);
+  const listenStemRef = useRef<StemName | null>(null);
   const [job, setJob] = useState<AnalysisJob | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -57,7 +58,6 @@ export default function App() {
 
   const ready = job?.status === "complete";
   const analyzing = job?.status === "queued" || job?.status === "running";
-  const stemsDrive = job?.analyses.stems?.status === "complete";
   const stemsBusy = Boolean(
     job &&
       ["stems", "instrumentation", "vocals"].some((name) => {
@@ -70,6 +70,8 @@ export default function App() {
   const startClock = () => {
     const audio = audioRef.current;
     if (!audio || !ready) return;
+    listenStemRef.current = null;
+    setListenStem(null);
     audio.muted = false;
     audio.volume = 1;
     if (audio.ended || (audio.duration && audio.currentTime >= audio.duration - 0.05)) {
@@ -83,50 +85,38 @@ export default function App() {
   const pauseClock = () => {
     stemsRef.current?.pause();
     audioRef.current?.pause();
+    setPlaying(false);
   };
 
-  const playThroughMain = (src: string, play: boolean) => {
+  const handlePlayStem = (name: StemName) => {
+    listenStemRef.current = name;
+    setListenStem(name);
+    audioRef.current?.pause();
+  };
+
+  const handleHearMix = () => {
+    const wasPlaying = Boolean(listenStemRef.current) || !(audioRef.current?.paused ?? true);
+    const resumeAt = currentTime;
+    listenStemRef.current = null;
+    setListenStem(null);
+    stemsRef.current?.pause();
     const audio = audioRef.current;
     if (!audio || !job) return;
     audio.muted = false;
     audio.volume = 1;
-    const resume = audio.ended ? 0 : audio.currentTime;
-    const abs = new URL(src, window.location.origin).href;
-    const same = audio.currentSrc === abs || audio.src === abs;
-    stemsRef.current?.pause();
-    if (same) {
-      if (audio.ended) {
-        audio.currentTime = 0;
-        setCurrentTime(0);
+    if (Number.isFinite(resumeAt) && resumeAt > 0) {
+      try {
+        audio.currentTime = resumeAt;
+      } catch {
+        /* not seekable yet */
       }
-      if (play && audio.paused) void audio.play().catch(() => undefined);
-      return;
     }
-    audio.src = src;
-    const start = () => {
-      if (Number.isFinite(resume) && resume > 0.05) {
-        try {
-          audio.currentTime = resume;
-        } catch {
-          /* not seekable yet */
-        }
-      }
-      if (play) void audio.play().catch(() => undefined);
-    };
-    audio.addEventListener("loadedmetadata", start, { once: true });
-    if (play) void audio.play().catch(() => undefined);
+    if (wasPlaying && audio.paused) void audio.play().catch(() => undefined);
   };
 
-  const handlePlayStem = (name: StemName) => {
-    if (!job) return;
-    setListenStem(name);
-    playThroughMain(stemUrl(job.id, name), true);
-  };
-
-  const handleHearMix = () => {
-    if (!job) return;
-    setListenStem(null);
-    playThroughMain(audioUrl(job.id), !audioRef.current?.paused);
+  const handleStemClock = (event: { playing?: boolean; time?: number }) => {
+    if (event.playing != null) setPlaying(event.playing);
+    if (event.time != null) setCurrentTime(event.time);
   };
 
   const beginJob = useCallback(async (runner: () => Promise<AnalysisJob>) => {
@@ -135,6 +125,7 @@ export default function App() {
     setPlaying(false);
     setCurrentTime(0);
     setDuration(0);
+    listenStemRef.current = null;
     setListenStem(null);
     setBusy(true);
     try {
@@ -159,6 +150,22 @@ export default function App() {
     },
     [beginJob],
   );
+
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("job");
+    if (!id) return;
+    let cancelled = false;
+    void getJob(id)
+      .then((next) => {
+        if (!cancelled) setJob(next);
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err instanceof Error ? err.message : "Could not load job");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -207,12 +214,16 @@ export default function App() {
     const audio = audioRef.current;
     if (!audio || !ready || !job) return;
     audio.muted = false;
-    audio.src = listenStem ? stemUrl(job.id, listenStem) : audioUrl(job.id);
+    audio.src = audioUrl(job.id);
     const fallbackDuration = job.audio.durationSec || 0;
-    const onTime = () => setCurrentTime(audio.currentTime);
+    const onTime = () => {
+      if (!listenStemRef.current) setCurrentTime(audio.currentTime);
+    };
     const onMeta = () => setDuration(audio.duration || fallbackDuration);
     const onPlay = () => setPlaying(true);
-    const onPause = () => setPlaying(false);
+    const onPause = () => {
+      if (!listenStemRef.current) setPlaying(false);
+    };
     audio.addEventListener("timeupdate", onTime);
     audio.addEventListener("loadedmetadata", onMeta);
     audio.addEventListener("play", onPlay);
@@ -235,12 +246,12 @@ export default function App() {
       event.preventDefault();
       const audio = audioRef.current;
       if (!audio || !ready) return;
-      if (audio.paused) startClock();
-      else pauseClock();
+      if (playing) pauseClock();
+      else startClock();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [ready]);
+  }, [ready, playing]);
 
   const seek = (clientX: number) => {
     const el = specRef.current;
@@ -398,10 +409,8 @@ export default function App() {
               type="button"
               disabled={!ready}
               onClick={() => {
-                const audio = audioRef.current;
-                if (!audio) return;
-                if (audio.paused) startClock();
-                else pauseClock();
+                if (playing) pauseClock();
+                else startClock();
               }}
             >
               {playing ? "❚❚" : "▶"}
@@ -536,12 +545,12 @@ export default function App() {
           job={job}
           ready={ready}
           playing={playing}
-          stemsDrive={Boolean(stemsDrive)}
           onJob={setJob}
           onError={setError}
           listenStem={listenStem}
           onPlayStem={handlePlayStem}
           onHearMix={handleHearMix}
+          onStemClock={handleStemClock}
         />
       )}
 
