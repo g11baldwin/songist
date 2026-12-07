@@ -1,5 +1,6 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { skipStems, startStems, stemUrl } from "./api";
+import StemCube from "./StemCube";
 import type { AnalysisJob, StemName } from "./types";
 import { STEM_NAMES } from "./types";
 
@@ -242,6 +243,7 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
 
       {status === "complete" && stems?.payload && (
         <>
+          <StemCube items={items} onPlayStem={playStem} />
           <div className="lr-stage" aria-label="Left to right stem stage">
             <span className="lr-label left">L</span>
             <span className="lr-label right">R</span>
@@ -275,6 +277,8 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
                   <strong>{name}</strong>
                   <span className="mono">
                     pan {(item?.pan ?? 0).toFixed(2)}
+                    {item?.depth != null ? ` · depth ${(item.depth).toFixed(2)}` : ""}
+                    {item?.delayMs != null ? ` · ${item.delayMs >= 0 ? "+" : ""}${item.delayMs.toFixed(0)} ms` : ""}
                     {item && !item.present ? " · quiet" : ""}
                   </span>
                   <span className="stem-row-actions">
@@ -333,7 +337,8 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
           <p className="hint">
             {listenStem
               ? `Hearing the ${listenStem} stem. Use the player on that row, or tap Full mix to hear the original.`
-              : stems.payload.disclaimer + " Pan is where the stem’s energy sits, not a 3D mix. Play on a row hears that stem."}
+              : (instrumentation?.payload?.stage?.disclaimer ?? stems.payload.disclaimer) +
+                " Drag the cube to rotate. Play a row to hear that stem."}
           </p>
           {listenStem && (
             <div className="stem-actions">

@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-from .config import ANALYSIS_SAMPLE_RATE
+from .config import ANALYSIS_SAMPLE_RATE, MAX_DURATION_SEC
 from .decode import DecodeError, decode_to_pcm, ensure_duration, probe, sha256_file
 from .jobs import job_dir, set_module_engine_status, update_document
 from .modules import frequency, key, loudness, stereo, tempo
@@ -43,9 +43,9 @@ def run_job(job_id: str, original_path: Path) -> None:
 
     try:
         info = probe(original_path)
-        if info.get("durationSec") and info["durationSec"] > 8 * 60:
+        if info.get("durationSec") and info["durationSec"] > MAX_DURATION_SEC:
             raise DecodeError(
-                f"Track is {info['durationSec']:.1f}s; this demo analyzes up to 8 minutes"
+                f"Track is {info['durationSec']:.1f}s; this demo analyzes up to {MAX_DURATION_SEC // 60} minutes"
             )
         channels = info.get("channels") or 2
         pcm_path = job_dir(job_id) / "analysis.wav"
@@ -184,8 +184,9 @@ def run_stems_job(job_id: str) -> None:
         paths = stems_mod.separate_to_wavs(pcm_path, out_dir, runtime["device"])
         arrays = stems_mod.load_stem_arrays(paths)
         _sr = sf.info(str(paths["vocals"])).samplerate
+        mix, _mix_sr = sf.read(str(pcm_path), always_2d=True, dtype="float32")
         stems_module = stems_mod.complete_stems_module(paths, int(_sr))
-        instrumentation = stems_mod.instrumentation_from_stems(arrays)
+        instrumentation = stems_mod.instrumentation_from_stems(arrays, mix=mix, sr=int(_sr))
         vocals = stems_mod.vocals_from_instrumentation(instrumentation)
 
         def save(current: dict) -> None:

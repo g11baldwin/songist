@@ -2,7 +2,7 @@
 
 Local song analyzer. Python listens; TypeScript presents.
 
-Upload a mix (`wav`, `flac`, `mp3`, `m4a`, `ogg`, `aac`). The analyzer decodes it with ffmpeg and reports a log-frequency spectrogram, constant tempo, key, stereo image, and integrated loudness. Optionally it then separates four Hybrid Demucs stems (`vocals`, `drums`, `bass`, `other`) with mute/solo playback, an L–R pan stage, and vocal-present from vocal-stem energy.
+Upload a mix (`wav`, `flac`, `mp3`, `m4a`, `ogg`, `aac`, up to 30 minutes). The analyzer decodes it with ffmpeg and reports a zoomable log-frequency spectrogram, constant tempo, key, stereo image, and integrated loudness. Optionally it then separates four Hybrid Demucs stems (`vocals`, `drums`, `bass`, `other`) with mute/solo playback, an L–R pan stage, a 3D mix cube (pan / height / depth from delay and reverb-ish tails), and vocal-present from vocal-stem energy.
 
 ## Run locally
 

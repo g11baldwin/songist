@@ -35,6 +35,98 @@ def rms(samples: np.ndarray) -> float:
     return float(np.sqrt(np.mean(np.square(samples))))
 
 
+def _mono(samples: np.ndarray) -> np.ndarray:
+    if samples.ndim == 1:
+        return samples.astype(np.float64, copy=False)
+    return samples.mean(axis=1).astype(np.float64)
+
+
+def spectral_height(samples: np.ndarray, sr: int) -> float:
+    """0 = low (sub/bass), 1 = high (presence/air). Log spectral centroid."""
+    mono = _mono(samples)
+    n_fft = 2048
+    if mono.size < n_fft:
+        mono = np.pad(mono, (0, n_fft - int(mono.size)))
+    window = np.hanning(n_fft)
+    freqs = np.fft.rfftfreq(n_fft, 1.0 / max(sr, 1))
+    hop = n_fft // 2
+    cents: list[float] = []
+    last = max(1, int(mono.size) - n_fft + 1)
+    step = max(hop, last // 24)
+    for i in range(0, last, step):
+        spec = np.abs(np.fft.rfft(mono[i : i + n_fft] * window))
+        mag = spec + 1e-12
+        cents.append(float(np.sum(freqs * mag) / np.sum(mag)))
+        if len(cents) >= 32:
+            break
+    centroid = float(np.median(cents)) if cents else 200.0
+    lo, hi = math.log(80.0), math.log(6000.0)
+    return float(np.clip((math.log(max(centroid, 20.0)) - lo) / (hi - lo), 0.0, 1.0))
+
+
+def _env(mono: np.ndarray, sr: int, hop: int | None = None) -> tuple[np.ndarray, int]:
+    hop = int(hop or max(1, sr // 100))
+    n = 1 + max(0, (mono.size - hop) // hop)
+    env = np.empty(n, dtype=np.float64)
+    for i in range(n):
+        env[i] = rms(mono[i * hop : (i + 1) * hop])
+    return env, hop
+
+
+def delay_ms_vs_reference(stem: np.ndarray, reference: np.ndarray, sr: int) -> float:
+    """Envelope lag of stem vs mix/drums in ms. Positive = stem later (further back)."""
+    a = _mono(stem)
+    b = _mono(reference)
+    n = min(a.size, b.size)
+    if n < sr // 20:
+        return 0.0
+    a, b = a[:n], b[:n]
+    env_a, hop = _env(a, sr)
+    env_b, _ = _env(b, sr, hop)
+    m = min(env_a.size, env_b.size)
+    env_a, env_b = env_a[:m], env_b[:m]
+    if m < 8:
+        return 0.0
+    env_a = env_a - env_a.mean()
+    env_b = env_b - env_b.mean()
+    corr = np.correlate(env_a, env_b, mode="full")
+    mid = m - 1
+    max_lag = min(m - 1, max(1, int(0.08 * sr / hop)))
+    sl = corr[mid - max_lag : mid + max_lag + 1]
+    peak_val = float(np.max(sl))
+    denom = float(np.sqrt(np.sum(env_a**2) * np.sum(env_b**2)) + 1e-12)
+    if peak_val / denom < 0.12:
+        return 0.0
+    peak = int(np.argmax(sl)) - max_lag
+    if abs(peak) >= max_lag and peak_val / denom < 0.35:
+        return 0.0
+    return float(np.clip(peak * hop / sr * 1000.0, -80.0, 80.0))
+
+
+def reverb_amount(samples: np.ndarray, sr: int) -> float:
+    """0 dry / 1 wet from energy 80–280ms after onsets vs the first 40ms."""
+    mono = _mono(samples)
+    env, hop = _env(mono, sr, max(1, sr // 200))
+    if env.size < 20:
+        return 0.0
+    early_n = max(1, int(0.04 * sr / hop))
+    late0 = max(early_n + 1, int(0.08 * sr / hop))
+    late1 = max(late0 + 1, int(0.35 * sr / hop))
+    peak = int(np.argmax(env))
+    if peak + late1 >= env.size:
+        peak = max(0, env.size - late1 - 1)
+    early = float(np.mean(env[peak : peak + early_n]))
+    late = float(np.mean(env[peak + late0 : peak + late1]))
+    ratio = late / (early + 1e-12)
+    return float(np.clip((ratio - 0.03) / 0.4, 0.0, 1.0))
+
+
+def depth_from_delay_reverb(delay_ms: float, reverb: float) -> float:
+    """0 front / 1 back. Later onset and wetter tail sit further back."""
+    delay_term = float(np.clip((delay_ms + 5.0) / 45.0, 0.0, 1.0))
+    return float(np.clip(0.4 * delay_term + 0.6 * reverb, 0.0, 1.0))
+
+
 def pan_from_samples(samples: np.ndarray) -> float:
     """Single pan in [-1, 1] from L/R energy. Mono is center."""
     if samples.size == 0:
@@ -91,9 +183,14 @@ def vocal_present_from_energy(vocal: np.ndarray, ratio: float) -> tuple[bool, fl
     return present, confidence
 
 
-def instrumentation_from_stems(stems: dict[str, np.ndarray]) -> dict[str, Any]:
+def instrumentation_from_stems(
+    stems: dict[str, np.ndarray],
+    mix: np.ndarray | None = None,
+    sr: int = 44100,
+) -> dict[str, Any]:
     energies = {name: mean_energy(stems[name]) for name in STEM_NAMES if name in stems}
     total = sum(energies.values())
+    reference = mix if mix is not None else stems.get("drums")
     present_list: list[dict[str, Any]] = []
     for name in STEM_NAMES:
         if name not in stems:
@@ -107,12 +204,20 @@ def instrumentation_from_stems(stems: dict[str, np.ndarray]) -> dict[str, Any]:
         else:
             is_present = ratio >= threshold and stem_rms >= VOCAL_RMS_FLOOR
             confidence = _confidence_from_margin(ratio, threshold)
+        delay_ms = 0.0
+        if reference is not None:
+            delay_ms = delay_ms_vs_reference(stems[name], reference, sr)
+        reverb = reverb_amount(stems[name], sr)
         present_list.append(
             {
                 "id": name,
                 "present": is_present,
                 "confidence": confidence,
                 "pan": round(pan_from_samples(stems[name]), 3),
+                "height": round(spectral_height(stems[name], sr), 3),
+                "delayMs": round(delay_ms, 1),
+                "reverb": round(reverb, 3),
+                "depth": round(depth_from_delay_reverb(delay_ms, reverb), 3),
                 "energyRatio": round(ratio, 4),
                 "rmsDb": round(20.0 * math.log10(stem_rms + 1e-12), 2),
             }
@@ -122,8 +227,20 @@ def instrumentation_from_stems(stems: dict[str, np.ndarray]) -> dict[str, Any]:
     return {
         "status": "complete",
         "confidence": overall,
-        "engine": {"name": "stem-energy-pan", "version": MODULE_VERSION},
-        "payload": {"present": present_list},
+        "engine": {"name": "stem-energy-pan-depth", "version": MODULE_VERSION},
+        "payload": {
+            "present": present_list,
+            "stage": {
+                "x": "pan",
+                "y": "height",
+                "z": "depth",
+                "disclaimer": (
+                    "Cube axes: L–R pan from stem L/R energy; low–high from spectral centroid; "
+                    "front–back from onset delay vs the mix and post-transient energy (reverb-ish). "
+                    "Not a 3D capture or a mix session."
+                ),
+            },
+        },
     }
 
 

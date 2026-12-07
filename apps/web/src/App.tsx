@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { analysisJsonUrl, audioUrl, createJob, createJobFromInbox, getInbox, getJob, spectrogramUrl } from "./api";
 import type { Inbox } from "./api";
+import Spectrogram from "./Spectrogram";
 import StemsPanel from "./StemsPanel";
 import type { StemTransport } from "./StemsPanel";
 import type { AnalysisJob, Band, StemName } from "./types";
@@ -42,7 +43,6 @@ function fmtBytes(bytes: number): string {
 
 export default function App() {
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const specRef = useRef<HTMLDivElement | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const stemsRef = useRef<StemTransport | null>(null);
   const listenStemRef = useRef<StemName | null>(null);
@@ -253,13 +253,9 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [ready, playing]);
 
-  const seek = (clientX: number) => {
-    const el = specRef.current;
+  const seek = (next: number) => {
     const audio = audioRef.current;
-    if (!el || !audio || !durationSec) return;
-    const rect = el.getBoundingClientRect();
-    const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
-    const next = ratio * durationSec;
+    if (!audio || !durationSec) return;
     audio.currentTime = next;
     stemsRef.current?.seek(next);
     setCurrentTime(next);
@@ -271,7 +267,6 @@ export default function App() {
   const loudness = job?.analyses.loudness;
   const freq = job?.analyses.frequencyTimeline;
   const beats = tempo?.payload?.beatTimesSec ?? [];
-  const playheadPct = durationSec > 0 ? (currentTime / durationSec) * 100 : 0;
 
   const moduleLine = useMemo(() => {
     if (!job) return "";
@@ -331,7 +326,7 @@ export default function App() {
           onClick={() => fileRef.current?.click()}
         >
           <h2>Open a file on this VM</h2>
-          <p>wav · flac · mp3 · m4a · ogg · aac · up to 8 minutes · Try Live file picker</p>
+          <p>wav · flac · mp3 · m4a · ogg · aac · up to 30 minutes · local file picker</p>
         </div>
       )}
 
@@ -375,34 +370,16 @@ export default function App() {
 
       {job && (
         <section className="stage">
-          <div className="spec-wrap">
-            <div className="freq-axis">
-              <span>20 kHz</span>
-              <span>2 kHz</span>
-              <span>200 Hz</span>
-              <span>20 Hz</span>
-            </div>
-            <div
-              className="spec"
-              ref={specRef}
-              onClick={(e) => seek(e.clientX)}
-            >
-              {ready && freq?.status === "complete" ? (
-                <img src={spectrogramUrl(job.id)} alt="Log-frequency spectrogram" />
-              ) : (
-                <div style={{ height: 280 }} />
-              )}
-              {ready &&
-                beats.map((t, i) => (
-                  <div
-                    key={`${t}-${i}`}
-                    className={`beat ${i % 4 === 0 ? "down" : ""}`}
-                    style={{ left: `${(t / (durationSec || 1)) * 100}%` }}
-                  />
-                ))}
-              <div className="playhead" style={{ left: `${playheadPct}%` }} />
-            </div>
-          </div>
+          <Spectrogram
+            src={ready && freq?.status === "complete" ? spectrogramUrl(job.id) : null}
+            ready={ready}
+            durationSec={durationSec}
+            currentTime={currentTime}
+            beats={beats}
+            fMinHz={freq?.payload?.fMinHz ?? 20}
+            fMaxHz={freq?.payload?.fMaxHz ?? 20000}
+            onSeek={seek}
+          />
           <div className="transport">
             <button
               className="play"
@@ -448,7 +425,7 @@ export default function App() {
                 );
               })}
             </div>
-            <p className="hint">Log-frequency spectrogram from the analysis engine, not a browser guess.</p>
+            <p className="hint">Engine spectrogram — zoom the graph above to inspect bands.</p>
           </article>
 
           <article className="card">
