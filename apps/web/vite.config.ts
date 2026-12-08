@@ -4,7 +4,8 @@ import react from "@vitejs/plugin-react";
 export default defineConfig({
   plugins: [react()],
   server: {
-    host: true,
+    // Bind IPv6 so Chromium's localhost (::1 first) does not ERR_CONNECTION_REFUSED (-102).
+    host: "::",
     port: 5173,
     strictPort: true,
     allowedHosts: true,

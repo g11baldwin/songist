@@ -9,13 +9,15 @@ from .config import ANALYSIS_SAMPLE_RATE
 from .decode import DecodeError, decode_to_pcm, ensure_duration, probe, sha256_file
 from .jobs import job_dir, set_module_engine_status, update_document
 from .modules import frequency, key, loudness, stereo, tempo
+from .modules import stems as stems_mod
 
 
 def _fail_module(doc: dict, name: str, message: str) -> None:
+    current = doc["analyses"].get(name) or {}
     doc["analyses"][name] = {
+        **current,
         "status": "failed",
         "confidence": None,
-        "engine": None,
         "payload": None,
         "error": message,
     }
@@ -25,6 +27,12 @@ def _fail_module(doc: dict, name: str, message: str) -> None:
 def _start_module(doc: dict, name: str) -> None:
     doc["analyses"][name]["status"] = "running"
     set_module_engine_status(doc, name, "running")
+
+
+def _apply_stem_bundle(doc: dict, bundle: dict[str, dict]) -> None:
+    for name, module in bundle.items():
+        doc["analyses"][name] = module
+        set_module_engine_status(doc, name, module.get("status", "failed"))
 
 
 def run_job(job_id: str, original_path: Path) -> None:
@@ -61,16 +69,24 @@ def run_job(job_id: str, original_path: Path) -> None:
 
         update_document(job_id, write_audio)
     except DecodeError as exc:
-        update_document(
-            job_id,
-            lambda doc: doc.update({"status": "failed", "error": str(exc)}),
-        )
+        message = str(exc)
+
+        def fail_decode(doc: dict, message=message) -> None:
+            doc["status"] = "failed"
+            doc["error"] = message
+            _apply_stem_bundle(doc, stems_mod.failed_stems_modules(message))
+
+        update_document(job_id, fail_decode)
         return
     except Exception as exc:
-        update_document(
-            job_id,
-            lambda doc: doc.update({"status": "failed", "error": f"Decode failed: {exc}"}),
-        )
+        message = f"Decode failed: {exc}"
+
+        def fail_decode(doc: dict, message=message) -> None:
+            doc["status"] = "failed"
+            doc["error"] = message
+            _apply_stem_bundle(doc, stems_mod.failed_stems_modules(message))
+
+        update_document(job_id, fail_decode)
         return
 
     y_mono = np.mean(samples, axis=1)
@@ -79,9 +95,11 @@ def run_job(job_id: str, original_path: Path) -> None:
         update_document(job_id, lambda doc: _start_module(doc, name))
         try:
             result = fn()
+
             def save(doc: dict, result=result, name=name) -> None:
                 doc["analyses"][name] = result
                 set_module_engine_status(doc, name, result.get("status", "complete"))
+
             update_document(job_id, save)
         except Exception as exc:
             update_document(job_id, lambda doc: _fail_module(doc, name, str(exc)))
@@ -93,8 +111,93 @@ def run_job(job_id: str, original_path: Path) -> None:
     run_named("stereo", lambda: stereo.analyze(samples, sr))
     run_named("loudness", lambda: loudness.analyze(samples, sr))
 
-    def finish(doc: dict) -> None:
+    def finish_fast(doc: dict) -> None:
         doc["status"] = "complete"
         doc["error"] = None
 
-    update_document(job_id, finish)
+    update_document(job_id, finish_fast)
+
+    runtime = stems_mod.stems_runtime()
+    if runtime["available"] and runtime["device"] == "cuda":
+        from .workers import submit_stems
+
+        submit_stems(job_id)
+
+
+def skip_stems(job_id: str, reason: str = "Skipped by user") -> dict:
+    stems_mod.request_skip(job_id)
+
+    def mutator(doc: dict, reason=reason) -> None:
+        stems = doc["analyses"].get("stems") or {}
+        if stems.get("status") in {"complete", "running"}:
+            return
+        _apply_stem_bundle(doc, stems_mod.skipped_stems_modules(reason))
+
+    return update_document(job_id, mutator)
+
+
+def run_stems_job(job_id: str) -> None:
+    if stems_mod.skip_requested(job_id):
+        skip_stems(job_id)
+        return
+
+    doc = None
+
+    def mark_running(current: dict) -> None:
+        nonlocal doc
+        doc = current
+        stems = current["analyses"].get("stems") or {}
+        if stems.get("status") in {"complete", "skipped"}:
+            return
+        for name in ("stems", "instrumentation", "vocals"):
+            _start_module(current, name)
+
+    update_document(job_id, mark_running)
+    if doc is None:
+        return
+    stems = doc["analyses"].get("stems") or {}
+    if stems.get("status") in {"complete", "skipped"}:
+        return
+    if stems_mod.skip_requested(job_id):
+        skip_stems(job_id)
+        return
+
+    runtime = stems_mod.stems_runtime()
+    if not runtime["available"]:
+        bundle = stems_mod.failed_stems_modules(
+            "Demucs is not installed. pip install -r requirements-stems.txt"
+        )
+        update_document(job_id, lambda current: _apply_stem_bundle(current, bundle))
+        return
+
+    pcm_path = job_dir(job_id) / "analysis.wav"
+    if not pcm_path.exists():
+        bundle = stems_mod.failed_stems_modules("Decoded analysis.wav is missing")
+        update_document(job_id, lambda current: _apply_stem_bundle(current, bundle))
+        return
+
+    try:
+        out_dir = job_dir(job_id) / "stems"
+        if stems_mod.skip_requested(job_id):
+            skip_stems(job_id)
+            return
+        paths = stems_mod.separate_to_wavs(pcm_path, out_dir, runtime["device"])
+        arrays = stems_mod.load_stem_arrays(paths)
+        _sr = sf.info(str(paths["vocals"])).samplerate
+        stems_module = stems_mod.complete_stems_module(paths, int(_sr))
+        instrumentation = stems_mod.instrumentation_from_stems(arrays)
+        vocals = stems_mod.vocals_from_instrumentation(instrumentation)
+
+        def save(current: dict) -> None:
+            current["analyses"]["stems"] = stems_module
+            current["analyses"]["instrumentation"] = instrumentation
+            current["analyses"]["vocals"] = vocals
+            set_module_engine_status(current, "stems", "complete")
+            set_module_engine_status(current, "instrumentation", "complete")
+            set_module_engine_status(current, "vocals", "complete")
+
+        update_document(job_id, save)
+        stems_mod.clear_skip(job_id)
+    except Exception as exc:
+        bundle = stems_mod.failed_stems_modules(str(exc))
+        update_document(job_id, lambda current: _apply_stem_bundle(current, bundle))

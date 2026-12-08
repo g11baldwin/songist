@@ -1,1 +1,3 @@
-ENGINE_VERSION = "0.1.0"
+from .config import ENGINE_VERSION
+
+__all__ = ["ENGINE_VERSION"]

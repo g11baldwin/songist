@@ -6,12 +6,15 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from .config import DATA_DIR, ENGINE_VERSION
+from .config import ENGINE_VERSION, DATA_DIR
+from .modules.stems import pending_stems_modules, stems_runtime
 
 
 _lock = threading.Lock()
 
-MODULE_NAMES = ("frequencyTimeline", "tempo", "key", "stereo", "loudness")
+FAST_MODULE_NAMES = ("frequencyTimeline", "tempo", "key", "stereo", "loudness")
+STEM_MODULE_NAMES = ("stems", "instrumentation", "vocals")
+MODULE_NAMES = FAST_MODULE_NAMES + STEM_MODULE_NAMES
 
 
 def utc_now() -> str:
@@ -36,6 +39,8 @@ def pending_module() -> dict[str, Any]:
 
 
 def new_document(job_id: str, filename: str) -> dict[str, Any]:
+    runtime = stems_runtime()
+    stem_modules = pending_stems_modules()
     return {
         "id": job_id,
         "createdAt": utc_now(),
@@ -51,6 +56,9 @@ def new_document(job_id: str, filename: str) -> dict[str, Any]:
         },
         "engine": {
             "version": ENGINE_VERSION,
+            "stemsDevice": runtime["device"],
+            "stemsCpuSlow": runtime["cpuSlow"],
+            "stemsAvailable": runtime["available"],
             "modules": [
                 {"name": name, "version": ENGINE_VERSION, "status": "pending"}
                 for name in MODULE_NAMES
@@ -62,9 +70,9 @@ def new_document(job_id: str, filename: str) -> dict[str, Any]:
             "key": pending_module(),
             "stereo": pending_module(),
             "loudness": pending_module(),
-            "stems": None,
-            "instrumentation": None,
-            "vocals": None,
+            "stems": stem_modules["stems"],
+            "instrumentation": stem_modules["instrumentation"],
+            "vocals": stem_modules["vocals"],
             "lyrics": None,
         },
     }
@@ -102,4 +110,7 @@ def set_module_engine_status(doc: dict[str, Any], name: str, status: str) -> Non
     for module in doc["engine"]["modules"]:
         if module["name"] == name:
             module["status"] = status
-            break
+            return
+    doc["engine"]["modules"].append(
+        {"name": name, "version": ENGINE_VERSION, "status": status}
+    )

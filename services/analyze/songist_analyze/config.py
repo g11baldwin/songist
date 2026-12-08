@@ -1,7 +1,8 @@
 from pathlib import Path
 
-ENGINE_VERSION = "0.1.0"
-MODULE_VERSION = "0.1.0"
+ENGINE_VERSION = "0.2.0"
+MODULE_VERSION = "0.2.0"
+STEMS_MODULE_VERSION = "0.2.0"
 
 ALLOWED_EXTENSIONS = {".wav", ".flac", ".mp3", ".m4a", ".ogg", ".aac"}
 MAX_DURATION_SEC = 8 * 60
@@ -36,3 +37,13 @@ BANDS = [
     ("presence", 4000, 6000),
     ("air", 6000, 20000),
 ]
+
+STEM_NAMES = ("vocals", "drums", "bass", "other")
+STEMS_MODEL = "htdemucs"
+CPU_STEMS_WARNING = (
+    "No CUDA GPU on this machine. Hybrid Demucs on CPU often takes 5–20 minutes "
+    "for a real mix — not interactive. You can skip stems and keep the fast analysis."
+)
+VOCAL_ENERGY_THRESHOLD = 0.05
+STEM_PRESENT_THRESHOLD = 0.03
+VOCAL_RMS_FLOOR = 10 ** (-40 / 20)

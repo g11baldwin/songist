@@ -489,6 +489,178 @@ pre {
   font-size: 12px;
 }
 
+.stems-card {
+  margin-top: 12px;
+}
+
+.stem-cta {
+  margin-top: 10px;
+}
+
+.stem-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.ghost {
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 8px 16px;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.ghost:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.vocal-flag {
+  margin: 10px 0 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.vocal-flag.yes {
+  color: var(--ok);
+}
+
+.vocal-flag.no {
+  color: var(--muted);
+}
+
+.vocal-flag span {
+  font-weight: 400;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.lr-stage {
+  position: relative;
+  height: 108px;
+  margin: 16px 0 8px;
+  background: #0d0e12;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.lr-line {
+  position: absolute;
+  left: 28px;
+  right: 28px;
+  top: 50%;
+  height: 1px;
+  background: var(--line);
+}
+
+.lr-label {
+  position: absolute;
+  top: 8px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--faint);
+}
+
+.lr-label.left {
+  left: 10px;
+}
+
+.lr-label.right {
+  right: 10px;
+}
+
+.lr-dot {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  margin-left: -11px;
+  border: 0;
+  border-radius: 99px;
+  color: #1a140c;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-transform: uppercase;
+  box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.35);
+}
+
+.lr-dot.dim {
+  opacity: 0.4;
+}
+
+.stem-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+
+.stem-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+
+.stem-list strong {
+  min-width: 64px;
+  text-transform: capitalize;
+  font-size: 14px;
+}
+
+.stem-list .mono {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+  margin-right: auto;
+}
+
+.stem-row-actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+  flex: 0 0 auto;
+}
+
+.stem-native {
+  flex: 1 0 100%;
+  width: 100%;
+  height: 32px;
+  margin-top: 2px;
+}
+
+.swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: 99px;
+  flex: 0 0 auto;
+}
+
+.chip {
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+
+.chip.on {
+  border-color: var(--brass);
+  color: var(--brass);
+  background: var(--brass-soft);
+}
+
 @media (max-width: 860px) {
   .grid {
     grid-template-columns: 1fr 1fr;

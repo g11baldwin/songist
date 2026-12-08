@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { analysisJsonUrl, audioUrl, createJob, createJobFromInbox, getInbox, getJob, spectrogramUrl } from "./api";
 import type { Inbox } from "./api";
-import type { AnalysisJob, Band } from "./types";
+import StemsPanel from "./StemsPanel";
+import type { StemTransport } from "./StemsPanel";
+import type { AnalysisJob, Band, StemName } from "./types";
 
 const ACCEPT = ".wav,.flac,.mp3,.m4a,.ogg,.aac,audio/wav,audio/flac,audio/mpeg,audio/mp4,audio/ogg,audio/aac";
 
@@ -42,6 +44,8 @@ export default function App() {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const specRef = useRef<HTMLDivElement | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const stemsRef = useRef<StemTransport | null>(null);
+  const listenStemRef = useRef<StemName | null>(null);
   const [job, setJob] = useState<AnalysisJob | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -50,10 +54,70 @@ export default function App() {
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [inbox, setInbox] = useState<Inbox | null>(null);
+  const [listenStem, setListenStem] = useState<StemName | null>(null);
 
   const ready = job?.status === "complete";
   const analyzing = job?.status === "queued" || job?.status === "running";
+  const stemsBusy = Boolean(
+    job &&
+      ["stems", "instrumentation", "vocals"].some((name) => {
+        const module = job.analyses[name as "stems" | "instrumentation" | "vocals"];
+        return module != null && (module.status === "pending" || module.status === "running");
+      }),
+  );
   const durationSec = duration || job?.audio.durationSec || 0;
+
+  const startClock = () => {
+    const audio = audioRef.current;
+    if (!audio || !ready) return;
+    listenStemRef.current = null;
+    setListenStem(null);
+    audio.muted = false;
+    audio.volume = 1;
+    if (audio.ended || (audio.duration && audio.currentTime >= audio.duration - 0.05)) {
+      audio.currentTime = 0;
+      setCurrentTime(0);
+    }
+    stemsRef.current?.pause();
+    if (audio.paused) void audio.play().catch(() => undefined);
+  };
+
+  const pauseClock = () => {
+    stemsRef.current?.pause();
+    audioRef.current?.pause();
+    setPlaying(false);
+  };
+
+  const handlePlayStem = (name: StemName) => {
+    listenStemRef.current = name;
+    setListenStem(name);
+    audioRef.current?.pause();
+  };
+
+  const handleHearMix = () => {
+    const wasPlaying = Boolean(listenStemRef.current) || !(audioRef.current?.paused ?? true);
+    const resumeAt = currentTime;
+    listenStemRef.current = null;
+    setListenStem(null);
+    stemsRef.current?.pause();
+    const audio = audioRef.current;
+    if (!audio || !job) return;
+    audio.muted = false;
+    audio.volume = 1;
+    if (Number.isFinite(resumeAt) && resumeAt > 0) {
+      try {
+        audio.currentTime = resumeAt;
+      } catch {
+        /* not seekable yet */
+      }
+    }
+    if (wasPlaying && audio.paused) void audio.play().catch(() => undefined);
+  };
+
+  const handleStemClock = (event: { playing?: boolean; time?: number }) => {
+    if (event.playing != null) setPlaying(event.playing);
+    if (event.time != null) setCurrentTime(event.time);
+  };
 
   const beginJob = useCallback(async (runner: () => Promise<AnalysisJob>) => {
     setError(null);
@@ -61,6 +125,8 @@ export default function App() {
     setPlaying(false);
     setCurrentTime(0);
     setDuration(0);
+    listenStemRef.current = null;
+    setListenStem(null);
     setBusy(true);
     try {
       setJob(await runner());
@@ -86,6 +152,22 @@ export default function App() {
   );
 
   useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("job");
+    if (!id) return;
+    let cancelled = false;
+    void getJob(id)
+      .then((next) => {
+        if (!cancelled) setJob(next);
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err instanceof Error ? err.message : "Could not load job");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
     let cancelled = false;
     const tick = async () => {
       try {
@@ -104,7 +186,9 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!job || (job.status !== "queued" && job.status !== "running")) return;
+    if (!job) return;
+    const fastBusy = job.status === "queued" || job.status === "running";
+    if (!fastBusy && !stemsBusy) return;
     const id = job.id;
     let cancelled = false;
     const tick = async () => {
@@ -118,22 +202,28 @@ export default function App() {
         if (!cancelled) setError(err instanceof Error ? err.message : "Polling failed");
       }
     };
-    const handle = window.setInterval(tick, 700);
+    const handle = window.setInterval(tick, fastBusy ? 700 : 1500);
     void tick();
     return () => {
       cancelled = true;
       window.clearInterval(handle);
     };
-  }, [job?.id, job?.status]);
+  }, [job?.id, job?.status, stemsBusy]);
 
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio || !ready || !job) return;
+    audio.muted = false;
     audio.src = audioUrl(job.id);
-    const onTime = () => setCurrentTime(audio.currentTime);
-    const onMeta = () => setDuration(audio.duration || job.audio.durationSec || 0);
+    const fallbackDuration = job.audio.durationSec || 0;
+    const onTime = () => {
+      if (!listenStemRef.current) setCurrentTime(audio.currentTime);
+    };
+    const onMeta = () => setDuration(audio.duration || fallbackDuration);
     const onPlay = () => setPlaying(true);
-    const onPause = () => setPlaying(false);
+    const onPause = () => {
+      if (!listenStemRef.current) setPlaying(false);
+    };
     audio.addEventListener("timeupdate", onTime);
     audio.addEventListener("loadedmetadata", onMeta);
     audio.addEventListener("play", onPlay);
@@ -146,7 +236,7 @@ export default function App() {
       audio.removeEventListener("pause", onPause);
       audio.removeEventListener("ended", onPause);
     };
-  }, [ready, job]);
+  }, [ready, job?.id]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -156,12 +246,12 @@ export default function App() {
       event.preventDefault();
       const audio = audioRef.current;
       if (!audio || !ready) return;
-      if (audio.paused) void audio.play();
-      else audio.pause();
+      if (playing) pauseClock();
+      else startClock();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [ready]);
+  }, [ready, playing]);
 
   const seek = (clientX: number) => {
     const el = specRef.current;
@@ -171,6 +261,7 @@ export default function App() {
     const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
     const next = ratio * durationSec;
     audio.currentTime = next;
+    stemsRef.current?.seek(next);
     setCurrentTime(next);
   };
 
@@ -184,11 +275,17 @@ export default function App() {
 
   const moduleLine = useMemo(() => {
     if (!job) return "";
-    if (job.status === "complete") return "Analysis complete";
     if (job.status === "failed") return job.error ?? "Failed";
     const running = job.engine.modules.find((m) => m.status === "running");
     const pending = job.engine.modules.filter((m) => m.status === "pending").length;
     if (running) return `Running ${running.name} · ${pending} left`;
+    if (job.status === "complete" && job.analyses.stems?.status === "pending") {
+      return job.engine.stemsCpuSlow
+        ? "Fast analysis complete · stems waiting (CPU is slow — skip or run)"
+        : "Fast analysis complete · stems queued";
+    }
+    if (job.analyses.stems?.status === "running") return "Fast analysis complete · separating stems…";
+    if (job.status === "complete") return "Analysis complete";
     return "Queued…";
   }, [job]);
 
@@ -312,10 +409,8 @@ export default function App() {
               type="button"
               disabled={!ready}
               onClick={() => {
-                const audio = audioRef.current;
-                if (!audio) return;
-                if (audio.paused) void audio.play();
-                else audio.pause();
+                if (playing) pauseClock();
+                else startClock();
               }}
             >
               {playing ? "❚❚" : "▶"}
@@ -323,7 +418,9 @@ export default function App() {
             <div className="time">
               {fmtTime(currentTime)} / {fmtTime(durationSec)}
             </div>
-            <div className="filename">{job.audio.filename}</div>
+            <div className="filename">
+              {listenStem ? `${listenStem} stem` : job.audio.filename}
+            </div>
             <div className="meta">
               {job.audio.sampleRate ? `${job.audio.sampleRate} Hz` : ""}{" "}
               {job.audio.channels ? `· ${job.audio.channels} ch` : ""}
@@ -443,6 +540,21 @@ export default function App() {
       )}
 
       {job && (
+        <StemsPanel
+          ref={stemsRef}
+          job={job}
+          ready={ready}
+          playing={playing}
+          onJob={setJob}
+          onError={setError}
+          listenStem={listenStem}
+          onPlayStem={handlePlayStem}
+          onHearMix={handleHearMix}
+          onStemClock={handleStemClock}
+        />
+      )}
+
+      {job && (
         <section className="json">
           <header>
             <h3>analysis.json · engine {job.engine.version}</h3>
@@ -456,7 +568,11 @@ export default function App() {
         </section>
       )}
 
-      {!job && <p className="idle-note">CPU-only. No stems, lyrics, or mic in this slice.</p>}
+      {!job && (
+        <p className="idle-note">
+          Fast analysis is CPU. Four-stem Demucs is optional, GPU-preferred, and skippable on CPU.
+        </p>
+      )}
     </div>
   );
 }
