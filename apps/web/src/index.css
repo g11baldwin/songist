@@ -241,6 +241,72 @@ input {
   image-rendering: auto;
 }
 
+.spec-wrap.stacked {
+  display: block;
+  min-height: 0;
+}
+
+.spec-stack {
+  background: #050506;
+}
+
+.spec-lane {
+  display: grid;
+  grid-template-columns: 52px 1fr;
+  border-bottom: 1px solid var(--line);
+}
+
+.spec-lane:last-child {
+  border-bottom: none;
+}
+
+.spec-lane.live .spec::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 2px solid var(--brass);
+  pointer-events: none;
+  z-index: 3;
+}
+
+.spec-lane.live .spec-lane-label {
+  background: var(--brass-soft);
+}
+
+.spec-lane-label {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: space-between;
+  padding: 8px 6px;
+  color: var(--faint);
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  text-align: right;
+  border-right: 1px solid var(--line);
+}
+
+.spec-lane-name {
+  font-size: 10px;
+}
+
+.spec-lane-hz {
+  font-size: 9px;
+  color: var(--muted);
+  font-weight: 400;
+  letter-spacing: 0.03em;
+}
+
+.spec-lane .spec {
+  min-height: 0;
+}
+
+.spec-lane .spec img {
+  height: auto;
+}
+
 .playhead {
   position: absolute;
   top: 0;

@@ -10,7 +10,7 @@ export type StemTransport = {
   seek: (time: number) => void;
 };
 
-const STEM_COLOR: Record<StemName, string> = {
+export const STEM_COLOR: Record<StemName, string> = {
   vocals: "#d4a45a",
   drums: "#e07a6c",
   bass: "#6ea0c8",
@@ -40,16 +40,20 @@ type Props = {
   currentTime: number;
   durationSec: number;
   listenStem: StemName | null;
+  graphStems: StemName[];
   onJob: (job: AnalysisJob) => void;
   onError: (message: string | null) => void;
   onPlayStem: (name: StemName) => void;
   onHearMix: () => void;
   onStemClock: (event: { playing?: boolean; time?: number }) => void;
   onSeek: (time: number) => void;
+  onToggleGraph: (name: StemName) => void;
+  onStackAll: () => void;
+  onClearGraph: () => void;
 };
 
 const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
-  { job, ready, playing, currentTime, durationSec, listenStem, onJob, onError, onPlayStem, onHearMix, onStemClock, onSeek },
+  { job, ready, playing, currentTime, durationSec, listenStem, graphStems, onJob, onError, onPlayStem, onHearMix, onStemClock, onSeek, onToggleGraph, onStackAll, onClearGraph },
   ref,
 ) {
   const stems = job.analyses.stems;
@@ -313,6 +317,13 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
                     </button>
                     <button
                       type="button"
+                      className={graphStems.includes(name) ? "chip on" : "chip"}
+                      onClick={() => onToggleGraph(name)}
+                    >
+                      Graph
+                    </button>
+                    <button
+                      type="button"
                       className={tab?.status === "complete" ? "chip on" : "chip"}
                       disabled={tabRunning || !ready}
                       onClick={() => void calculateTab(name)}
@@ -372,18 +383,30 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
               ? `Hearing the ${listenStem} stem. Use the player on that row, or tap Full mix to hear the original.`
               : stems.payload.disclaimer +
                 " Pan is where the stem’s energy sits, not a 3D mix. Calculate tab: vocals are sung note names; bass and other stay on frets. Sensitivity is per stem."}
+            {" "}
+            Graph on two or more rows stacks those spectrograms as an ensemble.
           </p>
           {job.analyses.tabs?.payload?.disclaimer &&
             Object.values(job.analyses.tabs.payload.stems ?? {}).some((stem) => stem?.status === "complete") && (
               <p className="hint">{job.analyses.tabs.payload.disclaimer}</p>
             )}
-          {listenStem && (
-            <div className="stem-actions">
+          <div className="stem-actions">
+            {listenStem && (
               <button className="ghost" type="button" onClick={() => { setSolos([]); onHearMix(); }}>
                 Full mix
               </button>
-            </div>
-          )}
+            )}
+            {graphStems.length < STEM_NAMES.length && (
+              <button className="ghost" type="button" onClick={onStackAll}>
+                Stack all
+              </button>
+            )}
+            {graphStems.length > 0 && (
+              <button className="ghost" type="button" onClick={onClearGraph}>
+                Mix graph
+              </button>
+            )}
+          </div>
         </>
       )}
     </article>
