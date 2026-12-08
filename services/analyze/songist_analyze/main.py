@@ -22,7 +22,8 @@ from .config import (
 )
 from .decode import extension_ok
 from .inbox import list_tracks, resolve_track, sync_inbox
-from .jobs import analysis_path, job_dir, new_document, read_document, write_document
+from .jobs import analysis_path, job_dir, new_document, read_document, update_document, write_document
+from .modules import frequency
 from .modules.stems import stems_runtime
 from .pipeline import skip_stems, start_stem_tab
 from .workers import shutdown_workers, submit_fast, submit_stems, submit_tab
@@ -259,6 +260,33 @@ def get_spectrogram(job_id: str):
     path = job_dir(job_id) / "spectrogram.png"
     if not path.exists():
         raise HTTPException(status_code=404, detail="Spectrogram not ready")
+    return FileResponse(path, media_type="image/png")
+
+
+@app.get("/jobs/{job_id}/stems/{name}/spectrogram.png")
+def get_stem_spectrogram(job_id: str, name: str):
+    if name not in STEM_NAMES:
+        raise HTTPException(status_code=404, detail="Unknown stem")
+    doc = read_document(job_id)
+    if doc is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+    path = job_dir(job_id) / "stems" / f"{name}.spectrogram.png"
+    wav = job_dir(job_id) / "stems" / f"{name}.wav"
+    if not path.exists():
+        if not wav.exists():
+            raise HTTPException(status_code=404, detail="Stem spectrogram not ready")
+        try:
+            result = frequency.analyze_stem_wav(wav, path, name)
+        except Exception as exc:
+            raise HTTPException(status_code=500, detail="Could not build stem spectrogram") from exc
+
+        def save(current: dict, stem=name, payload=result["payload"]) -> None:
+            current["analyses"]["frequencyTimeline"] = frequency.merge_stem_payloads(
+                current["analyses"].get("frequencyTimeline"),
+                {stem: payload},
+            )
+
+        update_document(job_id, save)
     return FileResponse(path, media_type="image/png")
 
 

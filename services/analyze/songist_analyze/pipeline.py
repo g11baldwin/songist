@@ -224,11 +224,20 @@ def run_stems_job(job_id: str) -> None:
         stems_module = stems_mod.complete_stems_module(paths, int(_sr))
         instrumentation = stems_mod.instrumentation_from_stems(arrays)
         vocals = stems_mod.vocals_from_instrumentation(instrumentation)
+        try:
+            stem_specs = frequency.spectrograms_for_stems(arrays, int(_sr), out_dir)
+        except Exception:
+            stem_specs = {}
 
         def save(current: dict) -> None:
             current["analyses"]["stems"] = stems_module
             current["analyses"]["instrumentation"] = instrumentation
             current["analyses"]["vocals"] = vocals
+            if stem_specs:
+                current["analyses"]["frequencyTimeline"] = frequency.merge_stem_payloads(
+                    current["analyses"].get("frequencyTimeline"),
+                    stem_specs,
+                )
             drums_item = next(
                 (item for item in (instrumentation.get("payload") or {}).get("present") or [] if item.get("id") == "drums"),
                 None,

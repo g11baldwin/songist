@@ -7,13 +7,15 @@ export type EngineInfo = {
   device?: string;
 };
 
+export type StemName = "vocals" | "drums" | "bass" | "other";
+
 export type Band = {
   name: string;
   hz: [number, number];
   dbOverTime: number[];
 };
 
-export type FrequencyPayload = {
+export type StemFrequencyPayload = {
   hopLength: number;
   sampleRate: number;
   fftSize: number;
@@ -23,6 +25,10 @@ export type FrequencyPayload = {
   timeHopSec: number;
   image: { path: string; width: number; height: number };
   bands: Band[];
+};
+
+export type FrequencyPayload = StemFrequencyPayload & {
+  stems?: Partial<Record<StemName, StemFrequencyPayload>>;
 };
 
 export type TempoPayload = {
@@ -71,8 +77,6 @@ export type ChordsPayload = {
   keyHint?: { key: string; scale: string } | null;
   segments: ChordSegment[];
 };
-
-export type StemName = "vocals" | "drums" | "bass" | "other";
 
 export type StemsPayload = {
   names: StemName[];

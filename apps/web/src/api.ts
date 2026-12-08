@@ -31,7 +31,8 @@ export function audioUrl(id: string): string {
   return `/api/jobs/${id}/audio`;
 }
 
-export function spectrogramUrl(id: string): string {
+export function spectrogramUrl(id: string, stem?: string | null): string {
+  if (stem) return `/api/jobs/${id}/stems/${encodeURIComponent(stem)}/spectrogram.png`;
   return `/api/jobs/${id}/spectrogram.png`;
 }
 

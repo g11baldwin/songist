@@ -306,6 +306,9 @@ export default function App() {
   const stereo = job?.analyses.stereo;
   const loudness = job?.analyses.loudness;
   const freq = job?.analyses.frequencyTimeline;
+  const stemFreq = listenStem ? freq?.payload?.stems?.[listenStem] : undefined;
+  const freqView = stemFreq ?? freq?.payload;
+  const showStemSpec = Boolean(listenStem && job?.analyses.stems?.status === "complete");
   const chords = job?.analyses.chords;
   const rawChordSegments = chords?.payload?.segments;
   const chordSegments = useMemo(() => {
@@ -433,7 +436,20 @@ export default function App() {
               onClick={(e) => seekFrom(specRef.current, e.clientX)}
             >
               {ready && freq?.status === "complete" ? (
-                <img src={spectrogramUrl(job.id)} alt="Log-frequency spectrogram" />
+                <img
+                  key={showStemSpec ? listenStem ?? "mix" : "mix"}
+                  src={spectrogramUrl(job.id, showStemSpec ? listenStem : null)}
+                  alt={
+                    showStemSpec && listenStem
+                      ? `${listenStem} log-frequency spectrogram`
+                      : "Log-frequency spectrogram"
+                  }
+                  onLoad={() => {
+                    if (listenStem && !freq?.payload?.stems?.[listenStem]) {
+                      void getJob(job.id).then(setJob).catch(() => undefined);
+                    }
+                  }}
+                />
               ) : (
                 <div style={{ height: 280 }} />
               )}
@@ -531,10 +547,10 @@ export default function App() {
       {job && (
         <div className="grid">
           <article className="card">
-            <h3>Frequency</h3>
+            <h3>{listenStem ? `Frequency · ${listenStem}` : "Frequency"}</h3>
             <div className="bands">
-              {(freq?.payload?.bands ?? []).map((band) => {
-                const db = bandAtTime(band, freq?.payload?.timeHopSec ?? 0.1, currentTime);
+              {(freqView?.bands ?? []).map((band) => {
+                const db = bandAtTime(band, freqView?.timeHopSec ?? 0.1, currentTime);
                 return (
                   <div className="band" key={band.name}>
                     <div className="col">
@@ -545,7 +561,11 @@ export default function App() {
                 );
               })}
             </div>
-            <p className="hint">Log-frequency spectrogram from the analysis engine, not a browser guess.</p>
+            <p className="hint">
+              {listenStem
+                ? `Log-frequency spectrogram of the ${listenStem} stem, not the full mix.`
+                : "Log-frequency spectrogram from the analysis engine, not a browser guess."}
+            </p>
           </article>
 
           <article className="card">

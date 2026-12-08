@@ -55,10 +55,17 @@ def _downsample(arr: np.ndarray, max_points: int) -> np.ndarray:
     return arr[idx]
 
 
-def analyze(y_mono: np.ndarray, sr: int, image_path: Path) -> dict:
+def _to_mono(samples: np.ndarray) -> np.ndarray:
+    if samples.ndim > 1:
+        return np.mean(samples, axis=1)
+    return samples
+
+
+def analyze(y_mono: np.ndarray, sr: int, image_path: Path, image_rel: str | None = None) -> dict:
     stft = librosa.stft(y_mono, n_fft=FFT_SIZE, hop_length=HOP_LENGTH)
     mag = np.abs(stft)
-    db = librosa.amplitude_to_db(mag, ref=np.max)
+    peak = float(np.max(mag)) if mag.size else 0.0
+    db = librosa.amplitude_to_db(mag, ref=peak if peak > 0 else 1.0)
     freqs = librosa.fft_frequencies(sr=sr, n_fft=FFT_SIZE)
     n_frames = db.shape[1]
     duration = n_frames * HOP_LENGTH / sr
@@ -85,6 +92,7 @@ def analyze(y_mono: np.ndarray, sr: int, image_path: Path) -> dict:
 
     norm = (log_db - SPEC_DB_MIN) / (SPEC_DB_MAX - SPEC_DB_MIN)
     rgb = _colormap(np.flipud(norm))
+    image_path.parent.mkdir(parents=True, exist_ok=True)
     Image.fromarray(rgb, mode="RGB").save(image_path)
 
     bands = []
@@ -118,10 +126,51 @@ def analyze(y_mono: np.ndarray, sr: int, image_path: Path) -> dict:
             "dbMax": SPEC_DB_MAX,
             "timeHopSec": round(time_hop_sec, 4),
             "image": {
-                "path": "spectrogram.png",
+                "path": image_rel or image_path.name,
                 "width": int(rgb.shape[1]),
                 "height": int(rgb.shape[0]),
             },
             "bands": bands,
         },
     }
+
+
+def spectrograms_for_stems(arrays: dict[str, np.ndarray], sr: int, out_dir: Path) -> dict[str, dict]:
+    """Write one spectrogram PNG per stem and return their frequency payloads."""
+    out: dict[str, dict] = {}
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for name, samples in arrays.items():
+        try:
+            image_path = out_dir / f"{name}.spectrogram.png"
+            result = analyze(
+                _to_mono(np.asarray(samples)).astype(np.float32),
+                int(sr),
+                image_path,
+                image_rel=f"stems/{name}.spectrogram.png",
+            )
+            out[name] = result["payload"]
+        except Exception:
+            continue
+    return out
+
+
+def analyze_stem_wav(wav_path: Path, image_path: Path, name: str) -> dict:
+    import soundfile as sf
+
+    samples, sr = sf.read(str(wav_path), always_2d=False, dtype="float32")
+    return analyze(
+        _to_mono(np.asarray(samples)).astype(np.float32),
+        int(sr),
+        image_path,
+        image_rel=f"stems/{name}.spectrogram.png",
+    )
+
+
+def merge_stem_payloads(freq_module: dict | None, stem_payloads: dict[str, dict]) -> dict:
+    module = dict(freq_module or {})
+    payload = dict(module.get("payload") or {})
+    stems = dict(payload.get("stems") or {})
+    stems.update(stem_payloads)
+    payload["stems"] = stems
+    module["payload"] = payload
+    return module
