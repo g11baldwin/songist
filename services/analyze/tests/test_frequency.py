@@ -29,14 +29,16 @@ class StemSpectrogramTests(unittest.TestCase):
             self.assertGreater(max(air_bands["air"]), max(air_bands["bass"]))
             bass_grid = payloads["bass"]["surface"]["db"]
             air_grid = payloads["other"]["surface"]["db"]
-            self.assertEqual(len(bass_grid), 36)
-            self.assertEqual(len(bass_grid[0]), 96)
-            low_bass = max(max(row) for row in bass_grid[:8])
-            high_bass = max(max(row) for row in bass_grid[-8:])
-            low_air = max(max(row) for row in air_grid[:8])
-            high_air = max(max(row) for row in air_grid[-8:])
+            self.assertEqual(len(bass_grid), 128)
+            self.assertEqual(len(bass_grid[0]), 160)
+            n = len(bass_grid)
+            low_bass = max(max(row) for row in bass_grid[: n // 4])
+            high_bass = max(max(row) for row in bass_grid[n // 2 :])
+            low_air = max(max(row) for row in air_grid[: n // 4])
+            high_air = max(max(row) for row in air_grid[n // 2 :])
             self.assertGreater(low_bass, high_bass)
             self.assertGreater(high_air, low_air)
+            self.assertEqual(payloads["bass"]["surface"]["freqAxis"], "linear")
 
     def test_silent_stem_does_not_crash(self) -> None:
         sr = 22050
@@ -57,3 +59,15 @@ class StemSpectrogramTests(unittest.TestCase):
         merged = frequency.merge_stem_payloads(mix, {"vocals": {"bands": [{"name": "vocals"}]}})
         self.assertEqual(merged["payload"]["bands"][0]["name"], "mix")
         self.assertEqual(merged["payload"]["stems"]["vocals"]["bands"][0]["name"], "vocals")
+
+    def test_surface_window_resolves_a_tone(self) -> None:
+        sr = 22050
+        t = np.linspace(0, 1.0, sr, endpoint=False)
+        y = (0.5 * np.sin(2 * np.pi * 1000 * t)).astype(np.float32)
+        grid = frequency.surface_window(y, sr, 0.2, 0.8)
+        self.assertEqual(len(grid["db"]), 160)
+        self.assertEqual(len(grid["db"][0]), 72)
+        nyquist = sr / 2.0
+        peak_row = int(round(1000 / nyquist * (len(grid["db"]) - 1)))
+        col_peak = [max(row) for row in grid["db"]]
+        self.assertGreater(col_peak[peak_row], max(col_peak[: peak_row // 3] or [grid["dbMin"]]))

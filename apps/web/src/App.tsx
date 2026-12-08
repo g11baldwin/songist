@@ -559,10 +559,10 @@ export default function App() {
             </div>
             <p className="hint">
               {view.mode === "stack"
-                ? `Stacked spectrograms of ${view.stems.join(", ")}. 3D: time →, Hz →, loudness up.`
+                ? `Stacked spectrograms of ${view.stems.join(", ")}. 3D waterfall: Hz left–right, time recedes, amplitude up.`
                 : meterStem
-                  ? `Frequency surface of the ${meterStem} stem. Time left–right, Hz back, loudness up.`
-                  : "3D frequency surface from the analysis engine. Time left–right, Hz back, amplitude up."}
+                  ? `Waterfall of the ${meterStem} stem. Hz left–right, time into the distance, amplitude up.`
+                  : "3D waterfall: frequency left–right, time recedes, amplitude is peak height."}
             </p>
           </article>
 

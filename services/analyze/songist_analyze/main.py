@@ -290,6 +290,37 @@ def get_stem_spectrogram(job_id: str, name: str):
     return FileResponse(path, media_type="image/png")
 
 
+@app.get("/jobs/{job_id}/surface")
+def get_surface(job_id: str, start: float = 0.0, end: float | None = None, stem: str | None = None):
+    import numpy as np
+    import soundfile as sf
+
+    doc = read_document(job_id)
+    if doc is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+    job = job_dir(job_id)
+    if stem:
+        if stem not in STEM_NAMES:
+            raise HTTPException(status_code=404, detail="Unknown stem")
+        path = job / "stems" / f"{stem}.wav"
+        if not path.exists():
+            raise HTTPException(status_code=404, detail="Stem not ready")
+    else:
+        pcm = job / "analysis.wav"
+        originals = list(job.glob("original.*"))
+        path = pcm if pcm.exists() else (originals[0] if originals else None)
+        if path is None:
+            raise HTTPException(status_code=404, detail="Audio missing")
+    try:
+        samples, sr = sf.read(str(path), always_2d=False, dtype="float32")
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail="Could not read audio") from exc
+    y = frequency._to_mono(np.asarray(samples))
+    duration = float(y.size / sr) if sr else 0.0
+    end_sec = duration if end is None else float(end)
+    return frequency.surface_window(y, int(sr), float(start), end_sec)
+
+
 @app.get("/jobs/{job_id}/analysis.json")
 def get_analysis_file(job_id: str):
     path = analysis_path(job_id)

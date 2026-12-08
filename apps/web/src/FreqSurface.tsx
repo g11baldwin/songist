@@ -9,10 +9,15 @@ type Props = {
   layers: Layer[];
   dbMin: number;
   dbMax: number;
+  freqMinHz: number;
+  freqMaxHz: number;
   durationSec: number;
   currentTime: number;
   zoom: number;
   pan: number;
+  viewStartSec: number;
+  viewEndSec: number;
+  gridCoversView: boolean;
   yaw: number;
   pitch: number;
   onSeek: (time: number) => void;
@@ -20,24 +25,22 @@ type Props = {
   onPan: (pan: number) => void;
 };
 
-const MAGMA = [
-  [0, 0, 4],
-  [28, 16, 68],
-  [79, 18, 123],
-  [129, 37, 129],
-  [181, 54, 122],
-  [229, 80, 100],
-  [251, 135, 97],
-  [254, 194, 135],
-  [252, 253, 191],
+const RAINBOW = [
+  [28, 0, 72],
+  [62, 24, 168],
+  [16, 72, 230],
+  [0, 186, 214],
+  [48, 220, 64],
+  [210, 255, 36],
+  [255, 236, 48],
 ];
 
 function lerpColor(t: number): [number, number, number] {
-  const x = Math.min(1, Math.max(0, t)) * (MAGMA.length - 1);
-  const i = Math.min(MAGMA.length - 2, Math.floor(x));
+  const x = Math.min(1, Math.max(0, t)) * (RAINBOW.length - 1);
+  const i = Math.min(RAINBOW.length - 2, Math.floor(x));
   const f = x - i;
-  const a = MAGMA[i];
-  const b = MAGMA[i + 1];
+  const a = RAINBOW[i];
+  const b = RAINBOW[i + 1];
   return [
     Math.round(a[0] + (b[0] - a[0]) * f),
     Math.round(a[1] + (b[1] - a[1]) * f),
@@ -50,16 +53,31 @@ function parseTint(tint: string): [number, number, number] {
   return [parseInt(hex.slice(0, 2), 16), parseInt(hex.slice(2, 4), 16), parseInt(hex.slice(4, 6), 16)];
 }
 
-function amp(db: number, dbMin: number, dbMax: number): number {
+function mixRgb(a: [number, number, number], b: [number, number, number], t: number): [number, number, number] {
+  return [
+    Math.round(a[0] + (b[0] - a[0]) * t),
+    Math.round(a[1] + (b[1] - a[1]) * t),
+    Math.round(a[2] + (b[2] - a[2]) * t),
+  ];
+}
+
+function dbNorm(db: number, dbMin: number, dbMax: number): number {
   return Math.min(1, Math.max(0, (db - dbMin) / (dbMax - dbMin)));
+}
+
+function magHeight(db: number, dbMin: number, dbMax: number): number {
+  const mag = 10 ** (db / 20);
+  const magMin = 10 ** (dbMin / 20);
+  const magMax = 10 ** (dbMax / 20);
+  return Math.min(1, Math.max(0, (mag - magMin) / (magMax - magMin)));
 }
 
 type Pt = { x: number; y: number; d: number };
 
 function project(
-  x: number,
-  y: number,
-  z: number,
+  freq: number,
+  time: number,
+  amp: number,
   yaw: number,
   pitch: number,
   cx: number,
@@ -70,25 +88,83 @@ function project(
   const syaw = Math.sin(yaw);
   const cp = Math.cos(pitch);
   const sp = Math.sin(pitch);
-  const x0 = (x - 0.5) * 2.35;
-  const y0 = (y - 0.28) * 1.15;
-  const z0 = z * 0.92;
+  const x0 = (freq - 0.5) * 2.85;
+  const y0 = time * 1.35 - 0.06;
+  const z0 = amp * 1.55;
   const x1 = x0 * cyaw - y0 * syaw;
   const y1 = x0 * syaw + y0 * cyaw;
   const y2 = y1 * cp - z0 * sp;
   const z2 = y1 * sp + z0 * cp;
-  const persp = 2.4 / (2.4 + y2 + 1.15);
+  const persp = 2.85 / (2.85 + y2 + 0.9);
   return { x: cx + x1 * scale * persp, y: cy - z2 * scale * persp, d: y2 };
+}
+
+function fitCamera(yaw: number, pitch: number, w: number, h: number): { cx: number; cy: number; scale: number } {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  const samples: Array<[number, number, number]> = [
+    [0, 0, 0],
+    [1, 0, 0],
+    [0, 1, 0],
+    [1, 1, 0],
+    [0, 0, 1],
+    [0.35, 0, 1],
+    [0, 0.45, 0.7],
+  ];
+  for (const [freq, time, amp] of samples) {
+    const p = project(freq, time, amp, yaw, pitch, 0, 0, 1);
+    minX = Math.min(minX, p.x);
+    maxX = Math.max(maxX, p.x);
+    minY = Math.min(minY, p.y);
+    maxY = Math.max(maxY, p.y);
+  }
+  const padX = 0.05;
+  const padY = 0.1;
+  const scale = Math.min(
+    (w * (1 - 2 * padX)) / Math.max(1e-6, maxX - minX),
+    (h * (1 - 2 * padY)) / Math.max(1e-6, maxY - minY),
+  );
+  return {
+    scale,
+    cx: w / 2 - ((minX + maxX) / 2) * scale,
+    cy: h / 2 - ((minY + maxY) / 2) * scale,
+  };
+}
+
+function sampleDb(grid: number[][], row: number, colF: number, fallback: number): number {
+  const cols = grid[row]?.length ?? 0;
+  if (!cols) return fallback;
+  const c0 = Math.min(cols - 1, Math.max(0, Math.floor(colF)));
+  const c1 = Math.min(cols - 1, c0 + 1);
+  const t = colF - c0;
+  const a = grid[row][c0] ?? fallback;
+  const b = grid[row][c1] ?? fallback;
+  return a * (1 - t) + b * t;
+}
+
+function fmtHz(hz: number): string {
+  return `${Math.round(hz)}`;
+}
+
+function fmtSec(sec: number): string {
+  return `${Math.max(0, sec).toFixed(1)}s`;
 }
 
 export default function FreqSurface({
   layers,
   dbMin,
   dbMax,
+  freqMinHz,
+  freqMaxHz,
   durationSec,
   currentTime,
   zoom,
   pan,
+  viewStartSec,
+  viewEndSec,
+  gridCoversView,
   yaw,
   pitch,
   onSeek,
@@ -96,6 +172,7 @@ export default function FreqSurface({
   onPan,
 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const hits = useRef<{ x: number; y: number; time: number }[]>([]);
   const drag = useRef<{
     x: number;
     y: number;
@@ -119,8 +196,7 @@ export default function FreqSurface({
       canvas.height = Math.floor(h * dpr);
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, w, h);
-    ctx.fillStyle = "#050506";
+    ctx.fillStyle = "#000000";
     ctx.fillRect(0, 0, w, h);
 
     const layer = layers[0];
@@ -130,111 +206,184 @@ export default function FreqSurface({
     const cols = layer.db[0].length;
     const t0 = pan;
     const t1 = Math.min(1, pan + 1 / zoom);
-    const col0 = Math.max(0, Math.floor(t0 * (cols - 1)));
-    const col1 = Math.min(cols - 1, Math.ceil(t1 * (cols - 1)));
-    const span = Math.max(1, col1 - col0);
-    const cx = w * 0.5;
-    const cy = h * 0.64;
-    const scale = Math.min(w * 0.33, h * 0.88);
+    const col0 = gridCoversView ? 0 : Math.max(0, t0 * (cols - 1));
+    const col1 = gridCoversView ? cols - 1 : Math.min(cols - 1, t1 * (cols - 1));
+    const span = Math.max(1e-6, col1 - col0);
+    const winStart = viewStartSec;
+    const winEnd = Math.max(viewStartSec + 0.001, viewEndSec);
+    const winSpan = winEnd - winStart;
+    const { cx, cy, scale } = fitCamera(yaw, pitch, w, h);
+    const nDraw = Math.min(80, Math.max(48, Math.round(span + 1)));
+    const playT = (currentTime - winStart) / winSpan;
 
-    const mapT = (col: number) => (col - col0) / span;
-    const mapF = (row: number) => row / (rows - 1);
-    const mapZ = (row: number, col: number, db: number[][]) => amp(db[row][col] ?? dbMin, dbMin, dbMax);
-
-    type Face = { pts: Pt[]; fill: string; d: number };
-    const faces: Face[] = [];
-
+    let peak = 1e-6;
     for (const item of layers) {
-      const grid = item.db;
-      if (!grid.length) continue;
-      const tint = item.tint ? parseTint(item.tint) : null;
-      const rMax = Math.min(rows, grid.length) - 1;
-      const cMax = Math.min(cols, grid[0]?.length ?? 0) - 1;
-      for (let r = 0; r < rMax; r++) {
-        for (let c = col0; c < Math.min(col1, cMax); c++) {
-          const z00 = mapZ(r, c, grid);
-          const z10 = mapZ(r, c + 1, grid);
-          const z01 = mapZ(r + 1, c, grid);
-          const z11 = mapZ(r + 1, c + 1, grid);
-          const p00 = project(mapT(c), mapF(r), z00, yaw, pitch, cx, cy, scale);
-          const p10 = project(mapT(c + 1), mapF(r), z10, yaw, pitch, cx, cy, scale);
-          const p01 = project(mapT(c), mapF(r + 1), z01, yaw, pitch, cx, cy, scale);
-          const p11 = project(mapT(c + 1), mapF(r + 1), z11, yaw, pitch, cx, cy, scale);
-          const rise = (z00 + z10 + z01 + z11) / 4;
-          const nx = z00 + z01 - z10 - z11;
-          const ny = z00 + z10 - z01 - z11;
-          const light = Math.min(1, Math.max(0.28, 0.55 + nx * 0.35 + ny * 0.2 + rise * 0.25));
-          let rgb = tint ?? lerpColor(rise);
-          rgb = [rgb[0] * light, rgb[1] * light, rgb[2] * light];
-          const alpha = tint ? 0.72 : 1;
-          faces.push({
-            pts: [p00, p10, p11, p01],
-            fill: `rgba(${rgb[0] | 0},${rgb[1] | 0},${rgb[2] | 0},${alpha})`,
-            d: (p00.d + p10.d + p11.d + p01.d) / 4,
-          });
+      const rMax = Math.min(rows, item.db.length);
+      for (let i = 0; i <= nDraw; i++) {
+        const colF = col0 + (i / nDraw) * span;
+        for (let r = 0; r < rMax; r++) {
+          peak = Math.max(peak, magHeight(sampleDb(item.db, r, colF, dbMin), dbMin, dbMax));
         }
       }
     }
+    const riseScale = 1 / peak;
 
-    faces.sort((a, b) => b.d - a.d);
-    for (const face of faces) {
-      ctx.beginPath();
-      ctx.moveTo(face.pts[0].x, face.pts[0].y);
-      for (let i = 1; i < face.pts.length; i++) ctx.lineTo(face.pts[i].x, face.pts[i].y);
-      ctx.closePath();
-      ctx.fillStyle = face.fill;
-      ctx.fill();
-    }
-
-    const box = [
+    const floor = [
       project(0, 0, 0, yaw, pitch, cx, cy, scale),
       project(1, 0, 0, yaw, pitch, cx, cy, scale),
       project(1, 1, 0, yaw, pitch, cx, cy, scale),
       project(0, 1, 0, yaw, pitch, cx, cy, scale),
-      project(0, 0, 1, yaw, pitch, cx, cy, scale),
     ];
-    ctx.strokeStyle = "rgba(241,235,224,0.22)";
-    ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(box[0].x, box[0].y);
-    ctx.lineTo(box[1].x, box[1].y);
-    ctx.lineTo(box[2].x, box[2].y);
-    ctx.lineTo(box[3].x, box[3].y);
+    ctx.moveTo(floor[0].x, floor[0].y);
+    for (let i = 1; i < 4; i++) ctx.lineTo(floor[i].x, floor[i].y);
     ctx.closePath();
-    ctx.moveTo(box[0].x, box[0].y);
-    ctx.lineTo(box[4].x, box[4].y);
+    ctx.fillStyle = "#07060c";
+    ctx.fill();
+    ctx.strokeStyle = "rgba(180, 170, 210, 0.28)";
+    ctx.lineWidth = 1;
     ctx.stroke();
 
-    ctx.fillStyle = "rgba(241,235,224,0.55)";
-    ctx.font = "11px ui-monospace, SFMono-Regular, Menlo, monospace";
-    ctx.fillText("time →", box[1].x - 36, box[1].y + 16);
-    ctx.fillText("Hz", box[3].x - 18, box[3].y - 6);
-    ctx.fillText("dB ↑", box[4].x - 10, box[4].y - 8);
+    type Slice = { i: number; time: number; depth: number };
+    const slices: Slice[] = [];
+    for (let i = 0; i <= nDraw; i++) {
+      const time = i / nDraw;
+      const mid = project(0.5, time, 0, yaw, pitch, cx, cy, scale);
+      slices.push({ i, time, depth: mid.d });
+    }
+    slices.sort((a, b) => b.depth - a.depth);
 
-    if (durationSec > 0) {
-      const t = (currentTime / durationSec - t0) / (t1 - t0);
-      if (t >= 0 && t <= 1) {
-        const a = project(t, 0, 0, yaw, pitch, cx, cy, scale);
-        const b = project(t, 1, 0, yaw, pitch, cx, cy, scale);
-        const c = project(t, 1, 1, yaw, pitch, cx, cy, scale);
-        const d = project(t, 0, 1, yaw, pitch, cx, cy, scale);
-        ctx.beginPath();
-        ctx.moveTo(a.x, a.y);
-        ctx.lineTo(b.x, b.y);
-        ctx.lineTo(c.x, c.y);
-        ctx.lineTo(d.x, d.y);
-        ctx.closePath();
-        ctx.fillStyle = "rgba(212,164,90,0.18)";
-        ctx.fill();
-        ctx.strokeStyle = "rgba(212,164,90,0.9)";
-        ctx.stroke();
+    hits.current = [];
+    const fillUnder = layers.length === 1;
+    const liveIndex = playT >= 0 && playT <= 1 ? Math.round(playT * nDraw) : -1;
+
+    for (const slice of slices) {
+      const live = slice.i === liveIndex;
+      const colF = col0 + slice.time * span;
+      for (const item of layers) {
+        const grid = item.db;
+        if (!grid.length) continue;
+        const rMax = Math.min(rows, grid.length);
+        const tint = item.tint ? parseTint(item.tint) : null;
+        const pts: Pt[] = [];
+        const colors: string[] = [];
+        for (let r = 0; r < rMax; r++) {
+          const db = sampleDb(grid, r, colF, dbMin);
+          const rise = Math.min(1, magHeight(db, dbMin, dbMax) * riseScale);
+          const tone = Math.pow(dbNorm(db, dbMin, dbMax), 0.72);
+          let rgb = lerpColor(tone);
+          if (tint) rgb = mixRgb(tint, rgb, 0.4);
+          if (live) rgb = mixRgb(rgb, [255, 220, 120], 0.32);
+          pts.push(project(r / Math.max(1, rMax - 1), slice.time, rise, yaw, pitch, cx, cy, scale));
+          colors.push(`rgb(${rgb[0]},${rgb[1]},${rgb[2]})`);
+        }
+        const left = project(0, slice.time, 0, yaw, pitch, cx, cy, scale);
+        const right = project(1, slice.time, 0, yaw, pitch, cx, cy, scale);
+        if (fillUnder) {
+          ctx.beginPath();
+          ctx.moveTo(left.x, left.y);
+          for (const pt of pts) ctx.lineTo(pt.x, pt.y);
+          ctx.lineTo(right.x, right.y);
+          ctx.closePath();
+          ctx.fillStyle = live ? "rgba(18, 12, 4, 0.96)" : "#000000";
+          ctx.fill();
+        }
+        ctx.lineJoin = "round";
+        ctx.lineCap = "round";
+        ctx.lineWidth = live ? 1.85 : 1.08;
+        let run = 0;
+        while (run < pts.length - 1) {
+          const key = colors[run];
+          ctx.strokeStyle = key;
+          ctx.beginPath();
+          ctx.moveTo(pts[run].x, pts[run].y);
+          let end = run + 1;
+          ctx.lineTo(pts[end].x, pts[end].y);
+          while (end < pts.length - 1 && colors[end] === key) {
+            end += 1;
+            ctx.lineTo(pts[end].x, pts[end].y);
+          }
+          ctx.stroke();
+          run = end;
+        }
+        if (live) {
+          const up = project(0, slice.time, 1, yaw, pitch, cx, cy, scale);
+          ctx.strokeStyle = "rgba(255, 220, 120, 0.85)";
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.moveTo(left.x, left.y);
+          ctx.lineTo(up.x, up.y);
+          ctx.stroke();
+        }
+      }
+      const hit = project(0.5, slice.time, 0.08, yaw, pitch, cx, cy, scale);
+      hits.current.push({
+        x: hit.x,
+        y: hit.y,
+        time: winStart + slice.time * winSpan,
+      });
+    }
+
+    ctx.fillStyle = "rgba(210, 205, 230, 0.78)";
+    ctx.font = "11px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx.textAlign = "center";
+    const hzTicks = 4;
+    for (let i = 0; i <= hzTicks; i++) {
+      const f = i / hzTicks;
+      const p = project(f, 0, 0, yaw, pitch, cx, cy, scale);
+      const hz = freqMinHz + f * (freqMaxHz - freqMinHz);
+      ctx.beginPath();
+      ctx.strokeStyle = "rgba(180, 170, 210, 0.45)";
+      ctx.moveTo(p.x, p.y);
+      ctx.lineTo(p.x, p.y + 6);
+      ctx.stroke();
+      ctx.fillText(fmtHz(hz), p.x, p.y + 18);
+    }
+    const hzLeft = project(0, 0, 0, yaw, pitch, cx, cy, scale);
+    ctx.textAlign = "left";
+    ctx.fillText("Hz", hzLeft.x - 28, hzLeft.y + 18);
+
+    ctx.textAlign = "left";
+    const timeTicks = 2;
+    for (let i = 0; i <= timeTicks; i++) {
+      const t = i / timeTicks;
+      const p = project(1, t, 0, yaw, pitch, cx, cy, scale);
+      const sec = winStart + t * winSpan;
+      ctx.fillText(fmtSec(sec), p.x + 8, p.y + 4);
+    }
+    const timeEnd = project(1, 1, 0, yaw, pitch, cx, cy, scale);
+    ctx.fillStyle = "rgba(210, 205, 230, 0.5)";
+    ctx.fillText("s", timeEnd.x + 8, timeEnd.y - 12);
+  }, [
+    layers,
+    dbMin,
+    dbMax,
+    freqMinHz,
+    freqMaxHz,
+    durationSec,
+    currentTime,
+    zoom,
+    pan,
+    viewStartSec,
+    viewEndSec,
+    gridCoversView,
+    yaw,
+    pitch,
+  ]);
+
+  const seekFromPointer = (clientX: number, clientY: number, rect: DOMRect) => {
+    const mx = clientX - rect.left;
+    const my = clientY - rect.top;
+    let best = (viewStartSec + viewEndSec) / 2;
+    let bestD = Number.POSITIVE_INFINITY;
+    for (const hit of hits.current) {
+      const d = (hit.x - mx) ** 2 + (hit.y - my) ** 2;
+      if (d < bestD) {
+        bestD = d;
+        best = hit.time;
       }
     }
-  }, [layers, dbMin, dbMax, durationSec, currentTime, zoom, pan, yaw, pitch]);
-
-  const timeFromClientX = (clientX: number, rect: DOMRect) => {
-    const pivot = (clientX - rect.left) / rect.width;
-    return (pan + pivot / zoom) * durationSec;
+    onSeek(best);
   };
 
   return (
@@ -260,9 +409,11 @@ export default function FreqSurface({
         const dy = event.clientY - info.y;
         if (Math.abs(dx) > 3 || Math.abs(dy) > 3) info.moved = true;
         if (info.orbit) {
-          onOrbit(info.yaw + dx * 0.008, Math.min(1.15, Math.max(0.12, info.pitch + dy * 0.008)));
+          onOrbit(info.yaw + dx * 0.008, Math.min(1.2, Math.max(0.18, info.pitch + dy * 0.008)));
         } else {
-          onPan(info.pan - dx / ((event.currentTarget.clientWidth || 1) * zoom));
+          const width = event.currentTarget.clientWidth || 1;
+          const height = event.currentTarget.clientHeight || 1;
+          onPan(info.pan - dx / (width * zoom) + dy / (height * zoom));
         }
       }}
       onPointerUp={(event) => {
@@ -270,7 +421,7 @@ export default function FreqSurface({
         drag.current = null;
         if (!info || info.moved || info.orbit) return;
         const rect = event.currentTarget.getBoundingClientRect();
-        onSeek(timeFromClientX(event.clientX, rect));
+        seekFromPointer(event.clientX, event.clientY, rect);
       }}
       onContextMenu={(event) => event.preventDefault()}
     />

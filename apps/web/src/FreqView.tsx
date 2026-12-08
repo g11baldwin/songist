@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { surfaceUrl } from "./api";
 import FreqSurface from "./FreqSurface";
 import { STEM_COLOR } from "./StemsPanel";
-import { clampPan, MAX_ZOOM, MIN_ZOOM, visibleRange, zoomAround } from "./freqZoom";
+import { clampPan, maxZoomFor, MIN_ZOOM, visibleRange, zoomAround } from "./freqZoom";
 import type { GraphView } from "./stemGraph";
 import type { FrequencyPayload, StemFrequencyPayload, StemName } from "./types";
 
@@ -36,7 +37,7 @@ function hzLabel(hz: number): string {
   return `${Math.round(hz)} Hz`;
 }
 
-async function surfaceFromImage(src: string, rows = 36, cols = 96): Promise<number[][]> {
+async function surfaceFromImage(src: string, rows = 128, cols = 160): Promise<number[][]> {
   const img = new Image();
   img.src = src;
   await img.decode();
@@ -84,14 +85,17 @@ export default function FreqView({
   const [mode, setMode] = useState<"3d" | "2d">("3d");
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState(0);
-  const [yaw, setYaw] = useState(0.42);
-  const [pitch, setPitch] = useState(0.52);
+  const [yaw, setYaw] = useState(0.32);
+  const [pitch, setPitch] = useState(0.58);
   const [sampled, setSampled] = useState<Record<string, number[][]>>({});
+  const [windowed, setWindowed] = useState<Record<string, number[][]>>({});
   const drag = useRef<{ x: number; pan: number; moved: boolean } | null>(null);
   const zoomRef = useRef(zoom);
   const panRef = useRef(pan);
+  const durationRef = useRef(durationSec);
   zoomRef.current = zoom;
   panRef.current = pan;
+  durationRef.current = durationSec;
 
   const srcKey = view.mode === "mix" ? "mix" : view.stems.join("+");
   useEffect(() => {
@@ -104,7 +108,7 @@ export default function FreqView({
     const out: { db: number[][]; tint?: string }[] = [];
     for (const name of names) {
       const payload = payloadFor(freq ?? null, name);
-      const grid = payload?.surface?.db ?? sampled[name ?? "mix"];
+      const grid = windowed[name ?? "mix"] ?? payload?.surface?.db ?? sampled[name ?? "mix"];
       if (!grid?.length) continue;
       out.push({
         db: grid,
@@ -112,7 +116,7 @@ export default function FreqView({
       });
     }
     return out;
-  }, [freq, view, sampled]);
+  }, [freq, view, sampled, windowed]);
 
   useEffect(() => {
     let cancelled = false;
@@ -139,8 +143,50 @@ export default function FreqView({
     };
   }, [freq, view, srcFor, sampled]);
 
+  const capZoom = maxZoomFor(durationSec);
+
+  useEffect(() => {
+    if (mode !== "3d" || !ready || !durationSec) {
+      setWindowed({});
+      return;
+    }
+    const { start, end } = visibleRange(zoom, pan, durationSec);
+    if (end - start > 12) {
+      setWindowed({});
+      return;
+    }
+    const names: Array<StemName | null> =
+      view.mode === "mix" ? [null] : view.stems.length ? view.stems : [null];
+    let cancelled = false;
+    const handle = window.setTimeout(() => {
+      void Promise.all(
+        names.map(async (name) => {
+          const res = await fetch(surfaceUrl(jobId, start, end, name));
+          if (!res.ok) throw new Error("surface");
+          const body = (await res.json()) as { db?: number[][] };
+          return [name ?? "mix", body.db ?? []] as const;
+        }),
+      )
+        .then((rows) => {
+          if (cancelled) return;
+          const next: Record<string, number[][]> = {};
+          for (const [key, db] of rows) {
+            if (db.length) next[key] = db;
+          }
+          setWindowed(next);
+        })
+        .catch(() => {
+          if (!cancelled) setWindowed({});
+        });
+    }, 70);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(handle);
+    };
+  }, [mode, ready, durationSec, zoom, pan, jobId, view]);
+
   const applyZoom = (factor: number, pivot = 0.5) => {
-    const next = zoomAround(zoom, pan, factor, pivot);
+    const next = zoomAround(zoom, pan, factor, pivot, capZoom);
     setZoom(next.zoom);
     setPan(next.pan);
   };
@@ -152,7 +198,13 @@ export default function FreqView({
       event.preventDefault();
       const rect = el.getBoundingClientRect();
       const pivot = (event.clientX - rect.left) / Math.max(1, rect.width);
-      const next = zoomAround(zoomRef.current, panRef.current, event.deltaY < 0 ? 1.18 : 1 / 1.18, pivot);
+      const next = zoomAround(
+        zoomRef.current,
+        panRef.current,
+        event.deltaY < 0 ? 1.18 : 1 / 1.18,
+        pivot,
+        maxZoomFor(durationRef.current),
+      );
       setZoom(next.zoom);
       setPan(next.pan);
     };
@@ -167,11 +219,11 @@ export default function FreqView({
   } as const;
   const dbMin = freq?.surface?.dbMin ?? freq?.dbMin ?? -80;
   const dbMax = freq?.surface?.dbMax ?? freq?.dbMax ?? 0;
-  const fMin = freq?.surface?.freqMinHz ?? 20;
+  const fMin = freq?.surface?.freqMinHz ?? 0;
   const fMax = freq?.surface?.freqMaxHz ?? 20000;
   const axis = [0.04, 0.35, 0.65, 0.96].map((frac) => {
     const t = 1 - frac;
-    return hzLabel(Math.exp(Math.log(fMin) + t * (Math.log(fMax) - Math.log(fMin))));
+    return hzLabel(Math.exp(Math.log(20) + t * (Math.log(Math.max(fMax, 40)) - Math.log(20))));
   });
 
   const seekFromX = (clientX: number, el: HTMLElement | null) => {
@@ -206,7 +258,7 @@ export default function FreqView({
         <button type="button" className="chip" onClick={() => applyZoom(1 / 1.35)} disabled={zoom <= MIN_ZOOM}>
           −
         </button>
-        <button type="button" className="chip" onClick={() => applyZoom(1.35)} disabled={zoom >= MAX_ZOOM}>
+        <button type="button" className="chip" onClick={() => applyZoom(1.35)} disabled={zoom >= capZoom}>
           +
         </button>
         <button
@@ -215,8 +267,8 @@ export default function FreqView({
           onClick={() => {
             setZoom(1);
             setPan(0);
-            setYaw(0.42);
-            setPitch(0.52);
+            setYaw(0.32);
+            setPitch(0.58);
           }}
         >
           Reset
@@ -243,10 +295,15 @@ export default function FreqView({
               layers={layers}
               dbMin={dbMin}
               dbMax={dbMax}
+              freqMinHz={fMin}
+              freqMaxHz={fMax}
               durationSec={durationSec}
               currentTime={currentTime}
               zoom={zoom}
               pan={pan}
+              viewStartSec={visibleRange(zoom, pan, durationSec).start}
+              viewEndSec={visibleRange(zoom, pan, durationSec).end}
+              gridCoversView={Boolean(windowed.mix || view.stems.some((name) => windowed[name]))}
               yaw={yaw}
               pitch={pitch}
               onSeek={onSeek}
