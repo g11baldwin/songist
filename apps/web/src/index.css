@@ -738,26 +738,58 @@ pre {
 .tab-staff {
   display: grid;
   grid-template-columns: 22px 1fr;
-  min-height: 84px;
+  min-height: 96px;
+  min-width: 0;
 }
 
 .tab-names {
   display: flex;
   flex-direction: column;
-  justify-content: space-evenly;
-  padding: 6px 4px;
+  padding: 4px 4px 6px;
   font-family: var(--mono);
   font-size: 11px;
   color: var(--muted);
   border-right: 1px solid var(--line);
 }
 
-.tab-lines {
-  position: relative;
+.tab-ruler-spacer {
+  height: 16px;
+  flex: 0 0 16px;
+}
+
+.tab-names span {
+  height: 14px;
+  margin: 1px 0;
   display: flex;
-  flex-direction: column;
-  justify-content: space-evenly;
-  padding: 6px 0;
+  align-items: center;
+}
+
+.tab-scroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+  min-width: 0;
+  cursor: ew-resize;
+}
+
+.tab-canvas {
+  position: relative;
+  min-height: 96px;
+  padding: 4px 0 6px;
+}
+
+.tab-ruler {
+  position: relative;
+  height: 16px;
+}
+
+.tab-tick {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  font-family: var(--mono);
+  font-size: 9px;
+  color: var(--faint);
+  pointer-events: none;
 }
 
 .tab-string-line {
@@ -780,11 +812,25 @@ pre {
   background: rgba(212, 164, 90, 0.18);
   border-radius: 3px;
   overflow: hidden;
+  box-sizing: border-box;
 }
 
 .tab-fret.active {
   background: rgba(212, 164, 90, 0.45);
   box-shadow: 0 0 0 1px var(--brass);
+}
+
+.tab-tools {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px 8px;
+  border-top: 1px solid var(--line);
+}
+
+.tab-tools .hint {
+  margin: 0;
 }
 
 .swatch {

@@ -279,15 +279,26 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [ready, playing]);
 
-  const seekFrom = (el: HTMLElement | null, clientX: number) => {
+  const seekTo = (time: number) => {
+    if (!durationSec) return;
+    const next = Math.min(durationSec, Math.max(0, time));
     const audio = audioRef.current;
-    if (!el || !audio || !durationSec) return;
-    const rect = el.getBoundingClientRect();
-    const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
-    const next = ratio * durationSec;
-    audio.currentTime = next;
+    if (audio) {
+      try {
+        audio.currentTime = next;
+      } catch {
+        /* not seekable yet */
+      }
+    }
     stemsRef.current?.seek(next);
     setCurrentTime(next);
+  };
+
+  const seekFrom = (el: HTMLElement | null, clientX: number) => {
+    if (!el || !durationSec) return;
+    const rect = el.getBoundingClientRect();
+    const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+    seekTo(ratio * durationSec);
   };
 
   const tempo = job?.analyses.tempo;
@@ -639,6 +650,7 @@ export default function App() {
           onPlayStem={handlePlayStem}
           onHearMix={handleHearMix}
           onStemClock={handleStemClock}
+          onSeek={seekTo}
         />
       )}
 

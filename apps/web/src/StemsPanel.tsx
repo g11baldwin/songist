@@ -45,10 +45,11 @@ type Props = {
   onPlayStem: (name: StemName) => void;
   onHearMix: () => void;
   onStemClock: (event: { playing?: boolean; time?: number }) => void;
+  onSeek: (time: number) => void;
 };
 
 const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
-  { job, ready, playing, currentTime, durationSec, listenStem, onJob, onError, onPlayStem, onHearMix, onStemClock },
+  { job, ready, playing, currentTime, durationSec, listenStem, onJob, onError, onPlayStem, onHearMix, onStemClock, onSeek },
   ref,
 ) {
   const stems = job.analyses.stems;
@@ -354,7 +355,13 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
                     onError={() => onError(`Could not load the ${name} stem`)}
                   />
                   {tab && (
-                    <StemTab tab={tab} durationSec={durationSec} currentTime={currentTime} />
+                    <StemTab
+                      tab={tab}
+                      durationSec={durationSec}
+                      currentTime={currentTime}
+                      playing={playing}
+                      onSeek={onSeek}
+                    />
                   )}
                 </li>
               );
