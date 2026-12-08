@@ -12,7 +12,7 @@ from .modules.stems import pending_stems_modules, stems_runtime
 
 _lock = threading.Lock()
 
-FAST_MODULE_NAMES = ("frequencyTimeline", "tempo", "key", "stereo", "loudness")
+FAST_MODULE_NAMES = ("frequencyTimeline", "tempo", "key", "stereo", "loudness", "chords")
 STEM_MODULE_NAMES = ("stems", "instrumentation", "vocals")
 MODULE_NAMES = FAST_MODULE_NAMES + STEM_MODULE_NAMES
 
@@ -70,9 +70,11 @@ def new_document(job_id: str, filename: str) -> dict[str, Any]:
             "key": pending_module(),
             "stereo": pending_module(),
             "loudness": pending_module(),
+            "chords": pending_module(),
             "stems": stem_modules["stems"],
             "instrumentation": stem_modules["instrumentation"],
             "vocals": stem_modules["vocals"],
+            "tabs": None,
             "lyrics": None,
         },
     }

@@ -31,7 +31,8 @@ export function audioUrl(id: string): string {
   return `/api/jobs/${id}/audio`;
 }
 
-export function spectrogramUrl(id: string): string {
+export function spectrogramUrl(id: string, stem?: string | null): string {
+  if (stem) return `/api/jobs/${id}/stems/${encodeURIComponent(stem)}/spectrogram.png`;
   return `/api/jobs/${id}/spectrogram.png`;
 }
 
@@ -51,6 +52,12 @@ export async function startStems(id: string): Promise<AnalysisJob> {
 
 export async function skipStems(id: string): Promise<AnalysisJob> {
   const res = await fetch(`/api/jobs/${id}/stems/skip`, { method: "POST" });
+  if (!res.ok) throw new Error(await readError(res));
+  return res.json();
+}
+
+export async function startStemTab(id: string, name: string): Promise<AnalysisJob> {
+  const res = await fetch(`/api/jobs/${id}/stems/${name}/tab`, { method: "POST" });
   if (!res.ok) throw new Error(await readError(res));
   return res.json();
 }

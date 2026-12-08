@@ -7,13 +7,15 @@ export type EngineInfo = {
   device?: string;
 };
 
+export type StemName = "vocals" | "drums" | "bass" | "other";
+
 export type Band = {
   name: string;
   hz: [number, number];
   dbOverTime: number[];
 };
 
-export type FrequencyPayload = {
+export type StemFrequencyPayload = {
   hopLength: number;
   sampleRate: number;
   fftSize: number;
@@ -25,12 +27,17 @@ export type FrequencyPayload = {
   bands: Band[];
 };
 
+export type FrequencyPayload = StemFrequencyPayload & {
+  stems?: Partial<Record<StemName, StemFrequencyPayload>>;
+};
+
 export type TempoPayload = {
   bpm: number;
   constant: boolean;
   tempoStd?: number;
   octaveCandidates: number[];
   beatTimesSec: number[];
+  source?: "mix" | "drums";
 };
 
 export type KeyPayload = {
@@ -53,7 +60,23 @@ export type LoudnessPayload = {
   truePeakDbtp: number | null;
 };
 
-export type StemName = "vocals" | "drums" | "bass" | "other";
+export type ChordQuality = "maj" | "min" | "dim" | "none";
+
+export type ChordSegment = {
+  startSec: number;
+  endSec: number;
+  label: string;
+  root: string | null;
+  quality: ChordQuality;
+  confidence: number;
+};
+
+export type ChordsPayload = {
+  disclaimer: string;
+  beatSynchronous: boolean;
+  keyHint?: { key: string; scale: string } | null;
+  segments: ChordSegment[];
+};
 
 export type StemsPayload = {
   names: StemName[];
@@ -80,6 +103,37 @@ export type VocalsPayload = {
   label: "vocal" | "instrumental";
   energyRatio: number;
   rmsDb: number;
+};
+
+export type TabString = {
+  label: string;
+  openMidi: number;
+};
+
+export type TabNote = {
+  startSec: number;
+  endSec: number;
+  midi: number;
+  name: string;
+  string?: number;
+  fret?: number;
+  voiced?: number;
+  rmsDb?: number;
+};
+
+export type StemTabResult = {
+  status: ModuleStatus;
+  stem: StemName;
+  instrument: "guitar" | "bass" | "voice" | null;
+  strings: TabString[];
+  notes: TabNote[];
+  confidence?: number | null;
+  error?: string | null;
+};
+
+export type TabsPayload = {
+  disclaimer: string;
+  stems: Partial<Record<StemName, StemTabResult>>;
 };
 
 export type Module<T> = {
@@ -118,9 +172,11 @@ export type AnalysisJob = {
     key: Module<KeyPayload>;
     stereo: Module<StereoPayload>;
     loudness: Module<LoudnessPayload>;
+    chords: Module<ChordsPayload>;
     stems: Module<StemsPayload> | null;
     instrumentation: Module<InstrumentationPayload> | null;
     vocals: Module<VocalsPayload> | null;
+    tabs: Module<TabsPayload> | null;
     lyrics: null;
   };
 };

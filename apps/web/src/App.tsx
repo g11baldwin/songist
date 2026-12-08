@@ -1,9 +1,32 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { analysisJsonUrl, audioUrl, createJob, createJobFromInbox, getInbox, getJob, spectrogramUrl } from "./api";
 import type { Inbox } from "./api";
-import StemsPanel from "./StemsPanel";
+import StemsPanel, { STEM_COLOR } from "./StemsPanel";
 import type { StemTransport } from "./StemsPanel";
-import type { AnalysisJob, Band, StemName } from "./types";
+import { minChordDurationSec, simplifyChords } from "./chordDetail";
+import type { ChordDetail } from "./chordDetail";
+import { graphView, toggleGraphStem } from "./stemGraph";
+import type { AnalysisJob, Band, ChordSegment, StemName } from "./types";
+import { STEM_NAMES } from "./types";
+
+const PITCH_CLASSES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+const CHORD_DISCLAIMER =
+  "Estimated from chroma. Relatives, inversions, and dense mixes will be wrong sometimes.";
+
+function chordFill(root: string | null, quality: string): string {
+  if (!root || quality === "none") return "rgba(241, 235, 224, 0.08)";
+  const i = Math.max(0, PITCH_CLASSES.indexOf(root));
+  const hue = (i * 30 + (quality === "min" ? 14 : 0)) % 360;
+  const sat = quality === "dim" ? 22 : quality === "min" ? 34 : 44;
+  return `hsl(${hue} ${sat}% 32%)`;
+}
+
+function chordAtTime(segments: ChordSegment[], time: number): ChordSegment | null {
+  if (!segments.length) return null;
+  const hit = segments.find((seg) => time >= seg.startSec && time < seg.endSec);
+  if (hit) return hit;
+  return segments[segments.length - 1];
+}
 
 const ACCEPT = ".wav,.flac,.mp3,.m4a,.ogg,.aac,audio/wav,audio/flac,audio/mpeg,audio/mp4,audio/ogg,audio/aac";
 
@@ -55,6 +78,9 @@ export default function App() {
   const [duration, setDuration] = useState(0);
   const [inbox, setInbox] = useState<Inbox | null>(null);
   const [listenStem, setListenStem] = useState<StemName | null>(null);
+  const [graphStems, setGraphStems] = useState<StemName[]>([]);
+  const [followPlayGraph, setFollowPlayGraph] = useState(true);
+  const [chordDetail, setChordDetail] = useState<ChordDetail>("less");
 
   const ready = job?.status === "complete";
   const analyzing = job?.status === "queued" || job?.status === "running";
@@ -64,6 +90,10 @@ export default function App() {
         const module = job.analyses[name as "stems" | "instrumentation" | "vocals"];
         return module != null && (module.status === "pending" || module.status === "running");
       }),
+  );
+  const tabsBusy = Boolean(
+    job?.analyses.tabs?.status === "running" ||
+      Object.values(job?.analyses.tabs?.payload?.stems ?? {}).some((stem) => stem?.status === "running"),
   );
   const durationSec = duration || job?.audio.durationSec || 0;
 
@@ -91,6 +121,7 @@ export default function App() {
   const handlePlayStem = (name: StemName) => {
     listenStemRef.current = name;
     setListenStem(name);
+    setFollowPlayGraph(true);
     audioRef.current?.pause();
   };
 
@@ -127,6 +158,8 @@ export default function App() {
     setDuration(0);
     listenStemRef.current = null;
     setListenStem(null);
+    setGraphStems([]);
+    setFollowPlayGraph(true);
     setBusy(true);
     try {
       setJob(await runner());
@@ -188,7 +221,7 @@ export default function App() {
   useEffect(() => {
     if (!job) return;
     const fastBusy = job.status === "queued" || job.status === "running";
-    if (!fastBusy && !stemsBusy) return;
+    if (!fastBusy && !stemsBusy && !tabsBusy) return;
     const id = job.id;
     let cancelled = false;
     const tick = async () => {
@@ -208,7 +241,7 @@ export default function App() {
       cancelled = true;
       window.clearInterval(handle);
     };
-  }, [job?.id, job?.status, stemsBusy]);
+  }, [job?.id, job?.status, stemsBusy, tabsBusy]);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -253,16 +286,26 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [ready, playing]);
 
-  const seek = (clientX: number) => {
-    const el = specRef.current;
+  const seekTo = (time: number) => {
+    if (!durationSec) return;
+    const next = Math.min(durationSec, Math.max(0, time));
     const audio = audioRef.current;
-    if (!el || !audio || !durationSec) return;
-    const rect = el.getBoundingClientRect();
-    const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
-    const next = ratio * durationSec;
-    audio.currentTime = next;
+    if (audio) {
+      try {
+        audio.currentTime = next;
+      } catch {
+        /* not seekable yet */
+      }
+    }
     stemsRef.current?.seek(next);
     setCurrentTime(next);
+  };
+
+  const seekFrom = (el: HTMLElement | null, clientX: number) => {
+    if (!el || !durationSec) return;
+    const rect = el.getBoundingClientRect();
+    const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+    seekTo(ratio * durationSec);
   };
 
   const tempo = job?.analyses.tempo;
@@ -270,8 +313,26 @@ export default function App() {
   const stereo = job?.analyses.stereo;
   const loudness = job?.analyses.loudness;
   const freq = job?.analyses.frequencyTimeline;
+  const stemsReady = job?.analyses.stems?.status === "complete";
+  const view = graphView(graphStems, listenStem, Boolean(stemsReady), followPlayGraph);
+  const meterStem =
+    view.mode === "mix"
+      ? null
+      : view.mode === "stack" && listenStem && view.stems.includes(listenStem)
+        ? listenStem
+        : view.stems[0] ?? null;
+  const stemFreq = meterStem ? freq?.payload?.stems?.[meterStem] : undefined;
+  const freqView = stemFreq ?? freq?.payload;
+  const chords = job?.analyses.chords;
+  const rawChordSegments = chords?.payload?.segments;
+  const chordSegments = useMemo(() => {
+    const minSec = minChordDurationSec(chordDetail, tempo?.payload?.bpm);
+    return simplifyChords(rawChordSegments ?? [], minSec);
+  }, [rawChordSegments, chordDetail, tempo?.payload?.bpm]);
+  const currentChord = chordAtTime(chordSegments, currentTime);
   const beats = tempo?.payload?.beatTimesSec ?? [];
   const playheadPct = durationSec > 0 ? (currentTime / durationSec) * 100 : 0;
+  const chordDisclaimer = chords?.payload?.disclaimer ?? CHORD_DISCLAIMER;
 
   const moduleLine = useMemo(() => {
     if (!job) return "";
@@ -285,6 +346,7 @@ export default function App() {
         : "Fast analysis complete · stems queued";
     }
     if (job.analyses.stems?.status === "running") return "Fast analysis complete · separating stems…";
+    if (job.analyses.tabs?.status === "running") return "Estimating stem tab…";
     if (job.status === "complete") return "Analysis complete";
     return "Queued…";
   }, [job]);
@@ -375,32 +437,144 @@ export default function App() {
 
       {job && (
         <section className="stage">
-          <div className="spec-wrap">
-            <div className="freq-axis">
-              <span>20 kHz</span>
-              <span>2 kHz</span>
-              <span>200 Hz</span>
-              <span>20 Hz</span>
-            </div>
-            <div
-              className="spec"
-              ref={specRef}
-              onClick={(e) => seek(e.clientX)}
-            >
-              {ready && freq?.status === "complete" ? (
-                <img src={spectrogramUrl(job.id)} alt="Log-frequency spectrogram" />
-              ) : (
-                <div style={{ height: 280 }} />
-              )}
-              {ready &&
-                beats.map((t, i) => (
+          <div className={`spec-wrap${view.mode === "stack" ? " stacked" : ""}`}>
+            {view.mode !== "stack" && (
+              <div className="freq-axis">
+                <span>20 kHz</span>
+                <span>2 kHz</span>
+                <span>200 Hz</span>
+                <span>20 Hz</span>
+              </div>
+            )}
+            {view.mode === "stack" ? (
+              <div className="spec-stack">
+                {view.stems.map((name) => (
                   <div
-                    key={`${t}-${i}`}
-                    className={`beat ${i % 4 === 0 ? "down" : ""}`}
-                    style={{ left: `${(t / (durationSec || 1)) * 100}%` }}
-                  />
+                    key={name}
+                    className={`spec-lane${listenStem === name ? " live" : ""}`}
+                  >
+                    <div className="spec-lane-label">
+                      <span className="spec-lane-hz">20 kHz</span>
+                      <span className="spec-lane-name" style={{ color: STEM_COLOR[name] }}>
+                        {name}
+                      </span>
+                      <span className="spec-lane-hz">20 Hz</span>
+                    </div>
+                    <div className="spec" onClick={(e) => seekFrom(e.currentTarget, e.clientX)}>
+                      {ready && freq?.status === "complete" ? (
+                        <img
+                          src={spectrogramUrl(job.id, name)}
+                          alt={`${name} log-frequency spectrogram`}
+                          style={{ height: view.stems.length <= 2 ? 140 : 104 }}
+                          onLoad={() => {
+                            if (!freq?.payload?.stems?.[name]) {
+                              void getJob(job.id).then(setJob).catch(() => undefined);
+                            }
+                          }}
+                        />
+                      ) : (
+                        <div style={{ height: view.stems.length <= 2 ? 140 : 104 }} />
+                      )}
+                      {ready &&
+                        beats.map((t, i) => (
+                          <div
+                            key={`${name}-${t}-${i}`}
+                            className={`beat ${i % 4 === 0 ? "down" : ""}`}
+                            style={{ left: `${(t / (durationSec || 1)) * 100}%` }}
+                          />
+                        ))}
+                      <div className="playhead" style={{ left: `${playheadPct}%` }} />
+                    </div>
+                  </div>
                 ))}
+              </div>
+            ) : (
+              <div
+                className="spec"
+                ref={specRef}
+                onClick={(e) => seekFrom(specRef.current, e.clientX)}
+              >
+                {ready && freq?.status === "complete" ? (
+                  <img
+                    key={view.stems[0] ?? "mix"}
+                    src={spectrogramUrl(job.id, view.mode === "single" ? view.stems[0] : null)}
+                    alt={
+                      view.mode === "single"
+                        ? `${view.stems[0]} log-frequency spectrogram`
+                        : "Log-frequency spectrogram"
+                    }
+                    onLoad={() => {
+                      const name = view.stems[0];
+                      if (name && !freq?.payload?.stems?.[name]) {
+                        void getJob(job.id).then(setJob).catch(() => undefined);
+                      }
+                    }}
+                  />
+                ) : (
+                  <div style={{ height: 280 }} />
+                )}
+                {ready &&
+                  beats.map((t, i) => (
+                    <div
+                      key={`${t}-${i}`}
+                      className={`beat ${i % 4 === 0 ? "down" : ""}`}
+                      style={{ left: `${(t / (durationSec || 1)) * 100}%` }}
+                    />
+                  ))}
+                <div className="playhead" style={{ left: `${playheadPct}%` }} />
+              </div>
+            )}
+          </div>
+          <div className="chord-wrap">
+            <div className="chord-now" title={currentChord?.label ?? "No chord"}>
+              <span>{currentChord?.label ?? "—"}</span>
+            </div>
+            <div className="chord-lane" onClick={(e) => seekFrom(e.currentTarget, e.clientX)}>
+              {ready &&
+                chordSegments.map((seg, i) => {
+                  const widthPct = durationSec > 0 ? ((seg.endSec - seg.startSec) / durationSec) * 100 : 0;
+                  const leftPct = durationSec > 0 ? (seg.startSec / durationSec) * 100 : 0;
+                  const active = currentChord === seg;
+                  return (
+                    <div
+                      key={`${seg.startSec}-${seg.label}-${i}`}
+                      className={`chord-seg${active ? " active" : ""}`}
+                      title={`${seg.label} · ${seg.startSec.toFixed(1)}s–${seg.endSec.toFixed(1)}s · ${Math.round(seg.confidence * 100)}%`}
+                      style={{
+                        left: `${leftPct}%`,
+                        width: `${Math.max(widthPct, 0.4)}%`,
+                        background: chordFill(seg.root, seg.quality),
+                      }}
+                    >
+                      {widthPct > 4 ? seg.label : ""}
+                    </div>
+                  );
+                })}
               <div className="playhead" style={{ left: `${playheadPct}%` }} />
+            </div>
+          </div>
+          <div className="chord-meta">
+            <p className="chord-disclaimer">
+              {chordDisclaimer}
+              {chordDetail === "less"
+                ? " Less detail hides short passing chords."
+                : " More detail shows brief transitions."}
+            </p>
+            <div className="chord-detail" role="group" aria-label="Chord timeline detail">
+              <button
+                type="button"
+                className={chordDetail === "less" ? "chip on" : "chip"}
+                onClick={() => setChordDetail("less")}
+              >
+                Less detail
+              </button>
+              <button
+                type="button"
+                className={chordDetail === "more" ? "chip on" : "chip"}
+                onClick={() => setChordDetail("more")}
+              >
+                More detail
+              </button>
             </div>
           </div>
           <div className="transport">
@@ -434,10 +608,16 @@ export default function App() {
       {job && (
         <div className="grid">
           <article className="card">
-            <h3>Frequency</h3>
+            <h3>
+              {view.mode === "stack"
+                ? `Frequency · ${view.stems.join(" + ")}`
+                : meterStem
+                  ? `Frequency · ${meterStem}`
+                  : "Frequency"}
+            </h3>
             <div className="bands">
-              {(freq?.payload?.bands ?? []).map((band) => {
-                const db = bandAtTime(band, freq?.payload?.timeHopSec ?? 0.1, currentTime);
+              {(freqView?.bands ?? []).map((band) => {
+                const db = bandAtTime(band, freqView?.timeHopSec ?? 0.1, currentTime);
                 return (
                   <div className="band" key={band.name}>
                     <div className="col">
@@ -448,7 +628,13 @@ export default function App() {
                 );
               })}
             </div>
-            <p className="hint">Log-frequency spectrogram from the analysis engine, not a browser guess.</p>
+            <p className="hint">
+              {view.mode === "stack"
+                ? `Stacked log-frequency spectrograms of ${view.stems.join(", ")}.`
+                : meterStem
+                  ? `Log-frequency spectrogram of the ${meterStem} stem, not the full mix.`
+                  : "Log-frequency spectrogram from the analysis engine, not a browser guess."}
+            </p>
           </article>
 
           <article className="card">
@@ -457,7 +643,10 @@ export default function App() {
               {tempo?.payload?.bpm ?? "—"}
               <small>BPM</small>
             </div>
-            <p className="hint">Confidence {pct(tempo?.confidence)}</p>
+            <p className="hint">
+              {tempo?.payload?.source === "drums" ? "From the drums stem · " : "From the mix · "}
+              confidence {pct(tempo?.confidence)}
+            </p>
             {tempo?.payload && !tempo.payload.constant && (
               <p className="warn">Unstable tempo — showing a single BPM anyway.</p>
             )}
@@ -545,12 +734,22 @@ export default function App() {
           job={job}
           ready={ready}
           playing={playing}
+          currentTime={currentTime}
+          durationSec={durationSec}
           onJob={setJob}
           onError={setError}
           listenStem={listenStem}
+          graphStems={graphStems}
           onPlayStem={handlePlayStem}
           onHearMix={handleHearMix}
           onStemClock={handleStemClock}
+          onSeek={seekTo}
+          onToggleGraph={(name) => setGraphStems((current) => toggleGraphStem(current, name))}
+          onStackAll={() => setGraphStems([...STEM_NAMES])}
+          onClearGraph={() => {
+            setGraphStems([]);
+            setFollowPlayGraph(false);
+          }}
         />
       )}
 
@@ -570,7 +769,7 @@ export default function App() {
 
       {!job && (
         <p className="idle-note">
-          Fast analysis is CPU. Four-stem Demucs is optional, GPU-preferred, and skippable on CPU.
+          Fast analysis is CPU, including a chord timeline estimate. Four-stem Demucs is optional and skippable.
         </p>
       )}
     </div>

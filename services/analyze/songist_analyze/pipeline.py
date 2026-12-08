@@ -7,9 +7,10 @@ import soundfile as sf
 
 from .config import ANALYSIS_SAMPLE_RATE
 from .decode import DecodeError, decode_to_pcm, ensure_duration, probe, sha256_file
-from .jobs import job_dir, set_module_engine_status, update_document
-from .modules import frequency, key, loudness, stereo, tempo
+from .jobs import job_dir, read_document, set_module_engine_status, update_document
+from .modules import chords, frequency, key, loudness, stereo, tempo
 from .modules import stems as stems_mod
+from .modules import tab as tab_mod
 
 
 def _fail_module(doc: dict, name: str, message: str) -> None:
@@ -106,10 +107,46 @@ def run_job(job_id: str, original_path: Path) -> None:
 
     image_path = job_dir(job_id) / "spectrogram.png"
     run_named("frequencyTimeline", lambda: frequency.analyze(y_mono, sr, image_path))
-    run_named("tempo", lambda: tempo.analyze(y_mono, sr))
-    run_named("key", lambda: key.analyze(y_mono, sr))
+
+    tempo_result: dict | None = None
+
+    def run_tempo() -> dict:
+        nonlocal tempo_result
+        tempo_result = tempo.analyze(y_mono, sr)
+        return tempo_result
+
+    run_named("tempo", run_tempo)
+
+    key_result: dict | None = None
+
+    def run_key() -> dict:
+        nonlocal key_result
+        key_result = key.analyze(y_mono, sr)
+        return key_result
+
+    run_named("key", run_key)
     run_named("stereo", lambda: stereo.analyze(samples, sr))
     run_named("loudness", lambda: loudness.analyze(samples, sr))
+
+    beat_times = []
+    tonic = None
+    scale = None
+    if tempo_result and isinstance(tempo_result.get("payload"), dict):
+        beat_times = tempo_result["payload"].get("beatTimesSec") or []
+    if key_result and isinstance(key_result.get("payload"), dict):
+        tonic = key_result["payload"].get("key")
+        scale = key_result["payload"].get("scale")
+
+    run_named(
+        "chords",
+        lambda: chords.analyze(
+            y_mono,
+            sr,
+            beat_times_sec=beat_times,
+            key_tonic=tonic,
+            key_scale=scale,
+        ),
+    )
 
     def finish_fast(doc: dict) -> None:
         doc["status"] = "complete"
@@ -187,11 +224,35 @@ def run_stems_job(job_id: str) -> None:
         stems_module = stems_mod.complete_stems_module(paths, int(_sr))
         instrumentation = stems_mod.instrumentation_from_stems(arrays)
         vocals = stems_mod.vocals_from_instrumentation(instrumentation)
+        try:
+            stem_specs = frequency.spectrograms_for_stems(arrays, int(_sr), out_dir)
+        except Exception:
+            stem_specs = {}
 
         def save(current: dict) -> None:
             current["analyses"]["stems"] = stems_module
             current["analyses"]["instrumentation"] = instrumentation
             current["analyses"]["vocals"] = vocals
+            if stem_specs:
+                current["analyses"]["frequencyTimeline"] = frequency.merge_stem_payloads(
+                    current["analyses"].get("frequencyTimeline"),
+                    stem_specs,
+                )
+            drums_item = next(
+                (item for item in (instrumentation.get("payload") or {}).get("present") or [] if item.get("id") == "drums"),
+                None,
+            )
+            mix_tempo = current["analyses"].get("tempo")
+            drums = arrays.get("drums")
+            if (
+                drums_item
+                and drums_item.get("present")
+                and mix_tempo
+                and mix_tempo.get("status") == "complete"
+                and drums is not None
+            ):
+                current["analyses"]["tempo"] = tempo.refine_with_drums(mix_tempo, drums, int(_sr))
+                set_module_engine_status(current, "tempo", current["analyses"]["tempo"].get("status", "complete"))
             set_module_engine_status(current, "stems", "complete")
             set_module_engine_status(current, "instrumentation", "complete")
             set_module_engine_status(current, "vocals", "complete")
@@ -201,3 +262,61 @@ def run_stems_job(job_id: str) -> None:
     except Exception as exc:
         bundle = stems_mod.failed_stems_modules(str(exc))
         update_document(job_id, lambda current: _apply_stem_bundle(current, bundle))
+
+
+def start_stem_tab(job_id: str, name: str) -> dict:
+    def mark(doc: dict) -> None:
+        tabs = doc["analyses"].get("tabs") or tab_mod.empty_tabs_module()
+        payload = tabs.get("payload") or {"disclaimer": tab_mod.DISCLAIMER, "stems": {}}
+        stem_map = dict(payload.get("stems") or {})
+        previous = stem_map.get(name) or {}
+        stem_map[name] = {**previous, "status": "running", "stem": name, "error": None}
+        tabs["status"] = "running"
+        tabs["engine"] = tab_mod.empty_tabs_module()["engine"]
+        tabs["payload"] = {"disclaimer": tab_mod.DISCLAIMER, "stems": stem_map}
+        doc["analyses"]["tabs"] = tabs
+        set_module_engine_status(doc, "tabs", "running")
+
+    return update_document(job_id, mark)
+
+
+def _store_stem_tab(doc: dict, name: str, result: dict) -> None:
+    tabs = doc["analyses"].get("tabs") or tab_mod.empty_tabs_module()
+    payload = tabs.get("payload") or {"disclaimer": tab_mod.DISCLAIMER, "stems": {}}
+    stems = {**(payload.get("stems") or {}), name: result}
+    still_running = any((item or {}).get("status") == "running" for item in stems.values())
+    confs = [
+        item.get("confidence")
+        for item in stems.values()
+        if isinstance(item, dict) and item.get("status") == "complete" and isinstance(item.get("confidence"), (int, float))
+    ]
+    tabs["payload"] = {"disclaimer": tab_mod.DISCLAIMER, "stems": stems}
+    tabs["status"] = "running" if still_running else "complete"
+    tabs["confidence"] = round(float(sum(confs) / len(confs)), 3) if confs else None
+    tabs["engine"] = tab_mod.empty_tabs_module()["engine"]
+    doc["analyses"]["tabs"] = tabs
+    set_module_engine_status(doc, "tabs", tabs["status"])
+
+
+def run_stem_tab(job_id: str, name: str) -> None:
+    path = job_dir(job_id) / "stems" / f"{name}.wav"
+    try:
+        current = read_document(job_id) or {}
+        beat_times: list[float] = []
+        tempo = (current.get("analyses") or {}).get("tempo") or {}
+        if isinstance(tempo.get("payload"), dict):
+            beat_times = tempo["payload"].get("beatTimesSec") or []
+        if not path.exists():
+            result = tab_mod.skipped_stem(name, "Stem WAV is not on disk")
+        else:
+            result = tab_mod.analyze_stem_file(path, name, beat_times_sec=beat_times)
+    except Exception as exc:
+        result = {
+            "status": "failed",
+            "stem": name,
+            "instrument": None,
+            "strings": [],
+            "notes": [],
+            "error": str(exc),
+        }
+    update_document(job_id, lambda doc, n=name, r=result: _store_stem_tab(doc, n, r))
