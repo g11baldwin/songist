@@ -14,6 +14,7 @@ from ..config import (
     SPEC_DB_MAX,
     SPEC_DB_MIN,
     SPEC_HEIGHT,
+    SPEC_MAX_FRAMES,
     SPEC_PX_PER_SEC,
     SPEC_WIDTH_MAX,
     SPEC_WIDTH_MIN,
@@ -56,12 +57,16 @@ def _downsample(arr: np.ndarray, max_points: int) -> np.ndarray:
 
 
 def analyze(y_mono: np.ndarray, sr: int, image_path: Path) -> dict:
-    stft = librosa.stft(y_mono, n_fft=FFT_SIZE, hop_length=HOP_LENGTH)
+    hop = HOP_LENGTH
+    n_guess = 1 + max(0, (len(y_mono) - FFT_SIZE) // hop)
+    if n_guess > SPEC_MAX_FRAMES:
+        hop = max(HOP_LENGTH, int(np.ceil(len(y_mono) / SPEC_MAX_FRAMES)))
+    stft = librosa.stft(y_mono, n_fft=FFT_SIZE, hop_length=hop)
     mag = np.abs(stft)
     db = librosa.amplitude_to_db(mag, ref=np.max)
     freqs = librosa.fft_frequencies(sr=sr, n_fft=FFT_SIZE)
     n_frames = db.shape[1]
-    duration = n_frames * HOP_LENGTH / sr
+    duration = n_frames * hop / sr
     width = int(np.clip(duration * SPEC_PX_PER_SEC, SPEC_WIDTH_MIN, SPEC_WIDTH_MAX))
 
     fmin = 20.0
@@ -110,10 +115,12 @@ def analyze(y_mono: np.ndarray, sr: int, image_path: Path) -> dict:
         "confidence": 1.0,
         "engine": {"name": "librosa.stft", "version": librosa.__version__},
         "payload": {
-            "hopLength": HOP_LENGTH,
+            "hopLength": int(hop),
             "sampleRate": sr,
             "fftSize": FFT_SIZE,
             "freqAxis": "log",
+            "fMinHz": 20.0,
+            "fMaxHz": float(fmax),
             "dbMin": SPEC_DB_MIN,
             "dbMax": SPEC_DB_MAX,
             "timeHopSec": round(time_hop_sec, 4),

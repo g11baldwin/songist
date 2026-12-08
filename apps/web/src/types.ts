@@ -18,6 +18,8 @@ export type FrequencyPayload = {
   sampleRate: number;
   fftSize: number;
   freqAxis: string;
+  fMinHz?: number;
+  fMaxHz?: number;
   dbMin: number;
   dbMax: number;
   timeHopSec: number;
@@ -67,12 +69,22 @@ export type InstrumentationItem = {
   present: boolean;
   confidence: number;
   pan: number;
+  height?: number;
+  delayMs?: number;
+  reverb?: number;
+  depth?: number;
   energyRatio: number;
   rmsDb: number;
 };
 
 export type InstrumentationPayload = {
   present: InstrumentationItem[];
+  stage?: {
+    x: string;
+    y: string;
+    z: string;
+    disclaimer: string;
+  };
 };
 
 export type VocalsPayload = {

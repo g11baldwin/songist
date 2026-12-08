@@ -17,6 +17,7 @@ from .config import (
     ENGINE_VERSION,
     INBOX_DIR,
     MAX_UPLOAD_BYTES,
+    MAX_UPLOAD_MB,
     PROJECT_UPLOADS,
     STEM_NAMES,
 )
@@ -151,7 +152,7 @@ async def create_job(file: UploadFile = File(...)) -> dict:
                 original.unlink(missing_ok=True)
                 raise HTTPException(
                     status_code=400,
-                    detail="File is larger than 80 MB",
+                    detail=f"File is larger than {MAX_UPLOAD_MB} MB",
                 )
             handle.write(chunk)
 

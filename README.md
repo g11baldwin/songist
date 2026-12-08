@@ -2,34 +2,35 @@
 
 Local song analyzer. Python listens; TypeScript presents.
 
-Upload a mix (`wav`, `flac`, `mp3`, `m4a`, `ogg`, `aac`). The analyzer decodes it with ffmpeg and reports a log-frequency spectrogram, constant tempo, key, stereo image, and integrated loudness. Optionally it then separates four Hybrid Demucs stems (`vocals`, `drums`, `bass`, `other`) with mute/solo playback, an L–R pan stage, and vocal-present from vocal-stem energy.
+Upload a mix (`wav`, `flac`, `mp3`, `m4a`, `ogg`, `aac`, up to 30 minutes). The analyzer decodes it with ffmpeg and reports a zoomable log-frequency spectrogram, constant tempo, key, stereo image, and integrated loudness. Optionally it then separates four Hybrid Demucs stems (`vocals`, `drums`, `bass`, `other`) with mute/solo playback, an L–R pan stage, a 3D mix cube (pan / height / depth from delay and reverb-ish tails), and vocal-present from vocal-stem energy.
 
 ## Run locally
 
 Do this **on your computer**, in your own Chrome (or Safari). Try Live is a picture of a VM: it has no speakers, and Download stays in that VM’s `~/Downloads`.
 
-Until [PR #1](https://github.com/g11baldwin/songist/pull/1) is merged, clone the stems branch:
+Until the stacked PRs merge, clone this branch (zoom, 3D cube, original mix, 30-minute files):
 
 ```bash
 git clone https://github.com/g11baldwin/songist.git
 cd songist
-git checkout cursor/stems-per-stem-pan-7316
+git checkout cursor/spec-zoom-3d-long-7316
 ```
 
 Install `ffmpeg` (macOS: `brew install ffmpeg`). Python 3.11+ and Node 18+ are enough.
 
-Terminal 1 — analysis API:
+Terminal 1 — analysis API. `uvicorn` is **not** a global zsh command; call it through the venv:
 
 ```bash
 cd services/analyze
 python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
+.venv/bin/pip install -r requirements.txt
 # Optional stems (heavy). CPU torch wheel if you have no CUDA:
-pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
-pip install -r requirements-stems.txt
-uvicorn songist_analyze.main:app --host 127.0.0.1 --port 8000
+.venv/bin/pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+.venv/bin/pip install -r requirements-stems.txt
+.venv/bin/python -m uvicorn songist_analyze.main:app --host 127.0.0.1 --port 8000
 ```
+
+If you already made `.venv` and only see `command not found: uvicorn`, skip recreate and run the last line. You do not need `source .venv/bin/activate`.
 
 Terminal 2 — web UI:
 
