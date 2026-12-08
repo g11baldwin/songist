@@ -1,5 +1,6 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
-import { skipStems, startStems, stemUrl } from "./api";
+import { skipStems, startStemTab, startStems, stemUrl } from "./api";
+import StemTab from "./StemTab";
 import type { AnalysisJob, StemName } from "./types";
 import { STEM_NAMES } from "./types";
 
@@ -36,6 +37,8 @@ type Props = {
   job: AnalysisJob;
   ready: boolean;
   playing: boolean;
+  currentTime: number;
+  durationSec: number;
   listenStem: StemName | null;
   onJob: (job: AnalysisJob) => void;
   onError: (message: string | null) => void;
@@ -45,7 +48,7 @@ type Props = {
 };
 
 const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
-  { job, ready, playing, listenStem, onJob, onError, onPlayStem, onHearMix, onStemClock },
+  { job, ready, playing, currentTime, durationSec, listenStem, onJob, onError, onPlayStem, onHearMix, onStemClock },
   ref,
 ) {
   const stems = job.analyses.stems;
@@ -59,6 +62,7 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
   });
   const [solos, setSolos] = useState<StemName[]>([]);
   const [busy, setBusy] = useState(false);
+  const [tabBusy, setTabBusy] = useState<StemName | null>(null);
   const audioRefs = useRef<Record<StemName, HTMLAudioElement | null>>({
     vocals: null,
     drums: null,
@@ -166,6 +170,19 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
     }
   };
 
+  const calculateTab = async (name: StemName) => {
+    setTabBusy(name);
+    onError(null);
+    try {
+      const next = await startStemTab(job.id, name);
+      onJob(next);
+    } catch (err) {
+      onError(err instanceof Error ? err.message : "Tab request failed");
+    } finally {
+      setTabBusy(null);
+    }
+  };
+
   const playStem = (name: StemName) => {
     setSolos([name]);
     setMuted({ vocals: false, drums: false, bass: false, other: false });
@@ -269,6 +286,8 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
             {STEM_NAMES.map((name) => {
               const item = items.find((entry) => entry.id === name);
               const isSolo = solos.includes(name);
+              const tab = job.analyses.tabs?.payload?.stems?.[name];
+              const tabRunning = tabBusy === name || tab?.status === "running";
               return (
                 <li key={name}>
                   <span className="swatch" style={{ background: STEM_COLOR[name] }} />
@@ -290,6 +309,14 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
                       onClick={() => playStem(name)}
                     >
                       {listenStem === name && playing ? "Playing" : "Play"}
+                    </button>
+                    <button
+                      type="button"
+                      className={tab?.status === "complete" ? "chip on" : "chip"}
+                      disabled={tabRunning || !ready}
+                      onClick={() => void calculateTab(name)}
+                    >
+                      {tabRunning ? "Calculating…" : tab?.status === "complete" ? "Recalculate tab" : "Calculate tab"}
                     </button>
                   </span>
                   <audio
@@ -326,6 +353,9 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
                     }}
                     onError={() => onError(`Could not load the ${name} stem`)}
                   />
+                  {tab && (
+                    <StemTab tab={tab} durationSec={durationSec} currentTime={currentTime} />
+                  )}
                 </li>
               );
             })}
@@ -333,8 +363,13 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
           <p className="hint">
             {listenStem
               ? `Hearing the ${listenStem} stem. Use the player on that row, or tap Full mix to hear the original.`
-              : stems.payload.disclaimer + " Pan is where the stem’s energy sits, not a 3D mix. Play on a row hears that stem."}
+              : stems.payload.disclaimer +
+                " Pan is where the stem’s energy sits, not a 3D mix. Calculate tab estimates a melody on guitar or bass frets."}
           </p>
+          {job.analyses.tabs?.payload?.disclaimer &&
+            Object.values(job.analyses.tabs.payload.stems ?? {}).some((stem) => stem?.status === "complete") && (
+              <p className="hint">{job.analyses.tabs.payload.disclaimer}</p>
+            )}
           {listenStem && (
             <div className="stem-actions">
               <button className="ghost" type="button" onClick={() => { setSolos([]); onHearMix(); }}>

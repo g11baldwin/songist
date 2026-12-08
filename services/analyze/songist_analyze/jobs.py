@@ -74,6 +74,7 @@ def new_document(job_id: str, filename: str) -> dict[str, Any]:
             "stems": stem_modules["stems"],
             "instrumentation": stem_modules["instrumentation"],
             "vocals": stem_modules["vocals"],
+            "tabs": None,
             "lyrics": None,
         },
     }

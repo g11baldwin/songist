@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 fast_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="songist-fast")
 stems_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="songist-stems")
+tab_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="songist-tab")
 
 
 def submit_fast(job_id: str, original_path) -> None:
@@ -20,6 +21,13 @@ def submit_stems(job_id: str) -> None:
     stems_executor.submit(run_stems_job, job_id)
 
 
+def submit_tab(job_id: str, name: str) -> None:
+    from .pipeline import run_stem_tab
+
+    tab_executor.submit(run_stem_tab, job_id, name)
+
+
 def shutdown_workers() -> None:
     fast_executor.shutdown(wait=False)
     stems_executor.shutdown(wait=False)
+    tab_executor.shutdown(wait=False)

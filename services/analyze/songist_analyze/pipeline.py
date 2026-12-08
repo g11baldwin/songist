@@ -7,9 +7,10 @@ import soundfile as sf
 
 from .config import ANALYSIS_SAMPLE_RATE
 from .decode import DecodeError, decode_to_pcm, ensure_duration, probe, sha256_file
-from .jobs import job_dir, set_module_engine_status, update_document
+from .jobs import job_dir, read_document, set_module_engine_status, update_document
 from .modules import chords, frequency, key, loudness, stereo, tempo
 from .modules import stems as stems_mod
+from .modules import tab as tab_mod
 
 
 def _fail_module(doc: dict, name: str, message: str) -> None:
@@ -237,3 +238,61 @@ def run_stems_job(job_id: str) -> None:
     except Exception as exc:
         bundle = stems_mod.failed_stems_modules(str(exc))
         update_document(job_id, lambda current: _apply_stem_bundle(current, bundle))
+
+
+def start_stem_tab(job_id: str, name: str) -> dict:
+    def mark(doc: dict) -> None:
+        tabs = doc["analyses"].get("tabs") or tab_mod.empty_tabs_module()
+        payload = tabs.get("payload") or {"disclaimer": tab_mod.DISCLAIMER, "stems": {}}
+        stem_map = dict(payload.get("stems") or {})
+        previous = stem_map.get(name) or {}
+        stem_map[name] = {**previous, "status": "running", "stem": name, "error": None}
+        tabs["status"] = "running"
+        tabs["engine"] = tab_mod.empty_tabs_module()["engine"]
+        tabs["payload"] = {"disclaimer": tab_mod.DISCLAIMER, "stems": stem_map}
+        doc["analyses"]["tabs"] = tabs
+        set_module_engine_status(doc, "tabs", "running")
+
+    return update_document(job_id, mark)
+
+
+def _store_stem_tab(doc: dict, name: str, result: dict) -> None:
+    tabs = doc["analyses"].get("tabs") or tab_mod.empty_tabs_module()
+    payload = tabs.get("payload") or {"disclaimer": tab_mod.DISCLAIMER, "stems": {}}
+    stems = {**(payload.get("stems") or {}), name: result}
+    still_running = any((item or {}).get("status") == "running" for item in stems.values())
+    confs = [
+        item.get("confidence")
+        for item in stems.values()
+        if isinstance(item, dict) and item.get("status") == "complete" and isinstance(item.get("confidence"), (int, float))
+    ]
+    tabs["payload"] = {"disclaimer": tab_mod.DISCLAIMER, "stems": stems}
+    tabs["status"] = "running" if still_running else "complete"
+    tabs["confidence"] = round(float(sum(confs) / len(confs)), 3) if confs else None
+    tabs["engine"] = tab_mod.empty_tabs_module()["engine"]
+    doc["analyses"]["tabs"] = tabs
+    set_module_engine_status(doc, "tabs", tabs["status"])
+
+
+def run_stem_tab(job_id: str, name: str) -> None:
+    path = job_dir(job_id) / "stems" / f"{name}.wav"
+    try:
+        current = read_document(job_id) or {}
+        beat_times: list[float] = []
+        tempo = (current.get("analyses") or {}).get("tempo") or {}
+        if isinstance(tempo.get("payload"), dict):
+            beat_times = tempo["payload"].get("beatTimesSec") or []
+        if not path.exists():
+            result = tab_mod.skipped_stem(name, "Stem WAV is not on disk")
+        else:
+            result = tab_mod.analyze_stem_file(path, name, beat_times_sec=beat_times)
+    except Exception as exc:
+        result = {
+            "status": "failed",
+            "stem": name,
+            "instrument": None,
+            "strings": [],
+            "notes": [],
+            "error": str(exc),
+        }
+    update_document(job_id, lambda doc, n=name, r=result: _store_stem_tab(doc, n, r))

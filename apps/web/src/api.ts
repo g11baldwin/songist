@@ -55,6 +55,12 @@ export async function skipStems(id: string): Promise<AnalysisJob> {
   return res.json();
 }
 
+export async function startStemTab(id: string, name: string): Promise<AnalysisJob> {
+  const res = await fetch(`/api/jobs/${id}/stems/${name}/tab`, { method: "POST" });
+  if (!res.ok) throw new Error(await readError(res));
+  return res.json();
+}
+
 export type InboxTrack = {
   filename: string;
   bytes: number;

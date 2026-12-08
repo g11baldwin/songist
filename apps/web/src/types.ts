@@ -100,6 +100,35 @@ export type VocalsPayload = {
   rmsDb: number;
 };
 
+export type TabString = {
+  label: string;
+  openMidi: number;
+};
+
+export type TabNote = {
+  startSec: number;
+  endSec: number;
+  midi: number;
+  name: string;
+  string: number;
+  fret: number;
+};
+
+export type StemTabResult = {
+  status: ModuleStatus;
+  stem: StemName;
+  instrument: "guitar" | "bass" | null;
+  strings: TabString[];
+  notes: TabNote[];
+  confidence?: number | null;
+  error?: string | null;
+};
+
+export type TabsPayload = {
+  disclaimer: string;
+  stems: Partial<Record<StemName, StemTabResult>>;
+};
+
 export type Module<T> = {
   status: ModuleStatus;
   confidence: number | null;
@@ -140,6 +169,7 @@ export type AnalysisJob = {
     stems: Module<StemsPayload> | null;
     instrumentation: Module<InstrumentationPayload> | null;
     vocals: Module<VocalsPayload> | null;
+    tabs: Module<TabsPayload> | null;
     lyrics: null;
   };
 };

@@ -24,8 +24,8 @@ from .decode import extension_ok
 from .inbox import list_tracks, resolve_track, sync_inbox
 from .jobs import analysis_path, job_dir, new_document, read_document, write_document
 from .modules.stems import stems_runtime
-from .pipeline import skip_stems
-from .workers import shutdown_workers, submit_fast, submit_stems
+from .pipeline import skip_stems, start_stem_tab
+from .workers import shutdown_workers, submit_fast, submit_stems, submit_tab
 
 CONTENT_TYPES = {
     ".wav": "audio/wav",
@@ -221,6 +221,27 @@ def get_audio(job_id: str):
         media_type=media,
         filename=doc["audio"]["filename"],
     )
+
+
+@app.post("/jobs/{job_id}/stems/{name}/tab")
+def start_stem_tab_endpoint(job_id: str, name: str) -> dict:
+    if name not in STEM_NAMES:
+        raise HTTPException(status_code=404, detail="Unknown stem")
+    doc = read_document(job_id)
+    if doc is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+    stems = (doc.get("analyses") or {}).get("stems") or {}
+    if stems.get("status") != "complete":
+        raise HTTPException(status_code=409, detail="Separate stems before calculating tab")
+    existing = (((doc.get("analyses") or {}).get("tabs") or {}).get("payload") or {}).get("stems") or {}
+    if (existing.get(name) or {}).get("status") == "running":
+        return doc
+    path = job_dir(job_id) / "stems" / f"{name}.wav"
+    if not path.exists() and name != "drums":
+        raise HTTPException(status_code=404, detail="Stem WAV is not on disk")
+    next_doc = start_stem_tab(job_id, name)
+    submit_tab(job_id, name)
+    return next_doc
 
 
 @app.get("/jobs/{job_id}/stems/{name}.wav")

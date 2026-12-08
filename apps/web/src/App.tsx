@@ -87,6 +87,10 @@ export default function App() {
         return module != null && (module.status === "pending" || module.status === "running");
       }),
   );
+  const tabsBusy = Boolean(
+    job?.analyses.tabs?.status === "running" ||
+      Object.values(job?.analyses.tabs?.payload?.stems ?? {}).some((stem) => stem?.status === "running"),
+  );
   const durationSec = duration || job?.audio.durationSec || 0;
 
   const startClock = () => {
@@ -210,7 +214,7 @@ export default function App() {
   useEffect(() => {
     if (!job) return;
     const fastBusy = job.status === "queued" || job.status === "running";
-    if (!fastBusy && !stemsBusy) return;
+    if (!fastBusy && !stemsBusy && !tabsBusy) return;
     const id = job.id;
     let cancelled = false;
     const tick = async () => {
@@ -230,7 +234,7 @@ export default function App() {
       cancelled = true;
       window.clearInterval(handle);
     };
-  }, [job?.id, job?.status, stemsBusy]);
+  }, [job?.id, job?.status, stemsBusy, tabsBusy]);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -314,6 +318,7 @@ export default function App() {
         : "Fast analysis complete · stems queued";
     }
     if (job.analyses.stems?.status === "running") return "Fast analysis complete · separating stems…";
+    if (job.analyses.tabs?.status === "running") return "Estimating stem tab…";
     if (job.status === "complete") return "Analysis complete";
     return "Queued…";
   }, [job]);
@@ -626,6 +631,8 @@ export default function App() {
           job={job}
           ready={ready}
           playing={playing}
+          currentTime={currentTime}
+          durationSec={durationSec}
           onJob={setJob}
           onError={setError}
           listenStem={listenStem}
