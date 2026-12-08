@@ -14,6 +14,7 @@ type Props = {
   srcFor: (stem: StemName | null) => string;
   durationSec: number;
   currentTime: number;
+  playing?: boolean;
   beats: number[];
   listenStem: StemName | null;
   onSeek: (time: number) => void;
@@ -76,6 +77,7 @@ export default function FreqView({
   srcFor,
   durationSec,
   currentTime,
+  playing = false,
   beats,
   listenStem,
   onSeek,
@@ -87,6 +89,7 @@ export default function FreqView({
   const [pan, setPan] = useState(0);
   const [yaw, setYaw] = useState(0.32);
   const [pitch, setPitch] = useState(0.58);
+  const [dragMode, setDragMode] = useState<"rotate" | "pan">("rotate");
   const [sampled, setSampled] = useState<Record<string, number[][]>>({});
   const [windowed, setWindowed] = useState<Record<string, number[][]>>({});
   const drag = useRef<{ x: number; pan: number; moved: boolean } | null>(null);
@@ -142,6 +145,14 @@ export default function FreqView({
       cancelled = true;
     };
   }, [freq, view, srcFor, sampled]);
+
+  useEffect(() => {
+    if (mode !== "3d" || !playing || !durationSec) return;
+    const { start, end } = visibleRange(zoom, pan, durationSec);
+    if (currentTime < start || currentTime > end) {
+      setPan(clampPan(zoom, currentTime / durationSec - 0.25 / zoom));
+    }
+  }, [mode, playing, durationSec, currentTime, zoom, pan]);
 
   const capZoom = maxZoomFor(durationSec);
 
@@ -273,12 +284,45 @@ export default function FreqView({
         >
           Reset
         </button>
+        {mode === "3d" && (
+          <>
+            <button
+              type="button"
+              className={dragMode === "rotate" ? "chip on" : "chip"}
+              onClick={() => setDragMode("rotate")}
+            >
+              Rotate
+            </button>
+            <button
+              type="button"
+              className={dragMode === "pan" ? "chip on" : "chip"}
+              onClick={() => setDragMode("pan")}
+            >
+              Pan
+            </button>
+            <button
+              type="button"
+              className="chip"
+              disabled={!durationSec}
+              onClick={() => {
+                const t = currentTime / durationSec;
+                setPan(clampPan(zoom, t - 0.3 / zoom));
+              }}
+            >
+              Now
+            </button>
+          </>
+        )}
         <span className="spec-zoom-label">
           {zoom.toFixed(1)}×
           {durationSec
             ? ` · ${fmtWindow(visibleRange(zoom, pan, durationSec).start)}–${fmtWindow(visibleRange(zoom, pan, durationSec).end)}`
             : ""}
-          {mode === "3d" ? " · scroll zoom · drag pan · shift-drag rotate" : " · scroll zoom · drag pan"}
+          {mode === "3d"
+            ? dragMode === "rotate"
+              ? " · drag to rotate · shift-drag pans time · gold plane is now"
+              : " · drag to pan time · shift-drag rotates · gold plane is now"
+            : " · scroll zoom · drag pan"}
         </span>
       </div>
       {mode === "2d" && view.mode !== "stack" && (
@@ -306,6 +350,7 @@ export default function FreqView({
               gridCoversView={Boolean(windowed.mix || view.stems.some((name) => windowed[name]))}
               yaw={yaw}
               pitch={pitch}
+              dragMode={dragMode}
               onSeek={onSeek}
               onOrbit={(nextYaw, nextPitch) => {
                 setYaw(nextYaw);

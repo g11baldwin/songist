@@ -254,6 +254,11 @@ input {
   display: block;
   width: 100%;
   height: 480px;
+  cursor: grab;
+}
+
+.freq-surface.pan {
+  cursor: ew-resize;
 }
 
 .freq-axis {

@@ -20,6 +20,7 @@ type Props = {
   gridCoversView: boolean;
   yaw: number;
   pitch: number;
+  dragMode: "rotate" | "pan";
   onSeek: (time: number) => void;
   onOrbit: (yaw: number, pitch: number) => void;
   onPan: (pan: number) => void;
@@ -152,6 +153,15 @@ function fmtSec(sec: number): string {
   return `${Math.max(0, sec).toFixed(1)}s`;
 }
 
+function fmtNow(sec: number): string {
+  const clamped = Math.max(0, sec);
+  const m = Math.floor(clamped / 60);
+  const s = clamped % 60;
+  const whole = Math.floor(s);
+  const tenth = Math.floor((s - whole) * 10);
+  return `${m}:${whole.toString().padStart(2, "0")}.${tenth}`;
+}
+
 export default function FreqSurface({
   layers,
   dbMin,
@@ -167,6 +177,7 @@ export default function FreqSurface({
   gridCoversView,
   yaw,
   pitch,
+  dragMode,
   onSeek,
   onOrbit,
   onPan,
@@ -306,15 +317,6 @@ export default function FreqSurface({
           ctx.stroke();
           run = end;
         }
-        if (live) {
-          const up = project(0, slice.time, 1, yaw, pitch, cx, cy, scale);
-          ctx.strokeStyle = "rgba(255, 220, 120, 0.85)";
-          ctx.lineWidth = 1.2;
-          ctx.beginPath();
-          ctx.moveTo(left.x, left.y);
-          ctx.lineTo(up.x, up.y);
-          ctx.stroke();
-        }
       }
       const hit = project(0.5, slice.time, 0.08, yaw, pitch, cx, cy, scale);
       hits.current.push({
@@ -354,6 +356,49 @@ export default function FreqSurface({
     const timeEnd = project(1, 1, 0, yaw, pitch, cx, cy, scale);
     ctx.fillStyle = "rgba(210, 205, 230, 0.5)";
     ctx.fillText("s", timeEnd.x + 8, timeEnd.y - 12);
+
+    const nowT = playT;
+    ctx.font = "bold 12px ui-monospace, SFMono-Regular, Menlo, monospace";
+    if (nowT >= 0 && nowT <= 1) {
+      const a = project(0, nowT, 0, yaw, pitch, cx, cy, scale);
+      const b = project(1, nowT, 0, yaw, pitch, cx, cy, scale);
+      const c = project(1, nowT, 1, yaw, pitch, cx, cy, scale);
+      const d = project(0, nowT, 1, yaw, pitch, cx, cy, scale);
+      ctx.strokeStyle = "#e8c36a";
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.lineTo(c.x, c.y);
+      ctx.lineTo(d.x, d.y);
+      ctx.closePath();
+      ctx.stroke();
+      if (layer.db.length) {
+        const rMax = layer.db.length;
+        const colF = col0 + nowT * span;
+        ctx.beginPath();
+        for (let r = 0; r < rMax; r++) {
+          const db = sampleDb(layer.db, r, colF, dbMin);
+          const rise = Math.min(1, magHeight(db, dbMin, dbMax) * riseScale);
+          const pt = project(r / Math.max(1, rMax - 1), nowT, rise, yaw, pitch, cx, cy, scale);
+          if (r === 0) ctx.moveTo(pt.x, pt.y);
+          else ctx.lineTo(pt.x, pt.y);
+        }
+        ctx.strokeStyle = "#f3d48a";
+        ctx.lineWidth = 2.6;
+        ctx.stroke();
+      }
+      const label = project(1, nowT, 0.72, yaw, pitch, cx, cy, scale);
+      ctx.fillStyle = "#e8c36a";
+      ctx.textAlign = "left";
+      ctx.fillText(`now ${fmtNow(currentTime)}`, label.x + 8, label.y);
+    } else {
+      const edge = nowT < 0 ? 0 : 1;
+      const p = project(1, edge, 0.55, yaw, pitch, cx, cy, scale);
+      ctx.fillStyle = "#e8c36a";
+      ctx.textAlign = "left";
+      ctx.fillText(nowT < 0 ? "now is before this window" : "now is after this window", p.x + 8, p.y);
+    }
   }, [
     layers,
     dbMin,
@@ -369,6 +414,7 @@ export default function FreqSurface({
     gridCoversView,
     yaw,
     pitch,
+    dragMode,
   ]);
 
   const seekFromPointer = (clientX: number, clientY: number, rect: DOMRect) => {
@@ -389,16 +435,17 @@ export default function FreqSurface({
   return (
     <canvas
       ref={canvasRef}
-      className="freq-surface"
+      className={`freq-surface${dragMode === "pan" ? " pan" : ""}`}
       onPointerDown={(event) => {
         (event.currentTarget as HTMLCanvasElement).setPointerCapture(event.pointerId);
+        const invert = event.shiftKey || event.altKey || event.button === 2;
         drag.current = {
           x: event.clientX,
           y: event.clientY,
           yaw,
           pitch,
           pan,
-          orbit: event.shiftKey || event.altKey || event.button === 2,
+          orbit: dragMode === "rotate" ? !invert : invert,
           moved: false,
         };
       }}
@@ -409,7 +456,7 @@ export default function FreqSurface({
         const dy = event.clientY - info.y;
         if (Math.abs(dx) > 3 || Math.abs(dy) > 3) info.moved = true;
         if (info.orbit) {
-          onOrbit(info.yaw + dx * 0.008, Math.min(1.2, Math.max(0.18, info.pitch + dy * 0.008)));
+          onOrbit(info.yaw + dx * 0.012, Math.min(1.25, Math.max(0.12, info.pitch + dy * 0.01)));
         } else {
           const width = event.currentTarget.clientWidth || 1;
           const height = event.currentTarget.clientHeight || 1;

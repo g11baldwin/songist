@@ -445,6 +445,7 @@ export default function App() {
             srcFor={(stem) => spectrogramUrl(job.id, stem)}
             durationSec={durationSec}
             currentTime={currentTime}
+            playing={playing}
             beats={beats}
             listenStem={listenStem}
             onSeek={seekTo}
