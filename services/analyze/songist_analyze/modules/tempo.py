@@ -72,27 +72,17 @@ def _candidates(seed: float, onset: np.ndarray, fps: float) -> list[float]:
     return out or [seed]
 
 
-def _prefer_tappable(scored: list[tuple[float, float]]) -> tuple[float, float]:
-    """If the winner is slow and its double scores almost as well, take the double."""
-    best_score, best = scored[0]
-    if best < 95:
-        for score, bpm in scored:
-            if not (100.0 <= bpm <= 185.0):
-                continue
-            if abs(bpm - best * 2.0) / max(bpm, 1e-6) > 0.08:
-                continue
-            if score >= 0.96 * best_score:
-                return float(bpm), float(score)
-    return float(best), float(best_score)
-
-
 def _pick_bpm(onset: np.ndarray, fps: float, seed: float) -> tuple[float, float, list[tuple[float, float]]]:
+    """Keep librosa’s BPM unless another octave is clearly better — ½×/2× ties stay on the seed."""
     scored: list[tuple[float, float]] = []
     for bpm in _candidates(seed, onset, fps):
         scored.append((_grid_score(onset, fps, bpm), bpm))
     scored.sort(key=lambda item: item[0], reverse=True)
-    best, best_score = _prefer_tappable(scored)
-    return best, best_score, scored
+    seed_score = next((score for score, bpm in scored if abs(bpm - seed) < 0.4), scored[0][0])
+    best_score, best = scored[0]
+    if best_score < seed_score * 1.12:
+        return float(seed), float(seed_score), scored
+    return float(best), float(best_score), scored
 
 
 def _nudge_bpm(onset: np.ndarray, fps: float, bpm: float) -> float:
@@ -145,7 +135,12 @@ def analyze(y_mono: np.ndarray, sr: int) -> dict:
         seed = 120.0
 
     bpm, best_score, scored = _pick_bpm(onset_env, fps, seed)
-    bpm = _nudge_bpm(onset_env, fps, bpm)
+    nudged = _nudge_bpm(onset_env, fps, bpm)
+    kept_seed = abs(bpm - seed) / max(seed, 1e-6) < 0.03
+    if kept_seed and abs(nudged - seed) <= 2.0:
+        bpm = round(float(seed), 2)
+    else:
+        bpm = nudged
     duration = float(y_mono.size) / float(sr) if sr else 0.0
     beats_arr = _metronome_beats(onset_env, sr, HOP_LENGTH, bpm, duration)
 

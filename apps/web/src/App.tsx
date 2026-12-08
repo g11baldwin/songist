@@ -554,7 +554,7 @@ export default function App() {
               {tempo?.payload?.bpm ?? "—"}
               <small>BPM</small>
             </div>
-            <p className="hint">Onset-grid estimate · confidence {pct(tempo?.confidence)}</p>
+            <p className="hint">Estimated BPM · confidence {pct(tempo?.confidence)}</p>
             {tempo?.payload && !tempo.payload.constant && (
               <p className="warn">Unstable tempo — showing a single BPM anyway.</p>
             )}
