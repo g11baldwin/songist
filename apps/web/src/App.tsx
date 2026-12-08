@@ -3,6 +3,8 @@ import { analysisJsonUrl, audioUrl, createJob, createJobFromInbox, getInbox, get
 import type { Inbox } from "./api";
 import StemsPanel from "./StemsPanel";
 import type { StemTransport } from "./StemsPanel";
+import { minChordDurationSec, simplifyChords } from "./chordDetail";
+import type { ChordDetail } from "./chordDetail";
 import type { AnalysisJob, Band, ChordSegment, StemName } from "./types";
 
 const PITCH_CLASSES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
@@ -74,6 +76,7 @@ export default function App() {
   const [duration, setDuration] = useState(0);
   const [inbox, setInbox] = useState<Inbox | null>(null);
   const [listenStem, setListenStem] = useState<StemName | null>(null);
+  const [chordDetail, setChordDetail] = useState<ChordDetail>("less");
 
   const ready = job?.status === "complete";
   const analyzing = job?.status === "queued" || job?.status === "running";
@@ -289,7 +292,11 @@ export default function App() {
   const loudness = job?.analyses.loudness;
   const freq = job?.analyses.frequencyTimeline;
   const chords = job?.analyses.chords;
-  const chordSegments = chords?.payload?.segments ?? [];
+  const rawChordSegments = chords?.payload?.segments;
+  const chordSegments = useMemo(() => {
+    const minSec = minChordDurationSec(chordDetail, tempo?.payload?.bpm);
+    return simplifyChords(rawChordSegments ?? [], minSec);
+  }, [rawChordSegments, chordDetail, tempo?.payload?.bpm]);
   const currentChord = chordAtTime(chordSegments, currentTime);
   const beats = tempo?.payload?.beatTimesSec ?? [];
   const playheadPct = durationSec > 0 ? (currentTime / durationSec) * 100 : 0;
@@ -453,7 +460,30 @@ export default function App() {
               <div className="playhead" style={{ left: `${playheadPct}%` }} />
             </div>
           </div>
-          <p className="chord-disclaimer">{chordDisclaimer}</p>
+          <div className="chord-meta">
+            <p className="chord-disclaimer">
+              {chordDisclaimer}
+              {chordDetail === "less"
+                ? " Less detail hides short passing chords."
+                : " More detail shows brief transitions."}
+            </p>
+            <div className="chord-detail" role="group" aria-label="Chord timeline detail">
+              <button
+                type="button"
+                className={chordDetail === "less" ? "chip on" : "chip"}
+                onClick={() => setChordDetail("less")}
+              >
+                Less detail
+              </button>
+              <button
+                type="button"
+                className={chordDetail === "more" ? "chip on" : "chip"}
+                onClick={() => setChordDetail("more")}
+              >
+                More detail
+              </button>
+            </div>
+          </div>
           <div className="transport">
             <button
               className="play"

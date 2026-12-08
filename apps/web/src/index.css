@@ -312,14 +312,28 @@ input {
   z-index: 1;
 }
 
+.chord-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 8px 16px 10px 68px;
+  background: var(--panel-2);
+  border-top: 1px solid var(--line);
+}
+
 .chord-disclaimer {
   margin: 0;
-  padding: 8px 16px 10px 68px;
+  flex: 1;
   font-size: 12px;
   line-height: 1.4;
   color: #d8b07a;
-  background: var(--panel-2);
-  border-top: 1px solid var(--line);
+}
+
+.chord-detail {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
 }
 
 .transport {
