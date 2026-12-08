@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { analysisJsonUrl, audioUrl, createJob, createJobFromInbox, getInbox, getJob, spectrogramUrl } from "./api";
 import type { Inbox } from "./api";
-import StemsPanel, { STEM_COLOR } from "./StemsPanel";
+import StemsPanel from "./StemsPanel";
 import type { StemTransport } from "./StemsPanel";
 import { minChordDurationSec, simplifyChords } from "./chordDetail";
 import type { ChordDetail } from "./chordDetail";
+import FreqView from "./FreqView";
 import { graphView, toggleGraphStem } from "./stemGraph";
 import type { AnalysisJob, Band, ChordSegment, StemName } from "./types";
 import { STEM_NAMES } from "./types";
@@ -65,7 +66,6 @@ function fmtBytes(bytes: number): string {
 
 export default function App() {
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const specRef = useRef<HTMLDivElement | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const stemsRef = useRef<StemTransport | null>(null);
   const listenStemRef = useRef<StemName | null>(null);
@@ -437,94 +437,23 @@ export default function App() {
 
       {job && (
         <section className="stage">
-          <div className={`spec-wrap${view.mode === "stack" ? " stacked" : ""}`}>
-            {view.mode !== "stack" && (
-              <div className="freq-axis">
-                <span>20 kHz</span>
-                <span>2 kHz</span>
-                <span>200 Hz</span>
-                <span>20 Hz</span>
-              </div>
-            )}
-            {view.mode === "stack" ? (
-              <div className="spec-stack">
-                {view.stems.map((name) => (
-                  <div
-                    key={name}
-                    className={`spec-lane${listenStem === name ? " live" : ""}`}
-                  >
-                    <div className="spec-lane-label">
-                      <span className="spec-lane-hz">20 kHz</span>
-                      <span className="spec-lane-name" style={{ color: STEM_COLOR[name] }}>
-                        {name}
-                      </span>
-                      <span className="spec-lane-hz">20 Hz</span>
-                    </div>
-                    <div className="spec" onClick={(e) => seekFrom(e.currentTarget, e.clientX)}>
-                      {ready && freq?.status === "complete" ? (
-                        <img
-                          src={spectrogramUrl(job.id, name)}
-                          alt={`${name} log-frequency spectrogram`}
-                          style={{ height: view.stems.length <= 2 ? 140 : 104 }}
-                          onLoad={() => {
-                            if (!freq?.payload?.stems?.[name]) {
-                              void getJob(job.id).then(setJob).catch(() => undefined);
-                            }
-                          }}
-                        />
-                      ) : (
-                        <div style={{ height: view.stems.length <= 2 ? 140 : 104 }} />
-                      )}
-                      {ready &&
-                        beats.map((t, i) => (
-                          <div
-                            key={`${name}-${t}-${i}`}
-                            className={`beat ${i % 4 === 0 ? "down" : ""}`}
-                            style={{ left: `${(t / (durationSec || 1)) * 100}%` }}
-                          />
-                        ))}
-                      <div className="playhead" style={{ left: `${playheadPct}%` }} />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div
-                className="spec"
-                ref={specRef}
-                onClick={(e) => seekFrom(specRef.current, e.clientX)}
-              >
-                {ready && freq?.status === "complete" ? (
-                  <img
-                    key={view.stems[0] ?? "mix"}
-                    src={spectrogramUrl(job.id, view.mode === "single" ? view.stems[0] : null)}
-                    alt={
-                      view.mode === "single"
-                        ? `${view.stems[0]} log-frequency spectrogram`
-                        : "Log-frequency spectrogram"
-                    }
-                    onLoad={() => {
-                      const name = view.stems[0];
-                      if (name && !freq?.payload?.stems?.[name]) {
-                        void getJob(job.id).then(setJob).catch(() => undefined);
-                      }
-                    }}
-                  />
-                ) : (
-                  <div style={{ height: 280 }} />
-                )}
-                {ready &&
-                  beats.map((t, i) => (
-                    <div
-                      key={`${t}-${i}`}
-                      className={`beat ${i % 4 === 0 ? "down" : ""}`}
-                      style={{ left: `${(t / (durationSec || 1)) * 100}%` }}
-                    />
-                  ))}
-                <div className="playhead" style={{ left: `${playheadPct}%` }} />
-              </div>
-            )}
-          </div>
+          <FreqView
+            jobId={job.id}
+            ready={ready && freq?.status === "complete"}
+            view={view}
+            freq={freq?.payload}
+            srcFor={(stem) => spectrogramUrl(job.id, stem)}
+            durationSec={durationSec}
+            currentTime={currentTime}
+            beats={beats}
+            listenStem={listenStem}
+            onSeek={seekTo}
+            onNeedJob={() => {
+              if (listenStem && !freq?.payload?.stems?.[listenStem]) {
+                void getJob(job.id).then(setJob).catch(() => undefined);
+              }
+            }}
+          />
           <div className="chord-wrap">
             <div className="chord-now" title={currentChord?.label ?? "No chord"}>
               <span>{currentChord?.label ?? "—"}</span>
@@ -630,10 +559,10 @@ export default function App() {
             </div>
             <p className="hint">
               {view.mode === "stack"
-                ? `Stacked log-frequency spectrograms of ${view.stems.join(", ")}.`
+                ? `Stacked spectrograms of ${view.stems.join(", ")}. 3D: time →, Hz →, loudness up.`
                 : meterStem
-                  ? `Log-frequency spectrogram of the ${meterStem} stem, not the full mix.`
-                  : "Log-frequency spectrogram from the analysis engine, not a browser guess."}
+                  ? `Frequency surface of the ${meterStem} stem. Time left–right, Hz back, loudness up.`
+                  : "3D frequency surface from the analysis engine. Time left–right, Hz back, amplitude up."}
             </p>
           </article>
 

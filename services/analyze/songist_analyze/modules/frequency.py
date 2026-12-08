@@ -19,6 +19,9 @@ from ..config import (
     SPEC_WIDTH_MIN,
 )
 
+SURFACE_ROWS = 36
+SURFACE_COLS = 96
+
 
 _MAGMA = np.array(
     [
@@ -53,6 +56,23 @@ def _downsample(arr: np.ndarray, max_points: int) -> np.ndarray:
         return arr
     idx = np.linspace(0, arr.size - 1, max_points).astype(np.int32)
     return arr[idx]
+
+
+def resample_grid(arr: np.ndarray, rows: int, cols: int) -> np.ndarray:
+    h, w = arr.shape
+    if h < 1 or w < 1:
+        return np.zeros((rows, cols), dtype=np.float32)
+    ys = np.linspace(0, h - 1, rows)
+    xs = np.linspace(0, w - 1, cols)
+    y0 = np.clip(np.floor(ys).astype(np.int32), 0, h - 1)
+    y1 = np.clip(y0 + 1, 0, h - 1)
+    fy = (ys - y0)[:, None]
+    mixed = arr[y0] * (1.0 - fy) + arr[y1] * fy
+    src_x = np.arange(w)
+    out = np.empty((rows, cols), dtype=np.float32)
+    for i in range(rows):
+        out[i] = np.interp(xs, src_x, mixed[i])
+    return out
 
 
 def _to_mono(samples: np.ndarray) -> np.ndarray:
@@ -112,6 +132,7 @@ def analyze(y_mono: np.ndarray, sr: int, image_path: Path, image_rel: str | None
         )
 
     time_hop_sec = float(duration / max(1, len(bands[0]["dbOverTime"]) - 1)) if n_frames else 0.0
+    grid = resample_grid(log_db, SURFACE_ROWS, SURFACE_COLS)
 
     return {
         "status": "complete",
@@ -131,6 +152,13 @@ def analyze(y_mono: np.ndarray, sr: int, image_path: Path, image_rel: str | None
                 "height": int(rgb.shape[0]),
             },
             "bands": bands,
+            "surface": {
+                "freqMinHz": 20.0,
+                "freqMaxHz": round(float(fmax), 1),
+                "dbMin": SPEC_DB_MIN,
+                "dbMax": SPEC_DB_MAX,
+                "db": [[round(float(v), 1) for v in row] for row in grid],
+            },
         },
     }
 

@@ -213,6 +213,49 @@ input {
   min-height: 280px;
 }
 
+.spec-tools {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px 6px;
+}
+
+.spec-zoom-label {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--faint);
+  letter-spacing: 0.04em;
+}
+
+.spec-column {
+  min-width: 0;
+}
+
+.spec-layer {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+
+.spec-3d {
+  min-height: 380px;
+  height: 380px;
+  overflow: hidden;
+  cursor: grab;
+}
+
+.spec-3d:active {
+  cursor: grabbing;
+}
+
+.freq-surface {
+  display: block;
+  width: 100%;
+  height: 380px;
+}
+
 .freq-axis {
   display: flex;
   flex-direction: column;
@@ -231,6 +274,7 @@ input {
   background: #050506;
   cursor: ew-resize;
   min-height: 280px;
+  overflow: hidden;
 }
 
 .spec img {
@@ -241,8 +285,9 @@ input {
   image-rendering: auto;
 }
 
-.spec-wrap.stacked {
-  display: block;
+.spec-wrap.stacked,
+.spec-wrap.mode-3d {
+  grid-template-columns: 1fr;
   min-height: 0;
 }
 
@@ -300,7 +345,13 @@ input {
 }
 
 .spec-lane .spec {
-  min-height: 0;
+  min-height: 104px;
+  height: auto;
+}
+
+.spec-lane .spec-layer {
+  position: relative;
+  inset: auto;
 }
 
 .spec-lane .spec img {

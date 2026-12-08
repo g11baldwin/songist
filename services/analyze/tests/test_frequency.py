@@ -27,6 +27,16 @@ class StemSpectrogramTests(unittest.TestCase):
             air_bands = {b["name"]: b["dbOverTime"] for b in payloads["other"]["bands"]}
             self.assertGreater(max(bass_bands["bass"]), max(bass_bands["air"]))
             self.assertGreater(max(air_bands["air"]), max(air_bands["bass"]))
+            bass_grid = payloads["bass"]["surface"]["db"]
+            air_grid = payloads["other"]["surface"]["db"]
+            self.assertEqual(len(bass_grid), 36)
+            self.assertEqual(len(bass_grid[0]), 96)
+            low_bass = max(max(row) for row in bass_grid[:8])
+            high_bass = max(max(row) for row in bass_grid[-8:])
+            low_air = max(max(row) for row in air_grid[:8])
+            high_air = max(max(row) for row in air_grid[-8:])
+            self.assertGreater(low_bass, high_bass)
+            self.assertGreater(high_air, low_air)
 
     def test_silent_stem_does_not_crash(self) -> None:
         sr = 22050
