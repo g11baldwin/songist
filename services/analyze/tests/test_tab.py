@@ -16,6 +16,12 @@ class TabEstimateTests(unittest.TestCase):
         self.assertEqual(tab.BASS_STRINGS[string]["label"], "E")
         self.assertEqual(fret, 0)
 
+    def test_bass_g_is_low_e_fret_3(self) -> None:
+        string, fret = tab.place_on_neck(31, tab.BASS_STRINGS)
+        self.assertEqual(string, 3)
+        self.assertEqual(tab.BASS_STRINGS[string]["label"], "E")
+        self.assertEqual(fret, 3)
+
     def test_drums_skipped(self) -> None:
         y = np.zeros(22050, dtype=np.float32)
         result = tab.analyze(y, 22050, "drums")

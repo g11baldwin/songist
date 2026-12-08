@@ -764,13 +764,17 @@ pre {
 .tab-ruler-spacer {
   height: 16px;
   flex: 0 0 16px;
+  margin: 0;
 }
 
 .tab-names span {
-  height: 14px;
-  margin: 1px 0;
   display: flex;
   align-items: center;
+}
+
+.tab-names span:not(.tab-ruler-spacer) {
+  height: 18px;
+  margin: 0;
 }
 
 .tab-scroll {
@@ -790,7 +794,7 @@ pre {
 
 .tab-block.voice .tab-names span:not(.tab-ruler-spacer),
 .tab-block.voice .tab-string-line {
-  height: 16px;
+  height: 18px;
 }
 
 .tab-canvas {
@@ -816,19 +820,29 @@ pre {
 
 .tab-string-line {
   position: relative;
-  height: 14px;
-  margin: 1px 0;
-  border-bottom: 1px solid rgba(241, 235, 224, 0.12);
+  height: 18px;
+  margin: 0;
 }
 
-.tab-string-line.tab-c {
+.tab-string-line::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  border-bottom: 1px solid rgba(241, 235, 224, 0.12);
+  pointer-events: none;
+}
+
+.tab-string-line.tab-c::after {
   border-bottom-color: rgba(241, 235, 224, 0.28);
 }
 
 .tab-fret {
   position: absolute;
-  top: -7px;
-  height: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  height: 16px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -839,6 +853,7 @@ pre {
   border-radius: 3px;
   overflow: hidden;
   box-sizing: border-box;
+  z-index: 1;
 }
 
 .tab-fret.active {
