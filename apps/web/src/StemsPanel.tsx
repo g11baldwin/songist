@@ -371,7 +371,7 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
             {listenStem
               ? `Hearing the ${listenStem} stem. Use the player on that row, or tap Full mix to hear the original.`
               : stems.payload.disclaimer +
-                " Pan is where the stem’s energy sits, not a 3D mix. Calculate tab estimates a melody on guitar or bass frets."}
+                " Pan is where the stem’s energy sits, not a 3D mix. Calculate tab estimates a melody on guitar or bass frets. Sensitivity is per stem."}
           </p>
           {job.analyses.tabs?.payload?.disclaimer &&
             Object.values(job.analyses.tabs.payload.stems ?? {}).some((stem) => stem?.status === "complete") && (

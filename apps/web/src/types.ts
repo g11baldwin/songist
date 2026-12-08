@@ -112,6 +112,8 @@ export type TabNote = {
   name: string;
   string: number;
   fret: number;
+  voiced?: number;
+  rmsDb?: number;
 };
 
 export type StemTabResult = {

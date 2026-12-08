@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { defaultTabSensitivity, filterTabNotes, type TabSensitivity } from "./tabSensitivity";
 import type { StemTabResult } from "./types";
 
 const PX_MIN = 40;
@@ -25,7 +26,10 @@ export default function StemTab({ tab, durationSec, currentTime, playing, onSeek
   const autoScroll = useRef(false);
   const [pxPerSec, setPxPerSec] = useState(DEFAULT_PX);
   const [follow, setFollow] = useState(true);
+  const [sensitivity, setSensitivity] = useState<TabSensitivity>(defaultTabSensitivity);
   const playheadX = currentTime * pxPerSec;
+  const captured = tab.notes ?? [];
+  const notes = useMemo(() => filterTabNotes(captured, sensitivity), [captured, sensitivity]);
 
   useEffect(() => {
     const el = scrollerRef.current;
@@ -60,7 +64,6 @@ export default function StemTab({ tab, durationSec, currentTime, playing, onSeek
   }
 
   const strings = tab.strings ?? [];
-  const notes = tab.notes ?? [];
   const widthPx = Math.max(durationSec * pxPerSec, 120);
   const now = notes.find((n) => currentTime >= n.startSec && currentTime < n.endSec);
   const tickEvery = pxPerSec >= 70 ? 1 : 2;
@@ -146,7 +149,23 @@ export default function StemTab({ tab, durationSec, currentTime, playing, onSeek
         >
           +
         </button>
-        <span className="hint">Scroll through the song · {fmt(currentTime)}</span>
+        <span className="hint">
+          {notes.length === captured.length
+            ? `${notes.length} notes · ${fmt(currentTime)}`
+            : `${notes.length} of ${captured.length} notes · ${fmt(currentTime)}`}
+        </span>
+        <div className="tab-sense" role="group" aria-label={`${tab.stem} tab sensitivity`}>
+          {(["more", "default", "less"] as const).map((level) => (
+            <button
+              key={level}
+              type="button"
+              className={sensitivity === level ? "chip on" : "chip"}
+              onClick={() => setSensitivity(level)}
+            >
+              {level === "more" ? "More sensitive" : level === "less" ? "Less sensitive" : "Default"}
+            </button>
+          ))}
+        </div>
       </div>
     </div>
   );

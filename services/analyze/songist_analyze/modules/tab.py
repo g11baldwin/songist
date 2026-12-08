@@ -6,7 +6,8 @@ import soundfile as sf
 
 DISCLAIMER = (
     "Estimated melody tab from the stem’s pitch track. Not a transcription to gig from. "
-    "Octaves, fret choices, and unpitched hits will be wrong sometimes. Weak frames are dropped."
+    "Octaves, fret choices, and unpitched hits will be wrong sometimes. "
+    "Use sensitivity per stem: more notes can include leakage; fewer notes drop weak onsets."
 )
 
 NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
@@ -57,11 +58,12 @@ def place_on_neck(midi: int, strings: tuple[dict, ...], max_fret: int = 14) -> t
     return nearest_i, max(0, nearest_fret)
 
 
-VOICED_MIN = 0.72
-ENERGY_DB = -32.0
-ABS_RMS_FLOOR = 10 ** (-38 / 20)
-MIN_NOTE_SEC = 0.09
-MIN_RUN_FRAMES = 3
+# Capture floor — UI sensitivity hides weaker notes without re-running pYIN.
+VOICED_MIN = 0.42
+ENERGY_DB = -48.0
+ABS_RMS_FLOOR = 10 ** (-45 / 20)
+MIN_NOTE_SEC = 0.045
+MIN_RUN_FRAMES = 2
 
 
 def _median_finite(values: np.ndarray, k: int = 5) -> np.ndarray:
@@ -80,6 +82,8 @@ def _notes_from_mask(
     midi: np.ndarray,
     mask: np.ndarray,
     hop_sec: float,
+    probs: np.ndarray,
+    rms_db: np.ndarray,
 ) -> list[dict]:
     notes: list[dict] = []
     n = int(times.size)
@@ -106,13 +110,18 @@ def _notes_from_mask(
                     "endSec": round(float(times[j - 1]) + hop_sec, 3),
                     "midi": current,
                     "name": midi_name(current),
+                    "voiced": round(float(np.nan_to_num(np.nanmedian(probs[i:j]), nan=0.0)), 3),
+                    "rmsDb": round(float(np.nan_to_num(np.nanmedian(rms_db[i:j]), nan=-80.0)), 2),
                 }
             )
         i = j
     merged: list[dict] = []
     for note in notes:
         if merged and note["midi"] == merged[-1]["midi"] and note["startSec"] - merged[-1]["endSec"] <= hop_sec * 1.6:
-            merged[-1]["endSec"] = note["endSec"]
+            prev = merged[-1]
+            prev["endSec"] = note["endSec"]
+            prev["voiced"] = max(prev.get("voiced", 0), note.get("voiced", 0))
+            prev["rmsDb"] = max(prev.get("rmsDb", -80), note.get("rmsDb", -80))
             continue
         merged.append(note)
     return merged
@@ -212,7 +221,7 @@ def analyze(
             "error": None,
         }
 
-    notes = _notes_from_mask(times, midi, mask, hop_sec)
+    notes = _notes_from_mask(times, midi, mask, hop_sec, probs, rms_db)
     for note in notes:
         string_i, fret = place_on_neck(int(note["midi"]), strings)
         note["string"] = string_i

@@ -36,6 +36,8 @@ class TabEstimateTests(unittest.TestCase):
         self.assertEqual(main["name"][0], "G")
         self.assertEqual(result["strings"][main["string"]]["label"], "G")
         self.assertLessEqual(main["fret"], 2)
+        self.assertGreaterEqual(main["voiced"], 0.4)
+        self.assertGreater(main["rmsDb"], -40)
 
     def test_quiet_noise_has_no_notes(self) -> None:
         sr = 22050
@@ -44,6 +46,23 @@ class TabEstimateTests(unittest.TestCase):
         result = tab.analyze(y, sr, "vocals")
         self.assertEqual(result["status"], "complete")
         self.assertEqual(result["notes"], [])
+
+    def test_notes_carry_voiced_and_energy(self) -> None:
+        hop = 0.01
+        times = np.arange(0, 0.25, hop)
+        midi = np.full(times.size, 55.0)
+        mask = np.ones(times.size, dtype=bool)
+        notes = tab._notes_from_mask(
+            times,
+            midi,
+            mask,
+            hop,
+            np.full(times.size, 0.88),
+            np.full(times.size, -12.0),
+        )
+        self.assertEqual(len(notes), 1)
+        self.assertAlmostEqual(notes[0]["voiced"], 0.88)
+        self.assertAlmostEqual(notes[0]["rmsDb"], -12.0)
 
     def test_silence_gap_does_not_bridge_notes(self) -> None:
         sr = 22050
