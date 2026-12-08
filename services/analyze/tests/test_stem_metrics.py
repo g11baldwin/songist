@@ -4,6 +4,7 @@ import numpy as np
 
 from songist_analyze.modules.stems import (
     instrumentation_from_stems,
+    normalize_stem_model,
     pan_from_samples,
     vocals_from_instrumentation,
 )
@@ -66,3 +67,15 @@ def test_sparse_vocal_burst_counts_as_present() -> None:
     vocals_mod = vocals_from_instrumentation(instrumentation_from_stems(stems))
     assert vocals_mod["payload"]["present"] is True
     assert vocals_mod["payload"]["label"] == "vocal"
+
+
+def test_normalize_stem_model() -> None:
+    assert normalize_stem_model(None) == "htdemucs"
+    assert normalize_stem_model("htdemucs") == "htdemucs"
+    assert normalize_stem_model("htdemucs_6s") == "htdemucs_6s"
+    try:
+        normalize_stem_model("mdx")
+        raise AssertionError("expected ValueError")
+    except ValueError:
+        pass
+

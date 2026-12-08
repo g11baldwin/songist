@@ -2,7 +2,7 @@ import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState }
 import { skipStems, startStemTab, startStems, stemUrl } from "./api";
 import StemTab from "./StemTab";
 import type { AnalysisJob, StemName } from "./types";
-import { STEM_NAMES } from "./types";
+import { STEM_NAMES, stemNamesOf } from "./types";
 
 export type StemTransport = {
   play: () => void;
@@ -14,8 +14,16 @@ export const STEM_COLOR: Record<StemName, string> = {
   vocals: "#d4a45a",
   drums: "#e07a6c",
   bass: "#6ea0c8",
+  guitar: "#c9895a",
+  piano: "#d6c48a",
   other: "#8fba7a",
 };
+
+function muteMap(names: StemName[]): Record<StemName, boolean> {
+  const next = { vocals: false, drums: false, bass: false, guitar: false, piano: false, other: false };
+  for (const name of names) next[name] = false;
+  return next;
+}
 
 function audible(name: StemName, muted: Record<StemName, boolean>, solos: StemName[]): boolean {
   if (solos.length > 0) return solos.includes(name);
@@ -59,21 +67,13 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
   const stems = job.analyses.stems;
   const instrumentation = job.analyses.instrumentation;
   const vocals = job.analyses.vocals;
-  const [muted, setMuted] = useState<Record<StemName, boolean>>({
-    vocals: false,
-    drums: false,
-    bass: false,
-    other: false,
-  });
+  const names = stemNamesOf(job);
+  const sixStem = stems?.payload?.model === "htdemucs_6s";
+  const [muted, setMuted] = useState<Record<StemName, boolean>>(() => muteMap(STEM_NAMES));
   const [solos, setSolos] = useState<StemName[]>([]);
   const [busy, setBusy] = useState(false);
   const [tabBusy, setTabBusy] = useState<StemName | null>(null);
-  const audioRefs = useRef<Record<StemName, HTMLAudioElement | null>>({
-    vocals: null,
-    drums: null,
-    bass: null,
-    other: null,
-  });
+  const audioRefs = useRef<Partial<Record<StemName, HTMLAudioElement | null>>>({});
   const listenStemLocal = useRef<StemName | null>(null);
   listenStemLocal.current = listenStem;
 
@@ -85,7 +85,7 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
   }, [items]);
 
   const applyVolumes = () => {
-    for (const name of STEM_NAMES) {
+    for (const name of names) {
       const el = audioRefs.current[name];
       if (!el) continue;
       el.muted = false;
@@ -108,30 +108,30 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
     () => ({
       play: () => {
         applyVolumes();
-        for (const name of STEM_NAMES) {
+        for (const name of names) {
           const el = audioRefs.current[name];
           if (el) void el.play().catch(() => undefined);
         }
       },
       pause: () => {
-        for (const name of STEM_NAMES) {
+        for (const name of names) {
           audioRefs.current[name]?.pause();
         }
       },
       seek: (time: number) => {
-        for (const name of STEM_NAMES) {
+        for (const name of names) {
           const el = audioRefs.current[name];
           if (el && Number.isFinite(time)) el.currentTime = time;
         }
       },
     }),
-    [muted, solos],
+    [muted, solos, names],
   );
 
   const hearStem = (name: StemName) => {
     onPlayStem(name);
     listenStemLocal.current = name;
-    for (const other of STEM_NAMES) {
+    for (const other of names) {
       if (other !== name) audioRefs.current[other]?.pause();
     }
     const el = audioRefs.current[name];
@@ -190,15 +190,16 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
 
   const playStem = (name: StemName) => {
     setSolos([name]);
-    setMuted({ vocals: false, drums: false, bass: false, other: false });
+    setMuted(muteMap(names));
     hearStem(name);
   };
 
-  const run = async (kind: "start" | "skip") => {
+  const run = async (kind: "start" | "skip" | "six") => {
     setBusy(true);
     onError(null);
     try {
-      const next = kind === "start" ? await startStems(job.id) : await skipStems(job.id);
+      const next =
+        kind === "skip" ? await skipStems(job.id) : await startStems(job.id, kind === "six" ? "htdemucs_6s" : "htdemucs");
       onJob(next);
     } catch (err) {
       onError(err instanceof Error ? err.message : "Stem request failed");
@@ -215,7 +216,9 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
     <article className="card stems-card">
       <h3>Stems · L–R stage</h3>
       <p className="hint">
-        Hybrid Demucs estimates (vocals / drums / bass / other), not isolated masters. Leakage is normal.
+        Hybrid Demucs estimates (vocals / drums / bass / other), not isolated masters. Leakage is
+        normal. Four-stem labels the leftover <em>other</em> row. Six-stem splits guitar and piano
+        on request.
       </p>
 
       {vocals?.status === "complete" && vocals.payload && (
@@ -232,6 +235,9 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
           <div className="stem-actions">
             <button className="upload" type="button" disabled={busy || !ready} onClick={() => void run("start")}>
               {cpuSlow ? "Separate stems (slow on CPU)" : "Separate stems"}
+            </button>
+            <button className="ghost" type="button" disabled={busy || !ready} onClick={() => void run("six")}>
+              {cpuSlow ? "6 stems · guitar + piano (slower)" : "6 stems · guitar + piano"}
             </button>
             <button className="ghost" type="button" disabled={busy} onClick={() => void run("skip")}>
               Skip
@@ -250,6 +256,9 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
           <button className="upload" type="button" disabled={busy || !ready} onClick={() => void run("start")}>
             Run stems
           </button>
+          <button className="ghost" type="button" disabled={busy || !ready} onClick={() => void run("six")}>
+            6 stems · guitar + piano
+          </button>
         </div>
       )}
 
@@ -259,19 +268,22 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
           <button className="upload" type="button" disabled={busy || !ready} onClick={() => void run("start")}>
             Retry
           </button>
+          <button className="ghost" type="button" disabled={busy || !ready} onClick={() => void run("six")}>
+            Retry 6 stems
+          </button>
         </div>
       )}
 
       {status === "complete" && stems?.payload && (
         <>
-          <div className="lr-stage" aria-label="Left to right stem stage">
+          <div className={`lr-stage${names.length > 4 ? " tall" : ""}`} aria-label="Left to right stem stage">
             <span className="lr-label left">L</span>
             <span className="lr-label right">R</span>
             <div className="lr-line" />
-            {STEM_NAMES.map((name, index) => {
+            {names.map((name, index) => {
               const pan = panById[name] ?? 0;
               const left = ((pan + 1) / 2) * 100;
-              const top = 18 + index * 18;
+              const top = 14 + index * (names.length > 4 ? 22 : 18);
               const present = items.find((item) => item.id === name)?.present ?? true;
               return (
                 <button
@@ -288,15 +300,21 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
             })}
           </div>
           <ul className="stem-list">
-            {STEM_NAMES.map((name) => {
+            {names.map((name) => {
               const item = items.find((entry) => entry.id === name);
               const isSolo = solos.includes(name);
               const tab = job.analyses.tabs?.payload?.stems?.[name];
               const tabRunning = tabBusy === name || tab?.status === "running";
+              const labels = name === "other" && !sixStem ? item?.labels ?? [] : [];
               return (
                 <li key={name}>
                   <span className="swatch" style={{ background: STEM_COLOR[name] }} />
                   <strong>{name}</strong>
+                  {labels.length > 0 && (
+                    <span className="stem-labels" title={instrumentation?.payload?.otherDisclaimer}>
+                      {labels.map((label) => label.label).join(" · ")}
+                    </span>
+                  )}
                   <span className="mono">
                     pan {(item?.pan ?? 0).toFixed(2)}
                     {item && !item.present ? " · quiet" : ""}
@@ -345,7 +363,7 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
                         el.muted = false;
                         el.volume = 1;
                       }
-                      for (const other of STEM_NAMES) {
+                      for (const other of names) {
                         if (other !== name) audioRefs.current[other]?.pause();
                       }
                       listenStemLocal.current = name;
@@ -382,7 +400,8 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
             {listenStem
               ? `Hearing the ${listenStem} stem. Use the player on that row, or tap Full mix to hear the original.`
               : stems.payload.disclaimer +
-                " Pan is where the stem’s energy sits, not a 3D mix. Calculate tab: vocals are sung note names; bass and other stay on frets. Sensitivity is per stem."}
+                (instrumentation?.payload?.otherDisclaimer ? ` ${instrumentation.payload.otherDisclaimer}` : "") +
+                " Pan is where the stem’s energy sits, not a 3D mix. Calculate tab: vocals are sung note names; bass, guitar, and other stay on frets; piano is pitched notes. Sensitivity is per stem."}
             {" "}
             Graph on two or more rows stacks those spectrograms as an ensemble.
           </p>
@@ -396,7 +415,12 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
                 Full mix
               </button>
             )}
-            {graphStems.length < STEM_NAMES.length && (
+            {!sixStem && (
+              <button className="ghost" type="button" disabled={busy || !ready} onClick={() => void run("six")}>
+                {cpuSlow ? "6 stems · guitar + piano (slower)" : "6 stems · guitar + piano"}
+              </button>
+            )}
+            {graphStems.length < names.length && (
               <button className="ghost" type="button" onClick={onStackAll}>
                 Stack all
               </button>

@@ -7,7 +7,13 @@ export type EngineInfo = {
   device?: string;
 };
 
-export type StemName = "vocals" | "drums" | "bass" | "other";
+export type StemName = "vocals" | "drums" | "bass" | "guitar" | "piano" | "other";
+
+export type OtherLabel = {
+  id: string;
+  label: string;
+  confidence: number;
+};
 
 export type Band = {
   name: string;
@@ -90,9 +96,10 @@ export type ChordsPayload = {
 
 export type StemsPayload = {
   names: StemName[];
-  files: Record<StemName, string>;
+  files: Partial<Record<StemName, string>>;
   sampleRate: number;
   disclaimer: string;
+  model?: "htdemucs" | "htdemucs_6s";
 };
 
 export type InstrumentationItem = {
@@ -102,10 +109,12 @@ export type InstrumentationItem = {
   pan: number;
   energyRatio: number;
   rmsDb: number;
+  labels?: OtherLabel[];
 };
 
 export type InstrumentationPayload = {
   present: InstrumentationItem[];
+  otherDisclaimer?: string;
 };
 
 export type VocalsPayload = {
@@ -134,7 +143,7 @@ export type TabNote = {
 export type StemTabResult = {
   status: ModuleStatus;
   stem: StemName;
-  instrument: "guitar" | "bass" | "voice" | null;
+  instrument: "guitar" | "bass" | "voice" | "piano" | null;
   strings: TabString[];
   notes: TabNote[];
   confidence?: number | null;
@@ -192,3 +201,8 @@ export type AnalysisJob = {
 };
 
 export const STEM_NAMES: StemName[] = ["vocals", "drums", "bass", "other"];
+export const STEM_NAMES_6: StemName[] = ["vocals", "drums", "bass", "guitar", "piano", "other"];
+
+export function stemNamesOf(job: { analyses: { stems: Module<StemsPayload> | null } }): StemName[] {
+  return job.analyses.stems?.payload?.names ?? STEM_NAMES;
+}

@@ -50,7 +50,7 @@ export default function StemTab({ tab, durationSec, currentTime, playing, onSeek
   const playheadX = currentTime * pxPerSec;
   const captured = tab.notes ?? [];
   const notes = useMemo(() => filterTabNotes(captured, sensitivity), [captured, sensitivity]);
-  const isVoice = tab.instrument === "voice" || tab.stem === "vocals";
+  const isVoice = tab.instrument === "voice" || tab.instrument === "piano" || tab.stem === "vocals";
   const rows = useMemo(() => (isVoice ? pitchRows(notes) : []), [isVoice, notes]);
 
   useEffect(() => {

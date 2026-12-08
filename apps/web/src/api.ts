@@ -50,8 +50,9 @@ export function stemUrl(id: string, name: string): string {
   return `/api/jobs/${id}/stems/${name}.wav`;
 }
 
-export async function startStems(id: string): Promise<AnalysisJob> {
-  const res = await fetch(`/api/jobs/${id}/stems/start`, { method: "POST" });
+export async function startStems(id: string, model: "htdemucs" | "htdemucs_6s" = "htdemucs"): Promise<AnalysisJob> {
+  const query = model === "htdemucs" ? "" : `?model=${encodeURIComponent(model)}`;
+  const res = await fetch(`/api/jobs/${id}/stems/start${query}`, { method: "POST" });
   if (!res.ok) throw new Error(await readError(res));
   return res.json();
 }
