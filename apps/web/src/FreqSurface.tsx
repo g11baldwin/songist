@@ -17,6 +17,7 @@ type Props = {
   dbMax: number;
   freqMinHz: number;
   freqMaxHz: number;
+  displayMaxHz: number;
   durationSec: number;
   currentTime: number;
   zoom: number;
@@ -177,6 +178,7 @@ export default function FreqSurface({
   dbMax,
   freqMinHz,
   freqMaxHz,
+  displayMaxHz,
   durationSec,
   currentTime,
   zoom,
@@ -239,6 +241,9 @@ export default function FreqSurface({
 
     const rows = layer.db.length;
     const cols = layer.db[0].length;
+    const shownMax = Math.min(freqMaxHz, Math.max(freqMinHz + 200, displayMaxHz));
+    const rowFrac = (shownMax - freqMinHz) / Math.max(1e-6, freqMaxHz - freqMinHz);
+    const rowsUsed = Math.max(4, Math.round(rowFrac * (rows - 1)) + 1);
     const t0 = pan;
     const t1 = Math.min(1, pan + 1 / zoom);
     const col0 = gridCoversView ? 0 : Math.max(0, t0 * (cols - 1));
@@ -253,7 +258,7 @@ export default function FreqSurface({
 
     let peak = 1e-6;
     for (const item of layers) {
-      const rMax = Math.min(rows, item.db.length);
+      const rMax = Math.min(rowsUsed, item.db.length);
       for (let i = 0; i <= nDraw; i++) {
         const colF = col0 + (i / nDraw) * span;
         for (let r = 0; r < rMax; r++) {
@@ -298,7 +303,7 @@ export default function FreqSurface({
       for (const item of layers) {
         const grid = item.db;
         if (!grid.length) continue;
-        const rMax = Math.min(rows, grid.length);
+        const rMax = Math.min(rowsUsed, grid.length);
         const tint = item.tint ? parseTint(item.tint) : null;
         const pts: Pt[] = [];
         const colors: string[] = [];
@@ -349,7 +354,7 @@ export default function FreqSurface({
             x: pt.x,
             y: pt.y,
             timeSec: winStart + slice.time * winSpan,
-            hz: freqMinHz + (r / Math.max(1, rMax - 1)) * (freqMaxHz - freqMinHz),
+            hz: freqMinHz + (r / Math.max(1, rMax - 1)) * (shownMax - freqMinHz),
             db: sampleDb(grid, r, colF, dbMin),
           });
         }
@@ -363,7 +368,7 @@ export default function FreqSurface({
     for (let i = 0; i <= hzTicks; i++) {
       const f = i / hzTicks;
       const p = project(f, 0, 0, yaw, pitch, cx, cy, scale);
-      const hz = freqMinHz + f * (freqMaxHz - freqMinHz);
+      const hz = freqMinHz + f * (shownMax - freqMinHz);
       ctx.beginPath();
       ctx.strokeStyle = "rgba(180, 170, 210, 0.45)";
       ctx.moveTo(p.x, p.y);
@@ -404,7 +409,7 @@ export default function FreqSurface({
       ctx.closePath();
       ctx.stroke();
       if (layer.db.length) {
-        const rMax = layer.db.length;
+        const rMax = rowsUsed;
         const colF = col0 + nowT * span;
         ctx.beginPath();
         for (let r = 0; r < rMax; r++) {
@@ -434,7 +439,7 @@ export default function FreqSurface({
 
     if (probe) {
       const t = (probe.timeSec - winStart) / winSpan;
-      const spanHz = Math.max(1, freqMaxHz - freqMinHz);
+      const spanHz = Math.max(1, shownMax - freqMinHz);
       const f = (probe.hz - freqMinHz) / spanHz;
       if (t >= -0.02 && t <= 1.02 && f >= -0.02 && f <= 1.02) {
         const rise = Math.min(1, magHeight(probe.db, dbMin, dbMax) * riseScale);
@@ -458,6 +463,7 @@ export default function FreqSurface({
     dbMax,
     freqMinHz,
     freqMaxHz,
+    displayMaxHz,
     durationSec,
     currentTime,
     zoom,

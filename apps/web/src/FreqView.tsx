@@ -94,6 +94,7 @@ export default function FreqView({
   const [full, setFull] = useState(false);
   const [hover, setHover] = useState<FreqProbe | null>(null);
   const [pinned, setPinned] = useState<FreqProbe | null>(null);
+  const [freqCeil, setFreqCeil] = useState(8000);
   const [sampled, setSampled] = useState<Record<string, number[][]>>({});
   const [windowed, setWindowed] = useState<Record<string, number[][]>>({});
   const drag = useRef<{ x: number; pan: number; moved: boolean } | null>(null);
@@ -108,6 +109,7 @@ export default function FreqView({
   useEffect(() => {
     setZoom(1);
     setPan(0);
+    setFreqCeil(8000);
   }, [jobId, srcKey]);
 
   const layers = useMemo(() => {
@@ -250,6 +252,8 @@ export default function FreqView({
   const dbMax = freq?.surface?.dbMax ?? freq?.dbMax ?? 0;
   const fMin = freq?.surface?.freqMinHz ?? 0;
   const fMax = freq?.surface?.freqMaxHz ?? 20000;
+  const freqPresets = [4000, 8000, 12000].filter((hz) => hz < fMax * 0.92);
+  const displayMaxHz = Math.min(fMax, Math.max(500, freqCeil));
   const axis = [0.04, 0.35, 0.65, 0.96].map((frac) => {
     const t = 1 - frac;
     return hzLabel(Math.exp(Math.log(20) + t * (Math.log(Math.max(fMax, 40)) - Math.log(20))));
@@ -358,6 +362,28 @@ export default function FreqView({
             </button>
           </>
         )}
+        {mode === "3d" && (
+          <>
+            <span className="spec-zoom-label">Hz</span>
+            {freqPresets.map((hz) => (
+              <button
+                key={hz}
+                type="button"
+                className={Math.abs(displayMaxHz - hz) < 1 ? "chip on" : "chip"}
+                onClick={() => setFreqCeil(hz)}
+              >
+                {hz >= 1000 ? `${hz / 1000} kHz` : `${hz} Hz`}
+              </button>
+            ))}
+            <button
+              type="button"
+              className={displayMaxHz >= fMax - 1 ? "chip on" : "chip"}
+              onClick={() => setFreqCeil(fMax)}
+            >
+              {Math.round(fMax / 1000)} kHz
+            </button>
+          </>
+        )}
         <button type="button" className={full ? "chip on" : "chip"} onClick={() => setFull((on) => !on)}>
           {full ? "Exit" : "Full"}
         </button>
@@ -390,6 +416,7 @@ export default function FreqView({
               dbMax={dbMax}
               freqMinHz={fMin}
               freqMaxHz={fMax}
+              displayMaxHz={displayMaxHz}
               durationSec={durationSec}
               currentTime={currentTime}
               zoom={zoom}
