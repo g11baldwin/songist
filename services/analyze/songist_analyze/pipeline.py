@@ -8,7 +8,7 @@ import soundfile as sf
 from .config import ANALYSIS_SAMPLE_RATE
 from .decode import DecodeError, decode_to_pcm, ensure_duration, probe, sha256_file
 from .jobs import job_dir, set_module_engine_status, update_document
-from .modules import frequency, key, loudness, stereo, tempo
+from .modules import chords, frequency, key, loudness, stereo, tempo
 from .modules import stems as stems_mod
 
 
@@ -106,10 +106,46 @@ def run_job(job_id: str, original_path: Path) -> None:
 
     image_path = job_dir(job_id) / "spectrogram.png"
     run_named("frequencyTimeline", lambda: frequency.analyze(y_mono, sr, image_path))
-    run_named("tempo", lambda: tempo.analyze(y_mono, sr))
-    run_named("key", lambda: key.analyze(y_mono, sr))
+
+    tempo_result: dict | None = None
+
+    def run_tempo() -> dict:
+        nonlocal tempo_result
+        tempo_result = tempo.analyze(y_mono, sr)
+        return tempo_result
+
+    run_named("tempo", run_tempo)
+
+    key_result: dict | None = None
+
+    def run_key() -> dict:
+        nonlocal key_result
+        key_result = key.analyze(y_mono, sr)
+        return key_result
+
+    run_named("key", run_key)
     run_named("stereo", lambda: stereo.analyze(samples, sr))
     run_named("loudness", lambda: loudness.analyze(samples, sr))
+
+    beat_times = []
+    tonic = None
+    scale = None
+    if tempo_result and isinstance(tempo_result.get("payload"), dict):
+        beat_times = tempo_result["payload"].get("beatTimesSec") or []
+    if key_result and isinstance(key_result.get("payload"), dict):
+        tonic = key_result["payload"].get("key")
+        scale = key_result["payload"].get("scale")
+
+    run_named(
+        "chords",
+        lambda: chords.analyze(
+            y_mono,
+            sr,
+            beat_times_sec=beat_times,
+            key_tonic=tonic,
+            key_scale=scale,
+        ),
+    )
 
     def finish_fast(doc: dict) -> None:
         doc["status"] = "complete"
