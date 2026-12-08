@@ -5,7 +5,8 @@ import numpy as np
 import soundfile as sf
 
 DISCLAIMER = (
-    "Estimated melody tab from the stem’s pitch track. Not a transcription to gig from. "
+    "Estimated melody from the stem’s pitch track. Not a transcription to gig from. "
+    "Vocals are sung note names, not a guitar neck, and not lyrics. "
     "Octaves, fret choices, and unpitched hits will be wrong sometimes. "
     "Use sensitivity per stem: more notes can include leakage; fewer notes drop weak onsets."
 )
@@ -28,7 +29,7 @@ BASS_STRINGS = (
 )
 
 INSTRUMENT = {
-    "vocals": ("guitar", GUITAR_STRINGS, "C3", "C6"),
+    "vocals": ("voice", (), "G2", "D6"),
     "other": ("guitar", GUITAR_STRINGS, "E2", "E6"),
     "bass": ("bass", BASS_STRINGS, "E1", "G3"),
 }
@@ -59,11 +60,12 @@ def place_on_neck(midi: int, strings: tuple[dict, ...], max_fret: int = 14) -> t
 
 
 # Capture floor — UI sensitivity hides weaker notes without re-running pYIN.
-VOICED_MIN = 0.42
-ENERGY_DB = -48.0
-ABS_RMS_FLOOR = 10 ** (-45 / 20)
-MIN_NOTE_SEC = 0.045
-MIN_RUN_FRAMES = 2
+# Do not require pYIN’s binary voiced flag; it drops a lot of real onsets.
+VOICED_MIN = 0.18
+ENERGY_DB = -58.0
+ABS_RMS_FLOOR = 10 ** (-50 / 20)
+MIN_NOTE_SEC = 0.02
+MIN_RUN_FRAMES = 1
 
 
 def _median_finite(values: np.ndarray, k: int = 5) -> np.ndarray:
@@ -181,7 +183,7 @@ def analyze(
         y = librosa.resample(y, orig_sr=sr, target_sr=target_sr)
         sr = target_sr
     hop = 256
-    f0, voiced, probs = librosa.pyin(
+    f0, _voiced, probs = librosa.pyin(
         y,
         fmin=float(librosa.note_to_hz(fmin_note)),
         fmax=float(librosa.note_to_hz(fmax_note)),
@@ -194,14 +196,12 @@ def analyze(
     f0 = f0[:n]
     times = times[:n]
     rms = rms[:n]
-    voiced = np.asarray(voiced, dtype=bool)[:n]
     probs = np.asarray(probs, dtype=np.float64)[:n]
     peak = float(np.max(rms)) + 1e-12
     rms_db = 20.0 * np.log10(rms / peak + 1e-12)
     hop_sec = hop / float(sr)
     mask = (
-        voiced
-        & np.isfinite(f0)
+        np.isfinite(f0)
         & (probs >= VOICED_MIN)
         & (rms_db >= ENERGY_DB)
         & (rms >= ABS_RMS_FLOOR)
@@ -222,10 +222,11 @@ def analyze(
         }
 
     notes = _notes_from_mask(times, midi, mask, hop_sec, probs, rms_db)
-    for note in notes:
-        string_i, fret = place_on_neck(int(note["midi"]), strings)
-        note["string"] = string_i
-        note["fret"] = fret
+    if strings:
+        for note in notes:
+            string_i, fret = place_on_neck(int(note["midi"]), strings)
+            note["string"] = string_i
+            note["fret"] = fret
 
     durs = np.array([max(n["endSec"] - n["startSec"], 1e-6) for n in notes], dtype=np.float64)
     confidence = float(np.clip(0.35 + 0.5 * min(1.0, durs.sum() / max(len(y) / sr, 1e-6)), 0.2, 0.85))

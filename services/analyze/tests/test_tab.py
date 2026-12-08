@@ -47,6 +47,30 @@ class TabEstimateTests(unittest.TestCase):
         self.assertEqual(result["status"], "complete")
         self.assertEqual(result["notes"], [])
 
+    def test_vocals_are_sung_pitches_not_guitar(self) -> None:
+        sr = 22050
+        t = np.linspace(0.0, 1.2, int(sr * 1.2), endpoint=False)
+        y = (0.25 * np.sin(2 * np.pi * 440.0 * t)).astype(np.float32)
+        fade = int(0.02 * sr)
+        y[:fade] *= np.linspace(0, 1, fade)
+        y[-fade:] *= np.linspace(1, 0, fade)
+        result = tab.analyze(y, sr, "vocals")
+        self.assertEqual(result["status"], "complete")
+        self.assertEqual(result["instrument"], "voice")
+        self.assertEqual(result["strings"], [])
+        self.assertTrue(result["notes"])
+        main = max(result["notes"], key=lambda n: n["endSec"] - n["startSec"])
+        self.assertTrue(main["name"].startswith("A"))
+        self.assertNotIn("fret", main)
+        self.assertNotIn("string", main)
+
+    def test_quiet_tone_still_captured(self) -> None:
+        sr = 22050
+        t = np.linspace(0.0, 1.0, sr, endpoint=False)
+        y = (0.04 * np.sin(2 * np.pi * 196.0 * t)).astype(np.float32)
+        result = tab.analyze(y, sr, "other")
+        self.assertTrue(result["notes"])
+
     def test_notes_carry_voiced_and_energy(self) -> None:
         hop = 0.01
         times = np.arange(0, 0.25, hop)

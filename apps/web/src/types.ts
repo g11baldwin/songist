@@ -110,8 +110,8 @@ export type TabNote = {
   endSec: number;
   midi: number;
   name: string;
-  string: number;
-  fret: number;
+  string?: number;
+  fret?: number;
   voiced?: number;
   rmsDb?: number;
 };
@@ -119,7 +119,7 @@ export type TabNote = {
 export type StemTabResult = {
   status: ModuleStatus;
   stem: StemName;
-  instrument: "guitar" | "bass" | null;
+  instrument: "guitar" | "bass" | "voice" | null;
   strings: TabString[];
   notes: TabNote[];
   confidence?: number | null;

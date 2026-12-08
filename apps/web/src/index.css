@@ -725,6 +725,10 @@ pre {
   overflow: hidden;
 }
 
+.tab-block.voice {
+  grid-template-columns: 56px 1fr;
+}
+
 .tab-now {
   display: flex;
   align-items: center;
@@ -740,6 +744,11 @@ pre {
   grid-template-columns: 22px 1fr;
   min-height: 96px;
   min-width: 0;
+}
+
+.tab-block.voice .tab-staff {
+  grid-template-columns: 36px 1fr;
+  max-height: 260px;
 }
 
 .tab-names {
@@ -771,6 +780,19 @@ pre {
   cursor: ew-resize;
 }
 
+.tab-block.voice .tab-scroll {
+  overflow-y: auto;
+}
+
+.tab-block.voice .tab-names {
+  font-size: 9px;
+}
+
+.tab-block.voice .tab-names span:not(.tab-ruler-spacer),
+.tab-block.voice .tab-string-line {
+  height: 16px;
+}
+
 .tab-canvas {
   position: relative;
   min-height: 96px;
@@ -797,6 +819,10 @@ pre {
   height: 14px;
   margin: 1px 0;
   border-bottom: 1px solid rgba(241, 235, 224, 0.12);
+}
+
+.tab-string-line.tab-c {
+  border-bottom-color: rgba(241, 235, 224, 0.28);
 }
 
 .tab-fret {

@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { defaultTabSensitivity, filterTabNotes, type TabSensitivity } from "./tabSensitivity";
-import type { StemTabResult } from "./types";
+import type { TabNote, StemTabResult } from "./types";
 
 const PX_MIN = 40;
 const PX_MAX = 160;
 const PX_STEP = 20;
 const DEFAULT_PX = 80;
+const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+const MAX_PITCH_SPAN = 28;
 
 type Props = {
   tab: StemTabResult;
@@ -21,6 +23,24 @@ function fmt(sec: number): string {
   return `${m}:${s.toString().padStart(2, "0")}`;
 }
 
+function midiLabel(midi: number): string {
+  const n = ((Math.round(midi) % 12) + 12) % 12;
+  return `${NOTE_NAMES[n]}${Math.floor(Math.round(midi) / 12) - 1}`;
+}
+
+function pitchRows(notes: TabNote[]): number[] {
+  if (!notes.length) return [];
+  const midis = notes.map((note) => note.midi);
+  const lo = Math.min(...midis);
+  const hi = Math.max(...midis);
+  if (hi - lo <= MAX_PITCH_SPAN) {
+    const rows: number[] = [];
+    for (let midi = hi; midi >= lo; midi -= 1) rows.push(midi);
+    return rows;
+  }
+  return [...new Set(midis)].sort((a, b) => b - a);
+}
+
 export default function StemTab({ tab, durationSec, currentTime, playing, onSeek }: Props) {
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const autoScroll = useRef(false);
@@ -30,6 +50,8 @@ export default function StemTab({ tab, durationSec, currentTime, playing, onSeek
   const playheadX = currentTime * pxPerSec;
   const captured = tab.notes ?? [];
   const notes = useMemo(() => filterTabNotes(captured, sensitivity), [captured, sensitivity]);
+  const isVoice = tab.instrument === "voice" || tab.stem === "vocals";
+  const rows = useMemo(() => (isVoice ? pitchRows(notes) : []), [isVoice, notes]);
 
   useEffect(() => {
     const el = scrollerRef.current;
@@ -69,6 +91,12 @@ export default function StemTab({ tab, durationSec, currentTime, playing, onSeek
   const tickEvery = pxPerSec >= 70 ? 1 : 2;
   const ticks: number[] = [];
   for (let t = 0; t <= durationSec + 0.01; t += tickEvery) ticks.push(t);
+  const nowTitle = now
+    ? isVoice
+      ? now.name
+      : `${now.name} · fret ${now.fret ?? "—"}`
+    : "No note";
+  const lineLabels = isVoice ? rows.map((midi) => midiLabel(midi)) : strings.map((string) => string.label);
 
   const seekFromClick = (event: MouseEvent<HTMLDivElement>) => {
     const canvas = event.currentTarget;
@@ -78,16 +106,32 @@ export default function StemTab({ tab, durationSec, currentTime, playing, onSeek
     setFollow(true);
   };
 
+  const renderNote = (note: TabNote, i: number, label: string, active: boolean) => {
+    const left = note.startSec * pxPerSec;
+    const width = Math.max((note.endSec - note.startSec) * pxPerSec, 16);
+    const text = isVoice ? note.name : String(note.fret ?? "");
+    return (
+      <span
+        key={`${note.startSec}-${note.midi}-${i}`}
+        className={`tab-fret${active ? " active" : ""}`}
+        style={{ left: `${left}px`, width: `${width}px` }}
+        title={`${note.name} · ${label} · ${fmt(note.startSec)}`}
+      >
+        {text}
+      </span>
+    );
+  };
+
   return (
-    <div className="tab-block">
-      <div className="tab-now" title={now ? `${now.name} · fret ${now.fret}` : "No note"}>
+    <div className={`tab-block${isVoice ? " voice" : ""}`}>
+      <div className="tab-now" title={nowTitle}>
         {now ? now.name : "—"}
       </div>
-      <div className="tab-staff" aria-label={`${tab.stem} ${tab.instrument ?? ""} tab`}>
+      <div className="tab-staff" aria-label={`${tab.stem} ${isVoice ? "sung pitch" : `${tab.instrument ?? ""} tab`}`}>
         <div className="tab-names">
           <span className="tab-ruler-spacer" />
-          {strings.map((string, index) => (
-            <span key={`${string.label}-${index}`}>{string.label}</span>
+          {lineLabels.map((label, index) => (
+            <span key={`${label}-${index}`}>{label}</span>
           ))}
         </div>
         <div
@@ -105,26 +149,24 @@ export default function StemTab({ tab, durationSec, currentTime, playing, onSeek
                 </span>
               ))}
             </div>
-            {strings.map((string, index) => (
-              <div className="tab-string-line" key={`${string.label}-${index}`}>
-                {notes
-                  .filter((note) => note.string === index)
-                  .map((note, i) => {
-                    const left = note.startSec * pxPerSec;
-                    const width = Math.max((note.endSec - note.startSec) * pxPerSec, 16);
-                    return (
-                      <span
-                        key={`${note.startSec}-${note.fret}-${i}`}
-                        className={`tab-fret${now === note ? " active" : ""}`}
-                        style={{ left: `${left}px`, width: `${width}px` }}
-                        title={`${note.name} · ${string.label} string · fret ${note.fret} · ${fmt(note.startSec)}`}
-                      >
-                        {note.fret}
-                      </span>
-                    );
-                  })}
-              </div>
-            ))}
+            {isVoice
+              ? rows.map((midi) => (
+                  <div
+                    className={`tab-string-line${midi % 12 === 0 ? " tab-c" : ""}`}
+                    key={midi}
+                  >
+                    {notes
+                      .filter((note) => note.midi === midi)
+                      .map((note, i) => renderNote(note, i, midiLabel(midi), now === note))}
+                  </div>
+                ))
+              : strings.map((string, index) => (
+                  <div className="tab-string-line" key={`${string.label}-${index}`}>
+                    {notes
+                      .filter((note) => note.string === index)
+                      .map((note, i) => renderNote(note, i, `${string.label} string`, now === note))}
+                  </div>
+                ))}
             <div className="playhead" style={{ left: `${playheadX}px` }} />
           </div>
         </div>
@@ -150,6 +192,7 @@ export default function StemTab({ tab, durationSec, currentTime, playing, onSeek
           +
         </button>
         <span className="hint">
+          {isVoice ? "Sung pitches · " : ""}
           {notes.length === captured.length
             ? `${notes.length} notes · ${fmt(currentTime)}`
             : `${notes.length} of ${captured.length} notes · ${fmt(currentTime)}`}

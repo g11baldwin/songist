@@ -4,7 +4,7 @@ Local song analyzer. Python listens; TypeScript presents.
 
 Upload a mix (`wav`, `flac`, `mp3`, `m4a`, `ogg`, `aac`). The analyzer decodes it with ffmpeg and reports a log-frequency spectrogram, constant tempo, key, a chord timeline, stereo image, and integrated loudness. Optionally it then separates four Hybrid Demucs stems (`vocals`, `drums`, `bass`, `other`) with mute/solo playback, an L–R pan stage, and vocal-present from vocal-stem energy.
 
-The chord timeline is a CPU chroma estimate (major/minor triads). It will swap relatives, miss inversions, and smear on dense mixes — the UI always shows that disclaimer. After stems finish, **Calculate tab** on a row (vocals, bass, other) estimates a melody tablature from that stem’s pitch. Use **More / Less sensitive** per stem — one threshold does not fit every voice. Drums are skipped. Fret choices are a guess.
+The chord timeline is a CPU chroma estimate (major/minor triads). It will swap relatives, miss inversions, and smear on dense mixes — the UI always shows that disclaimer. After stems finish, **Calculate tab** on a row (vocals, bass, other) estimates a melody from that stem’s pitch. Vocals are sung note names on a pitch staff, not a guitar neck. Bass and other stay on frets. Use **More / Less sensitive** per stem. Drums are skipped. Fret choices are a guess.
 
 ## Run locally
 
