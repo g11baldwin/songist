@@ -217,6 +217,7 @@ input {
   grid-column: 1 / -1;
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   padding: 8px 12px 6px;
 }
@@ -226,6 +227,54 @@ input {
   font-size: 10px;
   color: var(--faint);
   letter-spacing: 0.04em;
+}
+
+.spec-readout {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--brass);
+  letter-spacing: 0.03em;
+  margin-left: auto;
+}
+
+.spec-wrap.fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: var(--bg);
+  border-radius: 0;
+  min-height: 100vh;
+  grid-template-rows: auto 1fr;
+}
+
+.spec-wrap.fullscreen .spec-column {
+  min-height: 0;
+  height: 100%;
+}
+
+.spec-wrap.fullscreen .spec-3d,
+.spec-wrap.fullscreen .freq-surface {
+  height: calc(100vh - 52px);
+  min-height: calc(100vh - 52px);
+}
+
+.spec-wrap.fullscreen .spec {
+  min-height: calc(100vh - 52px);
+  height: calc(100vh - 52px);
+}
+
+.spec-wrap.fullscreen .spec img {
+  height: calc(100vh - 52px);
+}
+
+.spec-wrap.fullscreen .spec-stack,
+.spec-wrap.fullscreen .spec-lane .spec {
+  min-height: 0;
+  height: auto;
+}
+
+.spec-wrap.fullscreen .spec-lane .spec img {
+  height: min(220px, 22vh);
 }
 
 .spec-column {

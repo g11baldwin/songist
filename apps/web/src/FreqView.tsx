@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { surfaceUrl } from "./api";
 import FreqSurface from "./FreqSurface";
+import type { FreqProbe } from "./FreqSurface";
 import { STEM_COLOR } from "./StemsPanel";
 import { clampPan, maxZoomFor, MIN_ZOOM, visibleRange, zoomAround } from "./freqZoom";
 import type { GraphView } from "./stemGraph";
@@ -90,6 +91,9 @@ export default function FreqView({
   const [yaw, setYaw] = useState(0.32);
   const [pitch, setPitch] = useState(0.58);
   const [dragMode, setDragMode] = useState<"rotate" | "pan">("rotate");
+  const [full, setFull] = useState(false);
+  const [hover, setHover] = useState<FreqProbe | null>(null);
+  const [pinned, setPinned] = useState<FreqProbe | null>(null);
   const [sampled, setSampled] = useState<Record<string, number[][]>>({});
   const [windowed, setWindowed] = useState<Record<string, number[][]>>({});
   const drag = useRef<{ x: number; pan: number; moved: boolean } | null>(null);
@@ -203,6 +207,20 @@ export default function FreqView({
   };
 
   useEffect(() => {
+    if (!full) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setFull(false);
+    };
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prev;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [full]);
+
+  useEffect(() => {
     const el = viewRef.current;
     if (!el) return;
     const onWheel = (event: WheelEvent) => {
@@ -244,6 +262,33 @@ export default function FreqView({
     onSeek((pan + pivot / zoom) * durationSec);
   };
 
+  const probe2d = (clientX: number, clientY: number, el: HTMLElement | null): FreqProbe | null => {
+    if (!el || !durationSec) return null;
+    const rect = el.getBoundingClientRect();
+    const u = (clientX - rect.left) / Math.max(1, rect.width);
+    const v = (clientY - rect.top) / Math.max(1, rect.height);
+    if (u < 0 || u > 1 || v < 0 || v > 1) return null;
+    const timeSec = (pan + u / zoom) * durationSec;
+    const hz = Math.exp(Math.log(20) + (1 - v) * (Math.log(Math.max(fMax, 40)) - Math.log(20)));
+    const grid = layers[0]?.db;
+    let db = dbMin;
+    if (grid?.length && grid[0]?.length) {
+      const linear = freq?.surface?.freqAxis !== "log";
+      const rowT = linear
+        ? (hz - fMin) / Math.max(1, fMax - fMin)
+        : 1 - v;
+      const row = Math.min(grid.length - 1, Math.max(0, Math.round(rowT * (grid.length - 1))));
+      const col = Math.min(grid[0].length - 1, Math.max(0, Math.round((timeSec / durationSec) * (grid[0].length - 1))));
+      db = grid[row][col] ?? dbMin;
+    }
+    return { timeSec, hz, db };
+  };
+
+  const shown = pinned ?? hover;
+  const readout = shown
+    ? `${fmtWindow(shown.timeSec)} · ${hzLabel(shown.hz)} · ${shown.db.toFixed(1)} dB`
+    : "";
+
   const renderBeats = (keyPrefix: string) =>
     ready &&
     beats.map((t, i) => (
@@ -256,7 +301,7 @@ export default function FreqView({
 
   return (
     <div
-      className={`spec-wrap${view.mode === "stack" && mode === "2d" ? " stacked" : ""}${mode === "3d" ? " mode-3d" : ""}`}
+      className={`spec-wrap${view.mode === "stack" && mode === "2d" ? " stacked" : ""}${mode === "3d" ? " mode-3d" : ""}${full ? " fullscreen" : ""}`}
       ref={viewRef}
     >
       <div className="spec-tools">
@@ -313,6 +358,10 @@ export default function FreqView({
             </button>
           </>
         )}
+        <button type="button" className={full ? "chip on" : "chip"} onClick={() => setFull((on) => !on)}>
+          {full ? "Exit" : "Full"}
+        </button>
+        {readout ? <span className="spec-readout">{readout}</span> : null}
         <span className="spec-zoom-label">
           {zoom.toFixed(1)}×
           {durationSec
@@ -320,9 +369,9 @@ export default function FreqView({
             : ""}
           {mode === "3d"
             ? dragMode === "rotate"
-              ? " · drag to rotate · shift-drag pans time · gold plane is now"
-              : " · drag to pan time · shift-drag rotates · gold plane is now"
-            : " · scroll zoom · drag pan"}
+              ? " · drag rotate · click a peak for Hz / dB · Esc exits full"
+              : " · drag pan · click a peak for Hz / dB · Esc exits full"
+            : " · scroll zoom · click for Hz / dB"}
         </span>
       </div>
       {mode === "2d" && view.mode !== "stack" && (
@@ -351,12 +400,15 @@ export default function FreqView({
               yaw={yaw}
               pitch={pitch}
               dragMode={dragMode}
+              probe={pinned}
               onSeek={onSeek}
               onOrbit={(nextYaw, nextPitch) => {
                 setYaw(nextYaw);
                 setPitch(nextPitch);
               }}
               onPan={(next) => setPan(clampPan(zoom, next))}
+              onProbe={setHover}
+              onPin={setPinned}
             />
           </div>
         ) : view.mode === "stack" ? (
@@ -377,7 +429,10 @@ export default function FreqView({
                     drag.current = { x: event.clientX, pan, moved: false };
                   }}
                   onPointerMove={(event) => {
-                    if (!drag.current) return;
+                    if (!drag.current) {
+                      setHover(probe2d(event.clientX, event.clientY, event.currentTarget));
+                      return;
+                    }
                     const dx = event.clientX - drag.current.x;
                     if (Math.abs(dx) > 3) drag.current.moved = true;
                     setPan(clampPan(zoom, drag.current.pan - dx / ((event.currentTarget.clientWidth || 1) * zoom)));
@@ -385,9 +440,13 @@ export default function FreqView({
                   onPointerUp={(event) => {
                     const info = drag.current;
                     drag.current = null;
+                    const next = probe2d(event.clientX, event.clientY, event.currentTarget);
+                    if (next) setHover(next);
                     if (!info || info.moved) return;
+                    if (next) setPinned(next);
                     seekFromX(event.clientX, event.currentTarget);
                   }}
+                  onPointerLeave={() => setHover(null)}
                 >
                   <div className="spec-layer" style={layerStyle}>
                     {ready ? (
@@ -415,7 +474,10 @@ export default function FreqView({
               drag.current = { x: event.clientX, pan, moved: false };
             }}
             onPointerMove={(event) => {
-              if (!drag.current) return;
+              if (!drag.current) {
+                setHover(probe2d(event.clientX, event.clientY, event.currentTarget));
+                return;
+              }
               const dx = event.clientX - drag.current.x;
               if (Math.abs(dx) > 3) drag.current.moved = true;
               setPan(clampPan(zoom, drag.current.pan - dx / ((event.currentTarget.clientWidth || 1) * zoom)));
@@ -423,9 +485,13 @@ export default function FreqView({
             onPointerUp={(event) => {
               const info = drag.current;
               drag.current = null;
+              const next = probe2d(event.clientX, event.clientY, event.currentTarget);
+              if (next) setHover(next);
               if (!info || info.moved) return;
+              if (next) setPinned(next);
               seekFromX(event.clientX, event.currentTarget);
             }}
+            onPointerLeave={() => setHover(null)}
           >
             <div className="spec-layer" style={layerStyle}>
               {ready ? (
