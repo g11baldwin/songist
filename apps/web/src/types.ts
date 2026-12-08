@@ -15,6 +15,15 @@ export type Band = {
   dbOverTime: number[];
 };
 
+export type FrequencySurface = {
+  freqMinHz: number;
+  freqMaxHz: number;
+  dbMin: number;
+  dbMax: number;
+  freqAxis?: "linear" | "log";
+  db: number[][];
+};
+
 export type StemFrequencyPayload = {
   hopLength: number;
   sampleRate: number;
@@ -25,6 +34,7 @@ export type StemFrequencyPayload = {
   timeHopSec: number;
   image: { path: string; width: number; height: number };
   bands: Band[];
+  surface?: FrequencySurface;
 };
 
 export type FrequencyPayload = StemFrequencyPayload & {

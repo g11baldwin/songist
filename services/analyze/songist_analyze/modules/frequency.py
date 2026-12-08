@@ -19,6 +19,11 @@ from ..config import (
     SPEC_WIDTH_MIN,
 )
 
+SURFACE_ROWS = 128
+SURFACE_COLS = 160
+WINDOW_ROWS = 160
+WINDOW_COLS = 72
+
 
 _MAGMA = np.array(
     [
@@ -55,10 +60,67 @@ def _downsample(arr: np.ndarray, max_points: int) -> np.ndarray:
     return arr[idx]
 
 
+def resample_grid(arr: np.ndarray, rows: int, cols: int) -> np.ndarray:
+    h, w = arr.shape
+    if h < 1 or w < 1:
+        return np.zeros((rows, cols), dtype=np.float32)
+    ys = np.linspace(0, h - 1, rows)
+    xs = np.linspace(0, w - 1, cols)
+    y0 = np.clip(np.floor(ys).astype(np.int32), 0, h - 1)
+    y1 = np.clip(y0 + 1, 0, h - 1)
+    fy = (ys - y0)[:, None]
+    mixed = arr[y0] * (1.0 - fy) + arr[y1] * fy
+    src_x = np.arange(w)
+    out = np.empty((rows, cols), dtype=np.float32)
+    for i in range(rows):
+        out[i] = np.interp(xs, src_x, mixed[i])
+    return out
+
+
 def _to_mono(samples: np.ndarray) -> np.ndarray:
     if samples.ndim > 1:
         return np.mean(samples, axis=1)
     return samples
+
+
+def _stft_db(y_mono: np.ndarray, sr: int) -> np.ndarray:
+    if y_mono.size < 16:
+        y_mono = np.pad(y_mono, (0, 16 - int(y_mono.size)))
+    stft = librosa.stft(y_mono.astype(np.float32), n_fft=FFT_SIZE, hop_length=HOP_LENGTH)
+    mag = np.abs(stft)
+    peak = float(np.max(mag)) if mag.size else 0.0
+    db = librosa.amplitude_to_db(mag, ref=peak if peak > 0 else 1.0)
+    return db.astype(np.float32)
+
+
+def surface_payload(db: np.ndarray, sr: int, rows: int = SURFACE_ROWS, cols: int = SURFACE_COLS) -> dict:
+    grid = resample_grid(np.clip(db, SPEC_DB_MIN, SPEC_DB_MAX).astype(np.float32), rows, cols)
+    return {
+        "freqMinHz": 0.0,
+        "freqMaxHz": round(float(sr / 2.0), 1),
+        "dbMin": SPEC_DB_MIN,
+        "dbMax": SPEC_DB_MAX,
+        "freqAxis": "linear",
+        "db": [[round(float(v), 1) for v in row] for row in grid],
+    }
+
+
+def surface_window(
+    y_mono: np.ndarray,
+    sr: int,
+    start_sec: float,
+    end_sec: float,
+    rows: int = WINDOW_ROWS,
+    cols: int = WINDOW_COLS,
+) -> dict:
+    n = int(y_mono.size)
+    if n < 1 or sr < 1:
+        return surface_payload(np.full((8, 8), SPEC_DB_MIN, dtype=np.float32), max(sr, 1), rows, cols)
+    start = int(np.clip(start_sec, 0, None) * sr)
+    end = int(np.clip(end_sec, 0, None) * sr)
+    start = min(max(0, start), max(0, n - 1))
+    end = min(max(start + 8, end), n)
+    return surface_payload(_stft_db(y_mono[start:end], sr), sr, rows, cols)
 
 
 def analyze(y_mono: np.ndarray, sr: int, image_path: Path, image_rel: str | None = None) -> dict:
@@ -131,6 +193,7 @@ def analyze(y_mono: np.ndarray, sr: int, image_path: Path, image_rel: str | None
                 "height": int(rgb.shape[0]),
             },
             "bands": bands,
+            "surface": surface_payload(db, sr),
         },
     }
 

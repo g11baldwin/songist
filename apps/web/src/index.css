@@ -213,6 +213,103 @@ input {
   min-height: 280px;
 }
 
+.spec-tools {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px 6px;
+}
+
+.spec-zoom-label {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--faint);
+  letter-spacing: 0.04em;
+}
+
+.spec-readout {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--brass);
+  letter-spacing: 0.03em;
+  margin-left: auto;
+}
+
+.spec-wrap.fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: var(--bg);
+  border-radius: 0;
+  min-height: 100vh;
+  grid-template-rows: auto 1fr;
+}
+
+.spec-wrap.fullscreen .spec-column {
+  min-height: 0;
+  height: 100%;
+}
+
+.spec-wrap.fullscreen .spec-3d,
+.spec-wrap.fullscreen .freq-surface {
+  height: calc(100vh - 52px);
+  min-height: calc(100vh - 52px);
+}
+
+.spec-wrap.fullscreen .spec {
+  min-height: calc(100vh - 52px);
+  height: calc(100vh - 52px);
+}
+
+.spec-wrap.fullscreen .spec img {
+  height: calc(100vh - 52px);
+}
+
+.spec-wrap.fullscreen .spec-stack,
+.spec-wrap.fullscreen .spec-lane .spec {
+  min-height: 0;
+  height: auto;
+}
+
+.spec-wrap.fullscreen .spec-lane .spec img {
+  height: min(220px, 22vh);
+}
+
+.spec-column {
+  min-width: 0;
+}
+
+.spec-layer {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+
+.spec-3d {
+  min-height: 480px;
+  height: 480px;
+  overflow: hidden;
+  cursor: grab;
+}
+
+.spec-3d:active {
+  cursor: grabbing;
+}
+
+.freq-surface {
+  display: block;
+  width: 100%;
+  height: 480px;
+  cursor: grab;
+}
+
+.freq-surface.pan {
+  cursor: ew-resize;
+}
+
 .freq-axis {
   display: flex;
   flex-direction: column;
@@ -231,6 +328,7 @@ input {
   background: #050506;
   cursor: ew-resize;
   min-height: 280px;
+  overflow: hidden;
 }
 
 .spec img {
@@ -241,8 +339,9 @@ input {
   image-rendering: auto;
 }
 
-.spec-wrap.stacked {
-  display: block;
+.spec-wrap.stacked,
+.spec-wrap.mode-3d {
+  grid-template-columns: 1fr;
   min-height: 0;
 }
 
@@ -300,7 +399,13 @@ input {
 }
 
 .spec-lane .spec {
-  min-height: 0;
+  min-height: 104px;
+  height: auto;
+}
+
+.spec-lane .spec-layer {
+  position: relative;
+  inset: auto;
 }
 
 .spec-lane .spec img {

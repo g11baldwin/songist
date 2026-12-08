@@ -36,6 +36,12 @@ export function spectrogramUrl(id: string, stem?: string | null): string {
   return `/api/jobs/${id}/spectrogram.png`;
 }
 
+export function surfaceUrl(id: string, start: number, end: number, stem?: string | null): string {
+  const query = new URLSearchParams({ start: String(start), end: String(end) });
+  if (stem) query.set("stem", stem);
+  return `/api/jobs/${id}/surface?${query.toString()}`;
+}
+
 export function analysisJsonUrl(id: string): string {
   return `/api/jobs/${id}/analysis.json`;
 }
