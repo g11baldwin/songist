@@ -554,7 +554,10 @@ export default function App() {
               {tempo?.payload?.bpm ?? "—"}
               <small>BPM</small>
             </div>
-            <p className="hint">Estimated BPM · confidence {pct(tempo?.confidence)}</p>
+            <p className="hint">
+              {tempo?.payload?.source === "drums" ? "From the drums stem · " : "From the mix · "}
+              confidence {pct(tempo?.confidence)}
+            </p>
             {tempo?.payload && !tempo.payload.constant && (
               <p className="warn">Unstable tempo — showing a single BPM anyway.</p>
             )}

@@ -229,6 +229,21 @@ def run_stems_job(job_id: str) -> None:
             current["analyses"]["stems"] = stems_module
             current["analyses"]["instrumentation"] = instrumentation
             current["analyses"]["vocals"] = vocals
+            drums_item = next(
+                (item for item in (instrumentation.get("payload") or {}).get("present") or [] if item.get("id") == "drums"),
+                None,
+            )
+            mix_tempo = current["analyses"].get("tempo")
+            drums = arrays.get("drums")
+            if (
+                drums_item
+                and drums_item.get("present")
+                and mix_tempo
+                and mix_tempo.get("status") == "complete"
+                and drums is not None
+            ):
+                current["analyses"]["tempo"] = tempo.refine_with_drums(mix_tempo, drums, int(_sr))
+                set_module_engine_status(current, "tempo", current["analyses"]["tempo"].get("status", "complete"))
             set_module_engine_status(current, "stems", "complete")
             set_module_engine_status(current, "instrumentation", "complete")
             set_module_engine_status(current, "vocals", "complete")

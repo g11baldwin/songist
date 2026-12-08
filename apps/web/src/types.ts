@@ -31,6 +31,7 @@ export type TempoPayload = {
   tempoStd?: number;
   octaveCandidates: number[];
   beatTimesSec: number[];
+  source?: "mix" | "drums";
 };
 
 export type KeyPayload = {

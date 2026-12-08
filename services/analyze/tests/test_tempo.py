@@ -43,6 +43,26 @@ class TempoEstimateTests(unittest.TestCase):
         result = tempo.analyze(y, 22050)
         self.assertAlmostEqual(result["payload"]["bpm"], 90, delta=4)
 
+    def test_ignores_quiet_intro(self) -> None:
+        sr = 22050
+        y = np.concatenate([np.zeros(int(sr * 5), dtype=np.float32), _clicks(sr, 120, 8.0)])
+        result = tempo.analyze(y, sr)
+        self.assertAlmostEqual(result["payload"]["bpm"], 120, delta=4)
+
+    def test_drums_override_unrelated_mix_bpm(self) -> None:
+        mix = tempo.analyze(_clicks(22050, 100), 22050)
+        drums = _clicks(22050, 128)
+        result = tempo.refine_with_drums(mix, drums, 22050)
+        self.assertAlmostEqual(result["payload"]["bpm"], 128, delta=5)
+        self.assertEqual(result["payload"]["source"], "drums")
+
+    def test_drums_do_not_octave_flip_mix(self) -> None:
+        mix = tempo.analyze(_clicks(22050, 80), 22050)
+        drums = _clicks(22050, 160)
+        result = tempo.refine_with_drums(mix, drums, 22050)
+        self.assertGreater(result["payload"]["bpm"], 70)
+        self.assertLess(result["payload"]["bpm"], 95)
+
 
 if __name__ == "__main__":
     unittest.main()
