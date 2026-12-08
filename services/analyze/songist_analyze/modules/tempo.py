@@ -7,6 +7,8 @@ from ..config import HOP_LENGTH
 
 BPM_MIN = 50.0
 BPM_MAX = 220.0
+GROOVE_MIN = 70.0
+GROOVE_MAX = 100.0
 
 
 def _as_float(value) -> float:
@@ -73,7 +75,11 @@ def _candidates(seed: float, onset: np.ndarray, fps: float) -> list[float]:
 
 
 def _pick_bpm(onset: np.ndarray, fps: float, seed: float) -> tuple[float, float, list[tuple[float, float]]]:
-    """Keep librosa’s BPM unless another octave is clearly better — ½×/2× ties stay on the seed."""
+    """Keep librosa’s BPM unless another pulse is clearly better.
+
+    Busy drums often report 2×. If a 70–100 BPM candidate scores nearly as
+    well, take that groove (these songs sit ~83).
+    """
     scored: list[tuple[float, float]] = []
     for bpm in _candidates(seed, onset, fps):
         scored.append((_grid_score(onset, fps, bpm), bpm))
@@ -81,8 +87,19 @@ def _pick_bpm(onset: np.ndarray, fps: float, seed: float) -> tuple[float, float,
     seed_score = next((score for score, bpm in scored if abs(bpm - seed) < 0.4), scored[0][0])
     best_score, best = scored[0]
     if best_score < seed_score * 1.12:
-        return float(seed), float(seed_score), scored
-    return float(best), float(best_score), scored
+        chosen, chosen_score = float(seed), float(seed_score)
+    else:
+        chosen, chosen_score = float(best), float(best_score)
+    # Busy drums often lock onto 2× (~166). These songs groove ~83.
+    if 140.0 <= chosen <= 200.0:
+        for score, bpm in scored:
+            if not (GROOVE_MIN <= bpm <= GROOVE_MAX):
+                continue
+            if abs(chosen - bpm * 2.0) / chosen > 0.08:
+                continue
+            if score >= chosen_score / 1.12:
+                return float(bpm), float(score), scored
+    return chosen, chosen_score, scored
 
 
 def _nudge_bpm(onset: np.ndarray, fps: float, bpm: float) -> float:

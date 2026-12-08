@@ -56,6 +56,19 @@ class TempoEstimateTests(unittest.TestCase):
         self.assertAlmostEqual(result["payload"]["bpm"], 128, delta=5)
         self.assertEqual(result["payload"]["source"], "drums")
 
+    def test_busy_83_stays_in_the_groove(self) -> None:
+        """Kicks at 83 plus 16th hats — librosa often reports 166 or 112."""
+        y = _clicks(22050, 83) + 0.5 * _clicks(22050, 83, subdiv=4)
+        bpm = tempo.analyze(y, 22050)["payload"]["bpm"]
+        self.assertGreater(bpm, 75)
+        self.assertLess(bpm, 95)
+
+    def test_120_with_8ths_stays_120(self) -> None:
+        y = _clicks(22050, 120, subdiv=2)
+        bpm = tempo.analyze(y, 22050)["payload"]["bpm"]
+        self.assertGreater(bpm, 110)
+        self.assertLess(bpm, 135)
+
     def test_drums_do_not_octave_flip_mix(self) -> None:
         mix = tempo.analyze(_clicks(22050, 80), 22050)
         drums = _clicks(22050, 160)
