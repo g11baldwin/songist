@@ -6,7 +6,7 @@ import soundfile as sf
 
 DISCLAIMER = (
     "Estimated melody tab from the stem’s pitch track. Not a transcription to gig from. "
-    "Octaves, fret choices, and unpitched hits will be wrong sometimes."
+    "Octaves, fret choices, and unpitched hits will be wrong sometimes. Weak frames are dropped."
 )
 
 NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
@@ -57,46 +57,65 @@ def place_on_neck(midi: int, strings: tuple[dict, ...], max_fret: int = 14) -> t
     return nearest_i, max(0, nearest_fret)
 
 
-def _notes_from_f0(times: np.ndarray, midi: np.ndarray, hop_sec: float) -> list[dict]:
+VOICED_MIN = 0.72
+ENERGY_DB = -32.0
+ABS_RMS_FLOOR = 10 ** (-38 / 20)
+MIN_NOTE_SEC = 0.09
+MIN_RUN_FRAMES = 3
+
+
+def _median_finite(values: np.ndarray, k: int = 5) -> np.ndarray:
+    pad = k // 2
+    out = values.copy()
+    for i in range(values.size):
+        sl = values[max(0, i - pad) : i + pad + 1]
+        sl = sl[np.isfinite(sl)]
+        if sl.size:
+            out[i] = float(np.median(sl))
+    return out
+
+
+def _notes_from_mask(
+    times: np.ndarray,
+    midi: np.ndarray,
+    mask: np.ndarray,
+    hop_sec: float,
+) -> list[dict]:
     notes: list[dict] = []
-    if times.size == 0:
-        return notes
-    start = float(times[0])
-    current = int(midi[0])
-    last_t = float(times[0])
-    for t, m in zip(times[1:], midi[1:]):
-        m_i = int(m)
-        if m_i != current:
+    n = int(times.size)
+    i = 0
+    while i < n:
+        if not mask[i] or not np.isfinite(midi[i]):
+            i += 1
+            continue
+        j = i + 1
+        while (
+            j < n
+            and mask[j]
+            and np.isfinite(midi[j])
+            and (float(times[j]) - float(times[j - 1])) <= hop_sec * 1.6
+        ):
+            j += 1
+        run = midi[i:j]
+        dur = float(times[j - 1] - times[i]) + hop_sec
+        if dur >= MIN_NOTE_SEC and (j - i) >= MIN_RUN_FRAMES:
+            current = int(np.rint(np.median(run)))
             notes.append(
                 {
-                    "startSec": round(start, 3),
-                    "endSec": round(float(t), 3),
+                    "startSec": round(float(times[i]), 3),
+                    "endSec": round(float(times[j - 1]) + hop_sec, 3),
                     "midi": current,
                     "name": midi_name(current),
                 }
             )
-            start = float(t)
-            current = m_i
-        last_t = float(t)
-    notes.append(
-        {
-            "startSec": round(start, 3),
-            "endSec": round(last_t + hop_sec, 3),
-            "midi": current,
-            "name": midi_name(current),
-        }
-    )
-    cleaned: list[dict] = []
+        i = j
+    merged: list[dict] = []
     for note in notes:
-        dur = note["endSec"] - note["startSec"]
-        if cleaned and dur < 0.06:
-            cleaned[-1]["endSec"] = note["endSec"]
+        if merged and note["midi"] == merged[-1]["midi"] and note["startSec"] - merged[-1]["endSec"] <= hop_sec * 1.6:
+            merged[-1]["endSec"] = note["endSec"]
             continue
-        if cleaned and note["midi"] == cleaned[-1]["midi"]:
-            cleaned[-1]["endSec"] = note["endSec"]
-            continue
-        cleaned.append(note)
-    return cleaned
+        merged.append(note)
+    return merged
 
 
 def empty_tabs_module() -> dict:
@@ -153,7 +172,7 @@ def analyze(
         y = librosa.resample(y, orig_sr=sr, target_sr=target_sr)
         sr = target_sr
     hop = 256
-    f0, voiced, _probs = librosa.pyin(
+    f0, voiced, probs = librosa.pyin(
         y,
         fmin=float(librosa.note_to_hz(fmin_note)),
         fmax=float(librosa.note_to_hz(fmax_note)),
@@ -161,8 +180,28 @@ def analyze(
         hop_length=hop,
     )
     times = librosa.times_like(f0, sr=sr, hop_length=hop)
-    voiced_mask = np.asarray(voiced, dtype=bool) & np.isfinite(f0)
-    if not np.any(voiced_mask):
+    rms = librosa.feature.rms(y=y, frame_length=1024, hop_length=hop)[0]
+    n = min(f0.size, times.size, rms.size, np.asarray(probs).size)
+    f0 = f0[:n]
+    times = times[:n]
+    rms = rms[:n]
+    voiced = np.asarray(voiced, dtype=bool)[:n]
+    probs = np.asarray(probs, dtype=np.float64)[:n]
+    peak = float(np.max(rms)) + 1e-12
+    rms_db = 20.0 * np.log10(rms / peak + 1e-12)
+    hop_sec = hop / float(sr)
+    mask = (
+        voiced
+        & np.isfinite(f0)
+        & (probs >= VOICED_MIN)
+        & (rms_db >= ENERGY_DB)
+        & (rms >= ABS_RMS_FLOOR)
+    )
+    midi = np.full(n, np.nan, dtype=np.float64)
+    midi[mask] = np.clip(np.rint(librosa.hz_to_midi(f0[mask])), 0, 127)
+    midi = _median_finite(midi, 5)
+    mask = mask & np.isfinite(midi)
+    if not np.any(mask):
         return {
             "status": "complete",
             "stem": name,
@@ -173,10 +212,7 @@ def analyze(
             "error": None,
         }
 
-    midi = np.rint(librosa.hz_to_midi(f0[voiced_mask])).astype(int)
-    midi = np.clip(midi, 0, 127)
-    hop_sec = hop / float(sr)
-    notes = _notes_from_f0(times[voiced_mask], midi, hop_sec)
+    notes = _notes_from_mask(times, midi, mask, hop_sec)
     for note in notes:
         string_i, fret = place_on_neck(int(note["midi"]), strings)
         note["string"] = string_i

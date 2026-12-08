@@ -37,6 +37,25 @@ class TabEstimateTests(unittest.TestCase):
         self.assertEqual(result["strings"][main["string"]]["label"], "G")
         self.assertLessEqual(main["fret"], 2)
 
+    def test_quiet_noise_has_no_notes(self) -> None:
+        sr = 22050
+        rng = np.random.default_rng(0)
+        y = (0.002 * rng.normal(size=sr)).astype(np.float32)
+        result = tab.analyze(y, sr, "vocals")
+        self.assertEqual(result["status"], "complete")
+        self.assertEqual(result["notes"], [])
+
+    def test_silence_gap_does_not_bridge_notes(self) -> None:
+        sr = 22050
+        t = np.linspace(0.0, 0.55, int(sr * 0.55), endpoint=False)
+        tone = (0.3 * np.sin(2 * np.pi * 196.0 * t)).astype(np.float32)
+        gap = np.zeros(int(sr * 0.45), dtype=np.float32)
+        y = np.concatenate([tone, gap, tone])
+        result = tab.analyze(y, sr, "other")
+        self.assertTrue(result["notes"])
+        for note in result["notes"]:
+            self.assertFalse(note["startSec"] < 0.4 and note["endSec"] > 1.15)
+
 
 if __name__ == "__main__":
     unittest.main()
