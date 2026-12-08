@@ -1,0 +1,48 @@
+import unittest
+
+import numpy as np
+
+from songist_analyze.modules import tempo
+
+
+def _clicks(sr: int, bpm: float, duration: float = 8.0, subdiv: int = 1) -> np.ndarray:
+    y = np.zeros(int(sr * duration), dtype=np.float32)
+    step = 60.0 / (bpm * subdiv)
+    click = (0.95 * np.exp(-np.linspace(0, 12, int(0.01 * sr)))).astype(np.float32)
+    t = 0.0
+    while t < duration - 0.02:
+        n = int(t * sr)
+        y[n : n + click.size] += click
+        t += step
+    return y
+
+
+class TempoEstimateTests(unittest.TestCase):
+    def test_120_click_track(self) -> None:
+        y = _clicks(22050, 120)
+        result = tempo.analyze(y, 22050)
+        self.assertEqual(result["status"], "complete")
+        self.assertAlmostEqual(result["payload"]["bpm"], 120, delta=3)
+
+    def test_does_not_halve_fast_quarters(self) -> None:
+        y = _clicks(22050, 166)
+        result = tempo.analyze(y, 22050)
+        bpm = result["payload"]["bpm"]
+        self.assertGreater(bpm, 140)
+        self.assertLess(bpm, 185)
+
+    def test_does_not_double_slow_quarters(self) -> None:
+        y = _clicks(22050, 80)
+        result = tempo.analyze(y, 22050)
+        bpm = result["payload"]["bpm"]
+        self.assertGreater(bpm, 70)
+        self.assertLess(bpm, 95)
+
+    def test_ninety_stays_ninety(self) -> None:
+        y = _clicks(22050, 90)
+        result = tempo.analyze(y, 22050)
+        self.assertAlmostEqual(result["payload"]["bpm"], 90, delta=4)
+
+
+if __name__ == "__main__":
+    unittest.main()

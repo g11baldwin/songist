@@ -57,7 +57,7 @@ cd services/analyze
 Stem metrics (no Demucs) from `services/analyze`:
 
 ```bash
-PYTHONPATH=. .venv/bin/python -m pytest tests/test_stem_metrics.py tests/test_chords.py tests/test_tab.py
+PYTHONPATH=. .venv/bin/python -m pytest tests/test_stem_metrics.py tests/test_chords.py tests/test_tab.py tests/test_tempo.py
 ```
 
 ## Out of this slice
