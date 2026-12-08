@@ -163,6 +163,29 @@ function fmtSec(sec: number): string {
   return `${Math.max(0, sec).toFixed(1)}s`;
 }
 
+function distToSeg2(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
+  const abx = bx - ax;
+  const aby = by - ay;
+  const len = abx * abx + aby * aby;
+  const t = len < 1e-6 ? 0 : Math.max(0, Math.min(1, ((px - ax) * abx + (py - ay) * aby) / len));
+  const x = ax + t * abx;
+  const y = ay + t * aby;
+  return (px - x) ** 2 + (py - y) ** 2;
+}
+
+function pointInPoly(px: number, py: number, pts: Pt[]): boolean {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const xi = pts[i].x;
+    const yi = pts[i].y;
+    const xj = pts[j].x;
+    const yj = pts[j].y;
+    const hit = yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi || 1e-9) + xi;
+    if (hit) inside = !inside;
+  }
+  return inside;
+}
+
 function fmtNow(sec: number): string {
   const clamped = Math.max(0, sec);
   const m = Math.floor(clamped / 60);
@@ -198,6 +221,14 @@ export default function FreqSurface({
 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const hits = useRef<Array<FreqProbe & { x: number; y: number }>>([]);
+  const nowGrab = useRef<{ segs: Array<[Pt, Pt]>; quad: Pt[]; handle: Pt | null; label: { x: number; y: number; w: number; h: number } | null }>({
+    segs: [],
+    quad: [],
+    handle: null,
+    label: null,
+  });
+  const timeHits = useRef<Array<{ x: number; y: number; time: number }>>([]);
+  const timeAxis = useRef<{ a: Pt; b: Pt; start: number; span: number } | null>(null);
   const [frame, setFrame] = useState(0);
   const probeRef = useRef(onProbe);
   probeRef.current = onProbe;
@@ -217,6 +248,7 @@ export default function FreqSurface({
     pitch: number;
     pan: number;
     orbit: boolean;
+    scrub: boolean;
     moved: boolean;
   } | null>(null);
 
@@ -286,10 +318,18 @@ export default function FreqSurface({
 
     type Slice = { i: number; time: number; depth: number };
     const slices: Slice[] = [];
+    timeHits.current = [];
+    timeAxis.current = {
+      a: project(0.5, 0, 0.55, yaw, pitch, cx, cy, scale),
+      b: project(0.5, 1, 0.55, yaw, pitch, cx, cy, scale),
+      start: winStart,
+      span: winSpan,
+    };
     for (let i = 0; i <= nDraw; i++) {
       const time = i / nDraw;
-      const mid = project(0.5, time, 0, yaw, pitch, cx, cy, scale);
+      const mid = project(0.5, time, 0.2, yaw, pitch, cx, cy, scale);
       slices.push({ i, time, depth: mid.d });
+      timeHits.current.push({ x: mid.x, y: mid.y, time: winStart + time * winSpan });
     }
     slices.sort((a, b) => b.depth - a.depth);
 
@@ -429,12 +469,32 @@ export default function FreqSurface({
       const lx = Math.min(w - 92, Math.max(8, label.x + 8));
       const ly = Math.min(h - 10, Math.max(16, label.y));
       ctx.fillText(`now ${fmtNow(currentTime)}`, lx, ly);
+      const handle = project(0.5, nowT, 1.02, yaw, pitch, cx, cy, scale);
+      ctx.beginPath();
+      ctx.arc(handle.x, handle.y, 7, 0, Math.PI * 2);
+      ctx.fillStyle = "#e8c36a";
+      ctx.fill();
+      ctx.strokeStyle = "#1a140c";
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      nowGrab.current = {
+        segs: [
+          [a, b],
+          [b, c],
+          [c, d],
+          [d, a],
+        ],
+        quad: [a, b, c, d],
+        handle,
+        label: { x: lx, y: ly - 12, w: 96, h: 18 },
+      };
     } else {
       const edge = nowT < 0 ? 0 : 1;
       const p = project(1, edge, 0.55, yaw, pitch, cx, cy, scale);
       ctx.fillStyle = "#e8c36a";
       ctx.textAlign = "left";
       ctx.fillText(nowT < 0 ? "now is before this window" : "now is after this window", p.x + 8, p.y);
+      nowGrab.current = { segs: [], quad: [], handle: null, label: null };
     }
 
     if (probe) {
@@ -478,11 +538,11 @@ export default function FreqSurface({
     frame,
   ]);
 
-  const pick = (clientX: number, clientY: number, rect: DOMRect) => {
+  const pick = (clientX: number, clientY: number, rect: DOMRect, maxDist = 42) => {
     const mx = clientX - rect.left;
     const my = clientY - rect.top;
     let best: (FreqProbe & { x: number; y: number }) | null = null;
-    let bestD = 42 * 42;
+    let bestD = maxDist * maxDist;
     for (const hit of hits.current) {
       const d = (hit.x - mx) ** 2 + (hit.y - my) ** 2;
       if (d < bestD) {
@@ -494,33 +554,82 @@ export default function FreqSurface({
     return { timeSec: best.timeSec, hz: best.hz, db: best.db };
   };
 
+  const nearNow = (mx: number, my: number) => {
+    const grab = nowGrab.current;
+    if (grab.handle && (mx - grab.handle.x) ** 2 + (my - grab.handle.y) ** 2 < 22 * 22) return true;
+    if (grab.quad.length && pointInPoly(mx, my, grab.quad)) return true;
+    if (grab.label && mx >= grab.label.x && mx <= grab.label.x + grab.label.w && my >= grab.label.y && my <= grab.label.y + grab.label.h) {
+      return true;
+    }
+    for (const [a, b] of grab.segs) {
+      if (distToSeg2(mx, my, a.x, a.y, b.x, b.y) < 18 * 18) return true;
+    }
+    return false;
+  };
+
+  const timeAlongAxis = (mx: number, my: number) => {
+    const axis = timeAxis.current;
+    if (!axis) return null;
+    const abx = axis.b.x - axis.a.x;
+    const aby = axis.b.y - axis.a.y;
+    const len = abx * abx + aby * aby;
+    const u = len < 1e-6 ? 0 : Math.max(0, Math.min(1, ((mx - axis.a.x) * abx + (my - axis.a.y) * aby) / len));
+    return axis.start + u * axis.span;
+  };
+
+  const nearestTime = (mx: number, my: number) => {
+    const along = timeAlongAxis(mx, my);
+    if (along != null) return along;
+    let best = timeHits.current[0];
+    let bestD = Number.POSITIVE_INFINITY;
+    for (const hit of timeHits.current) {
+      const d = (hit.x - mx) ** 2 + (hit.y - my) ** 2;
+      if (d < bestD) {
+        bestD = d;
+        best = hit;
+      }
+    }
+    return best?.time ?? null;
+  };
+
   return (
     <canvas
       ref={canvasRef}
       className={`freq-surface${dragMode === "pan" ? " pan" : ""}`}
       onPointerDown={(event) => {
         (event.currentTarget as HTMLCanvasElement).setPointerCapture(event.pointerId);
+        const rect = event.currentTarget.getBoundingClientRect();
         const invert = event.shiftKey || event.altKey || event.button === 2;
+        const scrub = nearNow(event.clientX - rect.left, event.clientY - rect.top);
         drag.current = {
           x: event.clientX,
           y: event.clientY,
           yaw,
           pitch,
           pan,
-          orbit: dragMode === "rotate" ? !invert : invert,
+          scrub,
+          orbit: scrub ? false : dragMode === "rotate" ? !invert : invert,
           moved: false,
         };
       }}
       onPointerMove={(event) => {
         const info = drag.current;
+        const rect = event.currentTarget.getBoundingClientRect();
         if (!info) {
-          const rect = event.currentTarget.getBoundingClientRect();
+          const mx = event.clientX - rect.left;
+          const my = event.clientY - rect.top;
+          event.currentTarget.style.cursor = nearNow(mx, my) ? "ew-resize" : dragMode === "pan" ? "ew-resize" : "grab";
           probeRef.current(pick(event.clientX, event.clientY, rect));
           return;
         }
         const dx = event.clientX - info.x;
         const dy = event.clientY - info.y;
         if (Math.abs(dx) > 3 || Math.abs(dy) > 3) info.moved = true;
+        if (info.scrub) {
+          const time = nearestTime(event.clientX - rect.left, event.clientY - rect.top);
+          if (time != null) onSeek(time);
+          return;
+        }
         if (info.orbit) {
           onOrbit(info.yaw + dx * 0.012, Math.min(1.25, Math.max(0.12, info.pitch + dy * 0.01)));
         } else {
@@ -534,11 +643,14 @@ export default function FreqSurface({
         drag.current = null;
         if (!info || info.moved) return;
         const rect = event.currentTarget.getBoundingClientRect();
-        const next = pick(event.clientX, event.clientY, rect);
+        const next = pick(event.clientX, event.clientY, rect, 80);
         if (next) {
           onPin(next);
           onSeek(next.timeSec);
+          return;
         }
+        const time = nearestTime(event.clientX - rect.left, event.clientY - rect.top);
+        if (time != null) onSeek(time);
       }}
       onPointerLeave={() => {
         if (!drag.current) probeRef.current(null);

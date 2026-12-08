@@ -395,8 +395,8 @@ export default function FreqView({
             : ""}
           {mode === "3d"
             ? dragMode === "rotate"
-              ? " · drag rotate · click a peak for Hz / dB · Esc exits full"
-              : " · drag pan · click a peak for Hz / dB · Esc exits full"
+              ? " · drag rotate · drag gold now to scrub · click a peak for Hz / dB · Esc exits full"
+              : " · drag pan · drag gold now to scrub · click a peak for Hz / dB · Esc exits full"
             : " · scroll zoom · click for Hz / dB"}
         </span>
       </div>
