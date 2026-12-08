@@ -744,6 +744,10 @@ pre {
   flex-wrap: wrap;
 }
 
+.stem-list li:first-child strong {
+  text-transform: none;
+}
+
 .stem-list strong {
   min-width: 64px;
   text-transform: capitalize;

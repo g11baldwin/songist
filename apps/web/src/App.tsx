@@ -95,23 +95,9 @@ export default function App() {
   };
 
   const handleHearMix = () => {
-    const wasPlaying = Boolean(listenStemRef.current) || !(audioRef.current?.paused ?? true);
-    const resumeAt = currentTime;
     listenStemRef.current = null;
     setListenStem(null);
-    stemsRef.current?.pause();
-    const audio = audioRef.current;
-    if (!audio || !job) return;
-    audio.muted = false;
-    audio.volume = 1;
-    if (Number.isFinite(resumeAt) && resumeAt > 0) {
-      try {
-        audio.currentTime = resumeAt;
-      } catch {
-        /* not seekable yet */
-      }
-    }
-    if (wasPlaying && audio.paused) void audio.play().catch(() => undefined);
+    audioRef.current?.pause();
   };
 
   const handleStemClock = (event: { playing?: boolean; time?: number }) => {
