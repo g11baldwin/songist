@@ -181,6 +181,24 @@ input {
   margin: 12px 0 20px;
 }
 
+.library-scroll {
+  --library-row: 3.5rem;
+  max-height: calc(5 * var(--library-row));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: 12px 0 8px;
+}
+
+.library-scroll ul {
+  margin: 0;
+}
+
+.library-scroll li {
+  height: var(--library-row);
+  min-height: var(--library-row);
+  box-sizing: border-box;
+}
+
 .play {
   width: 40px;
   height: 40px;

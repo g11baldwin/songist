@@ -528,7 +528,7 @@ export default function App() {
         </div>
       )}
 
-      <section className="inbox">
+      <section className="inbox library">
         <header>
           <h3>Past analyses on this computer</h3>
           {library && <span className="path">{library.dataPath}</span>}
@@ -541,27 +541,29 @@ export default function App() {
             there — they do not follow you here.
           </p>
         ) : (
-          <ul>
-            {(library?.jobs ?? []).map((row) => (
-              <li key={row.id}>
-                <div>
-                  <strong>{row.filename}</strong>
-                  <span>
-                    {row.status}
-                    {row.durationSec != null ? ` · ${fmtTime(row.durationSec)}` : ""}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  className="upload"
-                  disabled={busy || analyzing || restoring || job?.id === row.id}
-                  onClick={() => void openPast(row.id)}
-                >
-                  {job?.id === row.id ? "This one" : "Open"}
-                </button>
-              </li>
-            ))}
-          </ul>
+          <div className="library-scroll" role="region" aria-label="Past analyses">
+            <ul>
+              {(library?.jobs ?? []).map((row) => (
+                <li key={row.id}>
+                  <div>
+                    <strong>{row.filename}</strong>
+                    <span>
+                      {row.status}
+                      {row.durationSec != null ? ` · ${fmtTime(row.durationSec)}` : ""}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className="upload"
+                    disabled={busy || analyzing || restoring || job?.id === row.id}
+                    onClick={() => void openPast(row.id)}
+                  >
+                    {job?.id === row.id ? "This one" : "Open"}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
       </section>
 
