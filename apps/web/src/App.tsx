@@ -13,12 +13,14 @@ import {
 import type { Inbox, JobLibrary } from "./api";
 import { uniqueJobSummaries } from "./jobLibrary";
 import LyricsPanel, { LyricsSheet } from "./LyricsPanel";
+import ScoreLanes from "./ScoreLanes";
 import StemsPanel from "./StemsPanel";
 import type { StemTransport } from "./StemsPanel";
 import { minChordDurationSec, simplifyChords } from "./chordDetail";
 import type { ChordDetail } from "./chordDetail";
 import FreqView from "./FreqView";
 import MixViewer from "./MixViewer";
+import { clampPan } from "./freqZoom";
 import {
   forgetLastJob,
   isMissingJobError,
@@ -29,27 +31,11 @@ import {
   syncJobUrl,
 } from "./lastJob";
 import { graphView, toggleGraphStem } from "./stemGraph";
-import type { AnalysisJob, Band, ChordSegment, StemName } from "./types";
+import type { AnalysisJob, Band, StemName } from "./types";
 import { stemNamesOf } from "./types";
 
-const PITCH_CLASSES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 const CHORD_DISCLAIMER =
   "Estimated from chroma. Relatives, inversions, and dense mixes will be wrong sometimes.";
-
-function chordFill(root: string | null, quality: string): string {
-  if (!root || quality === "none") return "rgba(241, 235, 224, 0.08)";
-  const i = Math.max(0, PITCH_CLASSES.indexOf(root));
-  const hue = (i * 30 + (quality === "min" ? 14 : 0)) % 360;
-  const sat = quality === "dim" ? 22 : quality === "min" ? 34 : 44;
-  return `hsl(${hue} ${sat}% 32%)`;
-}
-
-function chordAtTime(segments: ChordSegment[], time: number): ChordSegment | null {
-  if (!segments.length) return null;
-  const hit = segments.find((seg) => time >= seg.startSec && time < seg.endSec);
-  if (hit) return hit;
-  return segments[segments.length - 1];
-}
 
 const ACCEPT = ".wav,.flac,.mp3,.m4a,.ogg,.aac,audio/wav,audio/flac,audio/mpeg,audio/mp4,audio/ogg,audio/aac";
 
@@ -138,6 +124,8 @@ export default function App() {
   const [graphStems, setGraphStems] = useState<StemName[]>([]);
   const [followPlayGraph, setFollowPlayGraph] = useState(true);
   const [chordDetail, setChordDetail] = useState<ChordDetail>("less");
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState(0);
   const [restoring, setRestoring] = useState(() => Boolean(resolveRestoreJobId()));
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
   const [removingId, setRemovingId] = useState<string | null>(null);
@@ -156,6 +144,11 @@ export default function App() {
     discardJobRef.current = false;
     setJob(next);
   }, []);
+
+  useEffect(() => {
+    setZoom(1);
+    setPan(0);
+  }, [job?.id]);
 
   const ready = job?.status === "complete";
   const analyzing = job?.status === "queued" || job?.status === "running";
@@ -240,6 +233,8 @@ export default function App() {
     setListenStem(null);
     setGraphStems([]);
     setFollowPlayGraph(true);
+    setZoom(1);
+    setPan(0);
     setBusy(true);
     try {
       keepJob(await runner());
@@ -490,12 +485,10 @@ export default function App() {
     setCurrentTime(next);
   };
 
-  const seekFrom = (el: HTMLElement | null, clientX: number) => {
-    if (!el || !durationSec) return;
-    const rect = el.getBoundingClientRect();
-    const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
-    seekTo(ratio * durationSec);
-  };
+  const handleZoomPan = useCallback((next: { zoom: number; pan: number }) => {
+    setZoom(next.zoom);
+    setPan(clampPan(next.zoom, next.pan));
+  }, []);
 
   const tempo = job?.analyses.tempo;
   const key = job?.analyses.key;
@@ -518,9 +511,7 @@ export default function App() {
     const minSec = minChordDurationSec(chordDetail, tempo?.payload?.bpm);
     return simplifyChords(rawChordSegments ?? [], minSec);
   }, [rawChordSegments, chordDetail, tempo?.payload?.bpm]);
-  const currentChord = chordAtTime(chordSegments, currentTime);
   const beats = tempo?.payload?.beatTimesSec ?? [];
-  const playheadPct = durationSec > 0 ? (currentTime / durationSec) * 100 : 0;
   const chordDisclaimer = chords?.payload?.disclaimer ?? CHORD_DISCLAIMER;
 
   const moduleLine = useMemo(() => {
@@ -719,6 +710,9 @@ export default function App() {
             playing={playing}
             beats={beats}
             listenStem={listenStem}
+            zoom={zoom}
+            pan={pan}
+            onZoomPan={handleZoomPan}
             onSeek={seekTo}
             onNeedJob={() => {
               if (listenStem && !freq?.payload?.stems?.[listenStem]) {
@@ -726,40 +720,25 @@ export default function App() {
               }
             }}
           />
-          <div className="chord-wrap">
-            <div className="chord-now" title={currentChord?.label ?? "No chord"}>
-              <span>{currentChord?.label ?? "—"}</span>
-            </div>
-            <div className="chord-lane" onClick={(e) => seekFrom(e.currentTarget, e.clientX)}>
-              {ready &&
-                chordSegments.map((seg, i) => {
-                  const widthPct = durationSec > 0 ? ((seg.endSec - seg.startSec) / durationSec) * 100 : 0;
-                  const leftPct = durationSec > 0 ? (seg.startSec / durationSec) * 100 : 0;
-                  const active = currentChord === seg;
-                  return (
-                    <div
-                      key={`${seg.startSec}-${seg.label}-${i}`}
-                      className={`chord-seg${active ? " active" : ""}`}
-                      title={`${seg.label} · ${seg.startSec.toFixed(1)}s–${seg.endSec.toFixed(1)}s · ${Math.round(seg.confidence * 100)}%`}
-                      style={{
-                        left: `${leftPct}%`,
-                        width: `${Math.max(widthPct, 0.4)}%`,
-                        background: chordFill(seg.root, seg.quality),
-                      }}
-                    >
-                      {widthPct > 4 ? seg.label : ""}
-                    </div>
-                  );
-                })}
-              <div className="playhead" style={{ left: `${playheadPct}%` }} />
-            </div>
-          </div>
+          <ScoreLanes
+            chords={chordSegments}
+            lyrics={job.analyses.lyrics?.payload?.lines ?? []}
+            lyricsStatus={job.analyses.lyrics?.status}
+            ready={ready}
+            durationSec={durationSec}
+            currentTime={currentTime}
+            zoom={zoom}
+            pan={pan}
+            onSeek={seekTo}
+            onZoomPan={handleZoomPan}
+          />
           <div className="chord-meta">
             <p className="chord-disclaimer">
               {chordDisclaimer}
               {chordDetail === "less"
                 ? " Less detail hides short passing chords."
-                : " More detail shows brief transitions."}
+                : " More detail shows brief transitions."}{" "}
+              Zoom follows the spectrogram time window so the chosen density stays readable.
             </p>
             <div className="chord-detail" role="group" aria-label="Chord timeline detail">
               <button
@@ -778,16 +757,7 @@ export default function App() {
               </button>
             </div>
           </div>
-          <LyricsPanel
-            job={job}
-            ready={ready}
-            currentTime={currentTime}
-            durationSec={durationSec}
-            playheadPct={playheadPct}
-            onSeekFrom={seekFrom}
-            onJob={keepJob}
-            onError={setError}
-          />
+          <LyricsPanel job={job} onJob={keepJob} onError={setError} />
           <div className="transport">
             <button
               className="play"
