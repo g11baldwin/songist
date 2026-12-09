@@ -753,13 +753,31 @@ input {
   overflow: hidden;
 }
 
-.track .typical-span {
+.typical-span {
   position: absolute;
-  inset: 0 auto 0 0;
-  width: 15%;
+  top: 0;
+  bottom: 0;
   background: var(--brass-soft);
-  border-right: 1px solid rgba(212, 164, 90, 0.28);
   pointer-events: none;
+}
+
+.typical-span.left {
+  left: 0;
+  width: 15%;
+  border-right: 1px solid rgba(212, 164, 90, 0.28);
+}
+
+.typical-span.center {
+  left: 40%;
+  width: 20%;
+  border-left: 1px solid rgba(212, 164, 90, 0.28);
+  border-right: 1px solid rgba(212, 164, 90, 0.28);
+}
+
+.typical-span.right {
+  left: 90%;
+  width: 10%;
+  border-left: 1px solid rgba(212, 164, 90, 0.28);
 }
 
 .track .fill {
@@ -835,6 +853,7 @@ input {
   height: 8px;
   background: linear-gradient(90deg, #7a3b3b, #2a2d24 50%, #3f6a48);
   border-radius: 99px;
+  overflow: hidden;
 }
 
 .status {
