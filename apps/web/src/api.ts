@@ -102,6 +102,9 @@ export type Health = {
     available: boolean;
     device: string;
     model: string;
+    cacheDir?: string;
+    weightsPath?: string | null;
+    weightsReady?: boolean;
     warning: string | null;
   };
 };

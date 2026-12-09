@@ -7,6 +7,7 @@ from typing import Any, Callable
 import soundfile as sf
 
 from ..config import MODULE_VERSION
+from . import whisper_weights
 
 DISCLAIMER = (
     "Speech-to-text from the vocal stem, not a licensed lyric sheet. "
@@ -74,13 +75,20 @@ def lyrics_runtime() -> dict[str, Any]:
 
     device = stems_runtime()["device"]
     model = WHISPER_MODEL_CUDA if device == "cuda" else WHISPER_MODEL_CPU
+    weights = whisper_weights.peek_checkpoint(model)
+    warning = None
+    if not available:
+        warning = "openai-whisper is not installed. pip install -r requirements-stems.txt"
+    elif weights is None:
+        warning = whisper_weights.missing_weights_message(model)
     return {
         "available": available,
         "device": device,
         "model": model,
-        "warning": None
-        if available
-        else "openai-whisper is not installed. pip install -r requirements-stems.txt",
+        "cacheDir": str(whisper_weights.write_cache_dir()),
+        "weightsPath": str(weights) if weights else None,
+        "weightsReady": weights is not None,
+        "warning": warning,
     }
 
 
@@ -97,7 +105,16 @@ def _load_whisper(device: str):
                 "openai-whisper is not installed. pip install -r requirements-stems.txt"
             ) from exc
 
-        _model = whisper.load_model(name, device=device)
+        try:
+            checkpoint = whisper_weights.ensure_checkpoint(name)
+            _model = whisper.load_model(str(checkpoint), device=device)
+        except RuntimeError:
+            raise
+        except Exception as exc:
+            text = str(exc)
+            if "CERTIFICATE" in text or "urlopen" in text or "SSL" in text:
+                raise RuntimeError(whisper_weights.missing_weights_message(name, text)) from exc
+            raise
         _model_name = name
         return _model, name
 
