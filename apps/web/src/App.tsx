@@ -17,6 +17,7 @@ import type { StemTransport } from "./StemsPanel";
 import { minChordDurationSec, simplifyChords } from "./chordDetail";
 import type { ChordDetail } from "./chordDetail";
 import FreqView from "./FreqView";
+import MixViewer from "./MixViewer";
 import {
   forgetLastJob,
   isMissingJobError,
@@ -880,6 +881,18 @@ export default function App() {
             </>
           )}
         </article>
+      )}
+
+      {job && (
+        <MixViewer
+          job={job}
+          currentTime={currentTime}
+          durationSec={durationSec}
+          playing={playing}
+          listenStem={listenStem}
+          audioRef={audioRef}
+          onSeek={seekTo}
+        />
       )}
 
       {job && <LyricsSheet job={job} currentTime={currentTime} />}

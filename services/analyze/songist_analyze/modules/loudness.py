@@ -33,6 +33,13 @@ def analyze(samples: np.ndarray, sr: int) -> dict:
     true_peak = _true_peak_dbtp(data, sr)
     true_peak_out = None if not np.isfinite(true_peak) else round(true_peak, 2)
 
+    rms = float(np.sqrt(np.mean(np.square(data))))
+    rms_db = 20.0 * np.log10(rms + 1e-12)
+    rms_out = None if rms <= 0 else round(rms_db, 2)
+    crest_out = None
+    if true_peak_out is not None and rms_out is not None:
+        crest_out = round(true_peak_out - rms_out, 2)
+
     return {
         "status": "complete",
         "confidence": 1.0,
@@ -40,5 +47,7 @@ def analyze(samples: np.ndarray, sr: int) -> dict:
         "payload": {
             "integratedLufs": integrated_out,
             "truePeakDbtp": true_peak_out,
+            "rmsDb": rms_out,
+            "crestDb": crest_out,
         },
     }

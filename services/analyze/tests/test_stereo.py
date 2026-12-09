@@ -65,6 +65,38 @@ class StereoMetricTests(unittest.TestCase):
         # Hard-panned mono has |M| = |S|, so width is 0.5, not 0 or 1.
         self.assertAlmostEqual(payload["width"], 0.5, delta=0.02)
 
+    def test_stereo_series_and_goniometer_present(self) -> None:
+        y = self._tone(self.sr)
+        payload = stereo.analyze(np.stack([y, y], axis=1), self.sr)["payload"]
+        self.assertGreater(len(payload["widthOverTime"]), 8)
+        self.assertEqual(len(payload["widthOverTime"]), len(payload["panOverTime"]))
+        self.assertEqual(len(payload["phaseOverTime"]), len(payload["panOverTime"]))
+        self.assertEqual(len(payload["levelDbOverTime"]), len(payload["panOverTime"]))
+        self.assertGreater(payload["timeHopSec"], 0)
+        self.assertEqual(payload["goniometer"]["axis"], "mid-side")
+        self.assertEqual(len(payload["goniometer"]["density"]), payload["goniometer"]["size"])
+        names = [band["name"] for band in payload["bands"]]
+        self.assertEqual(names[0], "sub")
+        self.assertEqual(names[-1], "air")
+        for band in payload["bands"]:
+            self.assertLess(band["width"], 0.05)
+
+    def test_highs_are_wider_than_bass(self) -> None:
+        """Identical low tone plus out-of-phase air — the usual great-mix shape."""
+        n = self.sr * 2
+        t = np.arange(n) / self.sr
+        low = (0.28 * np.sin(2 * np.pi * 80.0 * t)).astype(np.float32)
+        air = (0.12 * np.sin(2 * np.pi * 8000.0 * t)).astype(np.float32)
+        left = low + air
+        right = low - air
+        payload = stereo.analyze(np.stack([left, right], axis=1), self.sr)["payload"]
+        by_name = {band["name"]: band["width"] for band in payload["bands"]}
+        self.assertLess(by_name["bass"], 0.08)
+        self.assertGreater(by_name["air"], 0.35)
+        self.assertGreater(by_name["air"], by_name["bass"] + 0.2)
+        air_t = next(band["widthOverTime"] for band in payload["bands"] if band["name"] == "air")
+        self.assertGreater(air_t[0], 0.1)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -63,17 +63,38 @@ export type KeyPayload = {
   correlation?: number;
 };
 
+export type StereoBand = {
+  name: string;
+  hz: [number, number];
+  width: number;
+  widthOverTime?: number[];
+};
+
+export type Goniometer = {
+  size: number;
+  axis: "mid-side";
+  density: number[][];
+};
+
 export type StereoPayload = {
   width: number | null;
   lrBalance: number | null;
   phaseCorrelation: number | null;
   panOverTime: number[] | null;
+  widthOverTime?: number[] | null;
+  phaseOverTime?: number[] | null;
+  levelDbOverTime?: number[] | null;
+  timeHopSec?: number | null;
+  bands?: StereoBand[] | null;
+  goniometer?: Goniometer | null;
   channels?: number;
 };
 
 export type LoudnessPayload = {
   integratedLufs: number | null;
   truePeakDbtp: number | null;
+  rmsDb?: number | null;
+  crestDb?: number | null;
 };
 
 export type ChordQuality = "maj" | "min" | "dim" | "none";
