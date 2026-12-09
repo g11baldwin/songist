@@ -11,20 +11,41 @@ import numpy as np
 import soundfile as sf
 
 from ..config import (
+    ALL_STEM_NAMES,
+    CPU_STEMS_6_WARNING,
     CPU_STEMS_WARNING,
     MODULE_VERSION,
     STEM_NAMES,
+    STEM_NAMES_6,
     STEM_PRESENT_THRESHOLD,
     STEMS_MODEL,
+    STEMS_MODEL_6,
     STEMS_MODULE_VERSION,
     VOCAL_ENERGY_THRESHOLD,
     VOCAL_RMS_FLOOR,
 )
+from .other_labels import label_other_stem
 
 _runtime_lock = threading.Lock()
 _runtime: dict[str, Any] | None = None
-_model = None
+_models: dict[str, Any] = {}
 _model_lock = threading.Lock()
+
+
+def known_stem(name: str) -> bool:
+    return name in ALL_STEM_NAMES
+
+
+def stem_names_for(model: str) -> tuple[str, ...]:
+    return STEM_NAMES_6 if model == STEMS_MODEL_6 else STEM_NAMES
+
+
+def normalize_stem_model(model: str | None) -> str:
+    if model in (None, "", STEMS_MODEL):
+        return STEMS_MODEL
+    if model == STEMS_MODEL_6:
+        return STEMS_MODEL_6
+    raise ValueError(f"Unknown stem model: {model}")
 _skip_ids: set[str] = set()
 _skip_lock = threading.Lock()
 
@@ -91,11 +112,18 @@ def vocal_present_from_energy(vocal: np.ndarray, ratio: float) -> tuple[bool, fl
     return present, confidence
 
 
-def instrumentation_from_stems(stems: dict[str, np.ndarray]) -> dict[str, Any]:
-    energies = {name: mean_energy(stems[name]) for name in STEM_NAMES if name in stems}
+def instrumentation_from_stems(
+    stems: dict[str, np.ndarray],
+    names: tuple[str, ...] | None = None,
+    *,
+    label_other: bool = False,
+    sample_rate: int | None = None,
+) -> dict[str, Any]:
+    order = names or tuple(stems.keys())
+    energies = {name: mean_energy(stems[name]) for name in order if name in stems}
     total = sum(energies.values())
     present_list: list[dict[str, Any]] = []
-    for name in STEM_NAMES:
+    for name in order:
         if name not in stems:
             continue
         energy = energies[name]
@@ -107,23 +135,29 @@ def instrumentation_from_stems(stems: dict[str, np.ndarray]) -> dict[str, Any]:
         else:
             is_present = ratio >= threshold and stem_rms >= VOCAL_RMS_FLOOR
             confidence = _confidence_from_margin(ratio, threshold)
-        present_list.append(
-            {
-                "id": name,
-                "present": is_present,
-                "confidence": confidence,
-                "pan": round(pan_from_samples(stems[name]), 3),
-                "energyRatio": round(ratio, 4),
-                "rmsDb": round(20.0 * math.log10(stem_rms + 1e-12), 2),
-            }
-        )
+        item: dict[str, Any] = {
+            "id": name,
+            "present": is_present,
+            "confidence": confidence,
+            "pan": round(pan_from_samples(stems[name]), 3),
+            "energyRatio": round(ratio, 4),
+            "rmsDb": round(20.0 * math.log10(stem_rms + 1e-12), 2),
+        }
+        if label_other and name == "other" and sample_rate:
+            item["labels"] = label_other_stem(stems[name], int(sample_rate))
+        present_list.append(item)
     vocals_item = next((item for item in present_list if item["id"] == "vocals"), None)
     overall = vocals_item["confidence"] if vocals_item else 0.7
+    payload: dict[str, Any] = {"present": present_list}
+    if label_other:
+        payload["otherDisclaimer"] = (
+            "Labels on other are a timbre guess of the leftover stem, not isolated parts."
+        )
     return {
         "status": "complete",
         "confidence": overall,
         "engine": {"name": "stem-energy-pan", "version": MODULE_VERSION},
-        "payload": {"present": present_list},
+        "payload": payload,
     }
 
 
@@ -195,9 +229,11 @@ def stems_runtime() -> dict[str, Any]:
             "available": bool(demucs_ok and torch_ok),
             "device": device,
             "model": STEMS_MODEL,
+            "models": [STEMS_MODEL, STEMS_MODEL_6],
             "cpuSlow": cpu_slow,
             "demucsVersion": demucs_version,
             "warning": CPU_STEMS_WARNING if cpu_slow else None,
+            "warning6": CPU_STEMS_6_WARNING if cpu_slow else None,
         }
         return dict(_runtime)
 
@@ -302,23 +338,29 @@ def failed_stems_modules(message: str) -> dict[str, dict[str, Any]]:
     }
 
 
-def _load_model(device: str):
-    global _model
+def _load_model(device: str, model_name: str = STEMS_MODEL):
     with _model_lock:
-        if _model is None:
+        model = _models.get(model_name)
+        if model is None:
             from demucs.pretrained import get_model
 
-            model = get_model(STEMS_MODEL)
+            model = get_model(model_name)
             model.eval()
-            _model = model
-        return _model.to(device)
+            _models[model_name] = model
+        return model.to(device)
 
 
-def separate_to_wavs(pcm_path: Path, out_dir: Path, device: str) -> dict[str, Path]:
-    """Run Hybrid Demucs (htdemucs) and write four stem WAVs. Lazy-imports torch."""
+def separate_to_wavs(
+    pcm_path: Path,
+    out_dir: Path,
+    device: str,
+    model_name: str = STEMS_MODEL,
+) -> dict[str, Path]:
+    """Run Hybrid Demucs and write stem WAVs. Lazy-imports torch."""
     import torch
     from demucs.apply import apply_model
 
+    wanted = stem_names_for(model_name)
     torch.set_num_threads(max(1, min(4, os.cpu_count() or 1)))
     samples, sr = sf.read(str(pcm_path), always_2d=True, dtype="float32")
     if samples.shape[1] == 1:
@@ -333,7 +375,7 @@ def separate_to_wavs(pcm_path: Path, out_dir: Path, device: str) -> dict[str, Pa
         wav = resample(wav, sr, 44100)
         sr = 44100
 
-    model = _load_model(device)
+    model = _load_model(device, model_name)
     mix = wav.unsqueeze(0)
     segment = 6 if device == "cpu" else None
     with torch.inference_mode():
@@ -354,7 +396,7 @@ def separate_to_wavs(pcm_path: Path, out_dir: Path, device: str) -> dict[str, Pa
     names = list(model.sources)
     written: dict[str, Path] = {}
     for index, name in enumerate(names):
-        if name not in STEM_NAMES:
+        if name not in wanted:
             continue
         audio = sources[index].detach().cpu().numpy().T
         audio = np.clip(audio, -1.0, 1.0).astype(np.float32)
@@ -363,7 +405,7 @@ def separate_to_wavs(pcm_path: Path, out_dir: Path, device: str) -> dict[str, Pa
         written[name] = path
     del mix, wav, sources
     gc.collect()
-    missing = [name for name in STEM_NAMES if name not in written]
+    missing = [name for name in wanted if name not in written]
     if missing:
         raise RuntimeError(f"Demucs did not write stems: {', '.join(missing)}")
     return written
@@ -377,22 +419,35 @@ def load_stem_arrays(paths: dict[str, Path]) -> dict[str, np.ndarray]:
     return arrays
 
 
-def complete_stems_module(paths: dict[str, Path], sample_rate: int) -> dict[str, Any]:
+def complete_stems_module(
+    paths: dict[str, Path],
+    sample_rate: int,
+    model_name: str = STEMS_MODEL,
+) -> dict[str, Any]:
     runtime = stems_runtime()
+    names = stem_names_for(model_name)
+    six = model_name == STEMS_MODEL_6
+    disclaimer = (
+        "Six-stem Hybrid Demucs estimates (vocals / drums / bass / guitar / piano / other), "
+        "not isolated masters. Guitar and piano leak more than the four-stem split."
+        if six
+        else "Separated estimates, not isolated masters. Leakage is normal."
+    )
     return {
         "status": "complete",
         "confidence": 0.8,
         "engine": {
-            "name": STEMS_MODEL,
+            "name": model_name,
             "version": runtime.get("demucsVersion") or STEMS_MODULE_VERSION,
             "device": runtime["device"],
         },
         "cpuSlow": runtime["cpuSlow"],
-        "warning": runtime["warning"],
+        "warning": runtime.get("warning6") if six else runtime["warning"],
         "payload": {
-            "names": list(STEM_NAMES),
-            "files": {name: f"stems/{name}.wav" for name in STEM_NAMES},
+            "names": list(names),
+            "files": {name: f"stems/{name}.wav" for name in names},
             "sampleRate": int(sample_rate),
-            "disclaimer": "Separated estimates, not isolated masters. Leakage is normal.",
+            "model": model_name,
+            "disclaimer": disclaimer,
         },
     }

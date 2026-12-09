@@ -184,16 +184,22 @@ def run_stems_job(job_id: str) -> None:
         nonlocal doc
         doc = current
         stems = current["analyses"].get("stems") or {}
-        if stems.get("status") in {"complete", "skipped"}:
+        requested = stems.get("requestedModel") or stems_mod.STEMS_MODEL
+        current_model = ((stems.get("payload") or {}).get("model")) or stems_mod.STEMS_MODEL
+        if stems.get("status") == "complete" and current_model == requested:
             return
         for name in ("stems", "instrumentation", "vocals"):
             _start_module(current, name)
+        current["analyses"]["stems"]["requestedModel"] = requested
+        engine = dict(current["analyses"]["stems"].get("engine") or {})
+        engine["name"] = requested
+        current["analyses"]["stems"]["engine"] = engine
 
     update_document(job_id, mark_running)
     if doc is None:
         return
     stems = doc["analyses"].get("stems") or {}
-    if stems.get("status") in {"complete", "skipped"}:
+    if stems.get("status") == "complete":
         return
     if stems_mod.skip_requested(job_id):
         skip_stems(job_id)
@@ -218,11 +224,19 @@ def run_stems_job(job_id: str) -> None:
         if stems_mod.skip_requested(job_id):
             skip_stems(job_id)
             return
-        paths = stems_mod.separate_to_wavs(pcm_path, out_dir, runtime["device"])
+        model_name = stems.get("requestedModel") or stems_mod.STEMS_MODEL
+        paths = stems_mod.separate_to_wavs(pcm_path, out_dir, runtime["device"], model_name)
         arrays = stems_mod.load_stem_arrays(paths)
         _sr = sf.info(str(paths["vocals"])).samplerate
-        stems_module = stems_mod.complete_stems_module(paths, int(_sr))
-        instrumentation = stems_mod.instrumentation_from_stems(arrays)
+        names = stems_mod.stem_names_for(model_name)
+        stems_module = stems_mod.complete_stems_module(paths, int(_sr), model_name)
+        stems_module["requestedModel"] = model_name
+        instrumentation = stems_mod.instrumentation_from_stems(
+            arrays,
+            names,
+            label_other=model_name != stems_mod.STEMS_MODEL_6,
+            sample_rate=int(_sr),
+        )
         vocals = stems_mod.vocals_from_instrumentation(instrumentation)
         try:
             stem_specs = frequency.spectrograms_for_stems(arrays, int(_sr), out_dir)

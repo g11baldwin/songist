@@ -1,5 +1,4 @@
 import type { StemName } from "./types";
-import { STEM_NAMES } from "./types";
 
 export type GraphView = {
   mode: "mix" | "single" | "stack";
@@ -13,7 +12,7 @@ export function graphView(
   followPlay = true,
 ): GraphView {
   if (!stemsReady) return { mode: "mix", stems: [] };
-  const ensemble = STEM_NAMES.filter((name) => graphStems.includes(name));
+  const ensemble = graphStems;
   if (ensemble.length >= 2) return { mode: "stack", stems: ensemble };
   if (followPlay && listenStem) return { mode: "single", stems: [listenStem] };
   if (ensemble.length === 1) return { mode: "single", stems: ensemble };

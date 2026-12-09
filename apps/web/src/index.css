@@ -790,6 +790,10 @@ pre {
   overflow: hidden;
 }
 
+.lr-stage.tall {
+  height: 152px;
+}
+
 .lr-line {
   position: absolute;
   left: 28px;
@@ -856,6 +860,15 @@ pre {
   min-width: 64px;
   text-transform: capitalize;
   font-size: 14px;
+}
+
+.stem-labels {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--brass);
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
 }
 
 .stem-list .mono {

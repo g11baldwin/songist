@@ -18,13 +18,20 @@ from .config import (
     INBOX_DIR,
     MAX_UPLOAD_BYTES,
     PROJECT_UPLOADS,
-    STEM_NAMES,
 )
 from .decode import extension_ok
 from .inbox import list_tracks, resolve_track, sync_inbox
-from .jobs import analysis_path, job_dir, new_document, read_document, update_document, write_document
+from .jobs import (
+    analysis_path,
+    job_dir,
+    new_document,
+    read_document,
+    set_module_engine_status,
+    update_document,
+    write_document,
+)
 from .modules import frequency
-from .modules.stems import stems_runtime
+from .modules.stems import known_stem, normalize_stem_model, stems_runtime
 from .pipeline import skip_stems, start_stem_tab
 from .workers import shutdown_workers, submit_fast, submit_stems, submit_tab
 
@@ -174,15 +181,20 @@ def get_job(job_id: str) -> dict:
 
 
 @app.post("/jobs/{job_id}/stems/start")
-def start_stems(job_id: str) -> dict:
+def start_stems(job_id: str, model: str = "htdemucs") -> dict:
     doc = read_document(job_id)
     if doc is None:
         raise HTTPException(status_code=404, detail="Job not found")
+    try:
+        requested = normalize_stem_model(model)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     stems = (doc.get("analyses") or {}).get("stems") or {}
     status = stems.get("status")
+    current_model = ((stems.get("payload") or {}).get("model")) or "htdemucs"
     if status == "running":
         return doc
-    if status == "complete":
+    if status == "complete" and (current_model == requested or current_model == "htdemucs_6s"):
         return doc
     if doc.get("status") not in {"complete", "running"}:
         raise HTTPException(status_code=409, detail="Fast analysis has not finished")
@@ -192,6 +204,20 @@ def start_stems(job_id: str) -> dict:
             status_code=503,
             detail="Demucs is not installed. pip install -r requirements-stems.txt",
         )
+
+    def stamp(current: dict) -> None:
+        for name in ("stems", "instrumentation", "vocals"):
+            module = dict(current["analyses"].get(name) or {})
+            module["status"] = "running"
+            module["error"] = None
+            current["analyses"][name] = module
+            set_module_engine_status(current, name, "running")
+        current["analyses"]["stems"]["requestedModel"] = requested
+        engine = dict(current["analyses"]["stems"].get("engine") or {})
+        engine["name"] = requested
+        current["analyses"]["stems"]["engine"] = engine
+
+    update_document(job_id, stamp)
     submit_stems(job_id)
     return read_document(job_id) or doc
 
@@ -226,7 +252,7 @@ def get_audio(job_id: str):
 
 @app.post("/jobs/{job_id}/stems/{name}/tab")
 def start_stem_tab_endpoint(job_id: str, name: str) -> dict:
-    if name not in STEM_NAMES:
+    if not known_stem(name):
         raise HTTPException(status_code=404, detail="Unknown stem")
     doc = read_document(job_id)
     if doc is None:
@@ -247,7 +273,7 @@ def start_stem_tab_endpoint(job_id: str, name: str) -> dict:
 
 @app.get("/jobs/{job_id}/stems/{name}.wav")
 def get_stem_wav(job_id: str, name: str):
-    if name not in STEM_NAMES:
+    if not known_stem(name):
         raise HTTPException(status_code=404, detail="Unknown stem")
     path = job_dir(job_id) / "stems" / f"{name}.wav"
     if not path.exists():
@@ -265,7 +291,7 @@ def get_spectrogram(job_id: str):
 
 @app.get("/jobs/{job_id}/stems/{name}/spectrogram.png")
 def get_stem_spectrogram(job_id: str, name: str):
-    if name not in STEM_NAMES:
+    if not known_stem(name):
         raise HTTPException(status_code=404, detail="Unknown stem")
     doc = read_document(job_id)
     if doc is None:
@@ -300,7 +326,7 @@ def get_surface(job_id: str, start: float = 0.0, end: float | None = None, stem:
         raise HTTPException(status_code=404, detail="Job not found")
     job = job_dir(job_id)
     if stem:
-        if stem not in STEM_NAMES:
+        if not known_stem(stem):
             raise HTTPException(status_code=404, detail="Unknown stem")
         path = job / "stems" / f"{stem}.wav"
         if not path.exists():

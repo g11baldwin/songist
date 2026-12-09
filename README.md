@@ -2,9 +2,9 @@
 
 Local song analyzer. Python listens; TypeScript presents.
 
-Upload a mix (`wav`, `flac`, `mp3`, `m4a`, `ogg`, `aac`). The analyzer decodes it with ffmpeg and reports a log-frequency spectrogram, constant tempo, key, a chord timeline, stereo image, and integrated loudness. Optionally it then separates four Hybrid Demucs stems (`vocals`, `drums`, `bass`, `other`) with mute/solo playback, an L–R pan stage, and vocal-present from vocal-stem energy.
+Upload a mix (`wav`, `flac`, `mp3`, `m4a`, `ogg`, `aac`). The analyzer decodes it with ffmpeg and reports a log-frequency spectrogram, constant tempo, key, a chord timeline, stereo image, and integrated loudness. Optionally it then separates Hybrid Demucs stems: four-stem (`vocals`, `drums`, `bass`, `other`) by default, with timbre labels on the leftover `other` row, or six-stem on request (`guitar` and `piano` pulled out of other). Mute/solo playback, an L–R pan stage, and vocal-present from vocal-stem energy.
 
-The chord timeline is a CPU chroma estimate (major/minor triads). It will swap relatives, miss inversions, and smear on dense mixes — the UI always shows that disclaimer. Tempo uses the grooving section of the mix, then the drums stem if it disagrees (without flipping ½×/2× ties). After stems finish, **Calculate tab** on a row (vocals, bass, other) estimates a melody from that stem’s pitch. Vocals are sung note names on a pitch staff, not a guitar neck. Bass and other stay on frets. Use **More / Less sensitive** per stem. Drums are skipped. Fret choices are a guess.
+The chord timeline is a CPU chroma estimate (major/minor triads). It will swap relatives, miss inversions, and smear on dense mixes — the UI always shows that disclaimer. Tempo uses the grooving section of the mix, then the drums stem if it disagrees (without flipping ½×/2× ties). After stems finish, **Calculate tab** on a row (vocals, bass, guitar, other) estimates a melody from that stem’s pitch. Vocals are sung note names on a pitch staff, not a guitar neck. Piano is pitched notes. Bass, guitar, and leftover other stay on frets. Use **More / Less sensitive** per stem. Drums are skipped. Fret choices are a guess. Labels on `other` are a timbre guess, not isolated parts.
 
 ## Run locally
 
@@ -43,7 +43,7 @@ npm run dev
 
 Open [http://127.0.0.1:5173](http://127.0.0.1:5173). The Vite dev server proxies `/api` to the FastAPI process on port 8000.
 
-Fast analysis finishes without waiting on Demucs. On a CUDA GPU, stems start on their own worker after the fast path. On CPU the UI warns that separation often takes 5–20 minutes for a real mix and lets you skip. Failures stay `failed` / `skipped`; stems are never faked.
+Fast analysis finishes without waiting on Demucs. On a CUDA GPU, stems start on their own worker after the fast path. On CPU the UI warns that separation often takes 5–20 minutes for a real mix and lets you skip. Six-stem (guitar + piano) is a second, slower Demucs model — request it from the stems card. Failures stay `failed` / `skipped`; stems are never faked.
 
 On Try Live, drop a song into the Project folder `media/uploads/` (full path `/cursor/stores/bc-644e54a2-d94c-4379-ae4f-cd8684fd374f/media/uploads`). The app copies it to `/home/ubuntu/Songist-Uploads` and lists it. **Open file on this VM** uses the browser file picker on that same inbox.
 
@@ -57,7 +57,7 @@ cd services/analyze
 Stem metrics (no Demucs) from `services/analyze`:
 
 ```bash
-PYTHONPATH=. .venv/bin/python -m pytest tests/test_stem_metrics.py tests/test_chords.py tests/test_tab.py tests/test_tempo.py
+PYTHONPATH=. .venv/bin/python -m pytest tests/test_stem_metrics.py tests/test_other_labels.py tests/test_chords.py tests/test_tab.py tests/test_tempo.py
 ```
 
 ## Out of this slice

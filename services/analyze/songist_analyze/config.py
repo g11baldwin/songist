@@ -39,10 +39,17 @@ BANDS = [
 ]
 
 STEM_NAMES = ("vocals", "drums", "bass", "other")
+STEM_NAMES_6 = ("vocals", "drums", "bass", "guitar", "piano", "other")
+ALL_STEM_NAMES = ("vocals", "drums", "bass", "guitar", "piano", "other")
 STEMS_MODEL = "htdemucs"
+STEMS_MODEL_6 = "htdemucs_6s"
 CPU_STEMS_WARNING = (
     "No CUDA GPU on this machine. Hybrid Demucs on CPU often takes 5–20 minutes "
     "for a real mix — not interactive. You can skip stems and keep the fast analysis."
+)
+CPU_STEMS_6_WARNING = (
+    "Six-stem Hybrid Demucs on CPU is slower than four-stem. Guitar and piano "
+    "are estimates with more leakage. You can skip and keep the fast analysis."
 )
 VOCAL_ENERGY_THRESHOLD = 0.05
 STEM_PRESENT_THRESHOLD = 0.03

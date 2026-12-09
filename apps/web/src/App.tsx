@@ -8,7 +8,7 @@ import type { ChordDetail } from "./chordDetail";
 import FreqView from "./FreqView";
 import { graphView, toggleGraphStem } from "./stemGraph";
 import type { AnalysisJob, Band, ChordSegment, StemName } from "./types";
-import { STEM_NAMES } from "./types";
+import { stemNamesOf } from "./types";
 
 const PITCH_CLASSES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 const CHORD_DISCLAIMER =
@@ -675,7 +675,7 @@ export default function App() {
           onStemClock={handleStemClock}
           onSeek={seekTo}
           onToggleGraph={(name) => setGraphStems((current) => toggleGraphStem(current, name))}
-          onStackAll={() => setGraphStems([...STEM_NAMES])}
+          onStackAll={() => setGraphStems(stemNamesOf(job))}
           onClearGraph={() => {
             setGraphStems([]);
             setFollowPlayGraph(false);
@@ -699,7 +699,8 @@ export default function App() {
 
       {!job && (
         <p className="idle-note">
-          Fast analysis is CPU, including a chord timeline estimate. Four-stem Demucs is optional and skippable.
+          Fast analysis is CPU, including a chord timeline estimate. Four-stem Demucs is optional
+          and skippable; six-stem guitar and piano is on request.
         </p>
       )}
     </div>

@@ -31,6 +31,8 @@ BASS_STRINGS = (
 INSTRUMENT = {
     "vocals": ("voice", (), "G2", "D6"),
     "other": ("guitar", GUITAR_STRINGS, "E2", "E6"),
+    "guitar": ("guitar", GUITAR_STRINGS, "E2", "E6"),
+    "piano": ("piano", (), "A1", "C7"),
     "bass": ("bass", BASS_STRINGS, "E1", "G3"),
 }
 
