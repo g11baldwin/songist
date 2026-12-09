@@ -732,10 +732,17 @@ input {
 .meter-label {
   display: flex;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
   font-family: var(--mono);
   font-size: 11px;
   color: var(--muted);
   margin-bottom: 4px;
+}
+
+.meter-label span:last-child {
+  color: var(--ink);
+  text-align: right;
 }
 
 .track {
@@ -746,9 +753,90 @@ input {
   overflow: hidden;
 }
 
+.typical-span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: var(--brass-soft);
+  pointer-events: none;
+}
+
+.typical-span.left {
+  left: 0;
+  width: 15%;
+  border-right: 1px solid rgba(212, 164, 90, 0.28);
+}
+
+.typical-span.center {
+  left: 40%;
+  width: 20%;
+  border-left: 1px solid rgba(212, 164, 90, 0.28);
+  border-right: 1px solid rgba(212, 164, 90, 0.28);
+}
+
+.typical-span.right {
+  left: 90%;
+  width: 10%;
+  border-left: 1px solid rgba(212, 164, 90, 0.28);
+}
+
 .track .fill {
+  position: relative;
+  z-index: 1;
   height: 100%;
   background: var(--brass);
+}
+
+.track .mid-tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  background: rgba(241, 235, 224, 0.28);
+  z-index: 2;
+  pointer-events: none;
+}
+
+.meter-scale {
+  position: relative;
+  height: 16px;
+  margin-top: 5px;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--faint);
+  letter-spacing: 0.02em;
+}
+
+.meter-scale span {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+}
+
+.meter-scale span:first-child {
+  left: 0;
+  transform: none;
+}
+
+.meter-scale span.end {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+
+.meter-scale .tick-typical {
+  left: 10%;
+}
+
+.meter-scale .tick-wide {
+  left: 50%;
+}
+
+@media (max-width: 700px) {
+  .meter-scale .tick-typical {
+    display: none;
+  }
 }
 
 .needle {
@@ -765,6 +853,7 @@ input {
   height: 8px;
   background: linear-gradient(90deg, #7a3b3b, #2a2d24 50%, #3f6a48);
   border-radius: 99px;
+  overflow: hidden;
 }
 
 .status {

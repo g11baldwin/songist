@@ -53,6 +53,40 @@ function pct(value: number | null | undefined): string {
   return `${Math.round(value * 100)}%`;
 }
 
+function signedFixed(value: number, digits = 2): string {
+  const abs = Math.abs(value).toFixed(digits);
+  if (value > 0) return `+${abs}`;
+  if (value < 0) return `−${abs}`;
+  return abs;
+}
+
+function sideToMidDb(width: number): string {
+  if (width <= 0) return "−∞";
+  if (width >= 1) return "+∞";
+  return signedFixed(10 * Math.log10(width / (1 - width)), 1);
+}
+
+function stereoWidthCopy(width: number): string {
+  if (width < 0.005) return "Dual-mono — left and right are the same";
+  if (width < 0.15) return "Typical centered mix — most energy is in the mid";
+  if (width < 0.35) return "Wide mix";
+  if (width < 0.55) return "Very wide — left and right barely share energy";
+  return "More side than mid — possible out-of-phase content";
+}
+
+function stereoBalanceCopy(balance: number): string {
+  if (Math.abs(balance) < 0.05) return "Even L/R";
+  if (balance < 0) return "Louder on the left";
+  return "Louder on the right";
+}
+
+function stereoPhaseCopy(corr: number): string {
+  if (corr > 0.8) return "L and R move together";
+  if (corr > 0.3) return "Mostly the same motion";
+  if (corr > -0.3) return "L and R are unrelated";
+  return "One side is flipped";
+}
+
 function bandAtTime(band: Band, timeHopSec: number, currentTime: number): number {
   if (!band.dbOverTime.length) return -80;
   const idx = Math.min(
@@ -704,37 +738,83 @@ export default function App() {
             <>
               <div className="meter">
                 <div className="meter-label">
-                  <span>Width</span>
-                  <span>{stereo.payload.width.toFixed(2)}</span>
+                  <span>Width · side energy</span>
+                  <span>
+                    {pct(stereo.payload.width)} side · S/M {sideToMidDb(stereo.payload.width)} dB
+                  </span>
                 </div>
                 <div className="track">
+                  <div className="typical-span left" title="Typical mix, about 2–15% side" />
                   <div className="fill" style={{ width: `${stereo.payload.width * 100}%` }} />
+                  <div className="mid-tick" />
                 </div>
+                <div className="meter-scale">
+                  <span>mono</span>
+                  <span className="tick-typical">typical</span>
+                  <span className="tick-wide">wide</span>
+                  <span className="end">anti-phase</span>
+                </div>
+                <p className="hint">
+                  {stereoWidthCopy(stereo.payload.width)}. 0% is identical L/R; 50% is uncorrelated;
+                  100% is L = −R. Centered mixes correctly sit near the left.
+                </p>
               </div>
               <div className="meter">
                 <div className="meter-label">
-                  <span>L</span>
-                  <span>R · {(stereo.payload.lrBalance ?? 0).toFixed(2)}</span>
+                  <span>L/R · loudness balance</span>
+                  <span>
+                    {stereoBalanceCopy(stereo.payload.lrBalance ?? 0)} ·{" "}
+                    {signedFixed(stereo.payload.lrBalance ?? 0)}
+                  </span>
                 </div>
                 <div className="track">
+                  <div className="typical-span center" title="Typical mix, near even L/R" />
                   <div
                     className="needle"
                     style={{ left: `${((stereo.payload.lrBalance ?? 0) + 1) * 50}%` }}
                   />
                 </div>
+                <div className="meter-scale">
+                  <span>all L −1</span>
+                  <span className="tick-wide">even 0</span>
+                  <span className="end">+1 all R</span>
+                </div>
+                <p className="hint">
+                  Which speaker is louder, from −1 (only left) to +1 (only right). Typical mixes
+                  sit near 0. This is overall loudness, not where each instrument is panned.
+                </p>
               </div>
               <div className="meter">
                 <div className="meter-label">
-                  <span>Phase −1</span>
-                  <span>+1 · {(stereo.payload.phaseCorrelation ?? 0).toFixed(2)}</span>
+                  <span>Phase · L/R together</span>
+                  <span>
+                    {stereoPhaseCopy(stereo.payload.phaseCorrelation ?? 0)} ·{" "}
+                    {signedFixed(stereo.payload.phaseCorrelation ?? 0)}
+                  </span>
                 </div>
                 <div className="phase">
+                  <div className="typical-span right" title="Typical mix, L and R in phase" />
                   <div
                     className="needle"
                     style={{ left: `${((stereo.payload.phaseCorrelation ?? 0) + 1) * 50}%` }}
                   />
                 </div>
+                <div className="meter-scale">
+                  <span>flipped −1</span>
+                  <span className="tick-wide">unrelated 0</span>
+                  <span className="end">+1 same</span>
+                </div>
+                <p className="hint">
+                  Whether the two speakers move together: +1 same waveform, 0 unrelated, −1 one is
+                  inverted. Typical mixes are +0.8 to +1. High phase and low width usually go
+                  together.
+                </p>
               </div>
+              <p className="hint">
+                These three numbers describe the uploaded mix. They are not faders — Songist does
+                not rewrite or export a new stereo file from them. After stems, you can pan rows
+                for listening; that does not change this card or the file.
+              </p>
             </>
           )}
         </article>
