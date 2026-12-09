@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 
 from songist_analyze import library as jobs
+from songist_analyze.jobs import delete_job
 
 
 def test_list_jobs_empty_dir(tmp_path, monkeypatch) -> None:
@@ -118,6 +119,33 @@ def test_list_jobs_keeps_different_mixes(tmp_path, monkeypatch) -> None:
     _write_job(root, "job_b", "2026-12-09T11:00:00Z", "b.wav", 10)
     monkeypatch.setattr(jobs, "DATA_DIR", root)
     assert [row["id"] for row in jobs.list_jobs()] == ["job_a", "job_b"]
+
+
+def test_delete_job_removes_folder_and_list_row(tmp_path, monkeypatch) -> None:
+    root = tmp_path / "jobs"
+    _write_job(root, "job_keep", "2026-12-09T12:00:00Z", "keep.wav", 10)
+    _write_job(root, "job_gone", "2026-12-09T11:00:00Z", "gone.wav", 10)
+    (root / "job_gone" / "extra.txt").write_text("stem", encoding="utf-8")
+    monkeypatch.setattr(jobs, "DATA_DIR", root)
+    monkeypatch.setattr("songist_analyze.jobs.DATA_DIR", root)
+    assert delete_job("job_gone") is True
+    assert not (root / "job_gone").exists()
+    assert [row["id"] for row in jobs.list_jobs()] == ["job_keep"]
+    assert delete_job("job_gone") is False
+    assert delete_job("../jobs") is False
+    assert delete_job("") is False
+
+
+def test_delete_newest_same_mix_reveals_older(tmp_path, monkeypatch) -> None:
+    """Dedupe stays: only that id is removed; an older copy of the mix can list again."""
+    root = tmp_path / "jobs"
+    _write_job(root, "job_old", "2026-12-01T00:00:00Z", "Lost_5-short.wav", 83.3)
+    _write_job(root, "job_new", "2026-12-09T12:00:00Z", "Lost_5-short.wav", 83.35)
+    monkeypatch.setattr(jobs, "DATA_DIR", root)
+    monkeypatch.setattr("songist_analyze.jobs.DATA_DIR", root)
+    assert [row["id"] for row in jobs.list_jobs()] == ["job_new"]
+    assert delete_job("job_new") is True
+    assert [row["id"] for row in jobs.list_jobs()] == ["job_old"]
 
 
 def test_list_jobs_dedupes_by_checksum(tmp_path, monkeypatch) -> None:

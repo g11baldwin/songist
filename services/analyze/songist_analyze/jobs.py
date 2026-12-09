@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
@@ -24,6 +25,30 @@ def utc_now() -> str:
 
 def job_dir(job_id: str) -> Path:
     return DATA_DIR / job_id
+
+
+def is_job_id(job_id: str) -> bool:
+    if not job_id or job_id != Path(job_id).name or job_id in {".", ".."}:
+        return False
+    return True
+
+
+def delete_job(job_id: str) -> bool:
+    """Remove this job’s folder from DATA_DIR. Returns False if it was not there."""
+    if not is_job_id(job_id):
+        return False
+    path = job_dir(job_id)
+    try:
+        path.resolve().relative_to(DATA_DIR.resolve())
+    except (OSError, ValueError):
+        return False
+    if not path.is_dir():
+        return False
+    with _lock:
+        if not path.is_dir():
+            return False
+        shutil.rmtree(path)
+    return True
 
 
 def analysis_path(job_id: str) -> Path:
