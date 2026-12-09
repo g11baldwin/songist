@@ -35,6 +35,7 @@ export type JobSummary = {
   status: string;
   createdAt?: string | null;
   durationSec?: number | null;
+  checksumSha256?: string | null;
 };
 
 export type JobLibrary = {

@@ -10,6 +10,7 @@ import {
   spectrogramUrl,
 } from "./api";
 import type { Inbox, JobLibrary } from "./api";
+import { uniqueJobSummaries } from "./jobLibrary";
 import LyricsPanel, { LyricsSheet } from "./LyricsPanel";
 import StemsPanel from "./StemsPanel";
 import type { StemTransport } from "./StemsPanel";
@@ -242,7 +243,7 @@ export default function App() {
     } finally {
       setBusy(false);
       void listJobs()
-        .then(setLibrary)
+        .then((next) => setLibrary({ ...next, jobs: uniqueJobSummaries(next.jobs ?? []) }))
         .catch(() => undefined);
     }
   }, [keepJob]);
@@ -324,7 +325,7 @@ export default function App() {
       }
       try {
         const next = await listJobs();
-        if (!cancelled) setLibrary(next);
+        if (!cancelled) setLibrary({ ...next, jobs: uniqueJobSummaries(next.jobs ?? []) });
       } catch {
         /* library is optional until the API is up */
       }
@@ -543,7 +544,7 @@ export default function App() {
         ) : (
           <div className="library-scroll" role="region" aria-label="Past analyses">
             <ul>
-              {(library?.jobs ?? []).map((row) => (
+              {uniqueJobSummaries(library?.jobs ?? []).map((row) => (
                 <li key={row.id}>
                   <div>
                     <strong>{row.filename}</strong>

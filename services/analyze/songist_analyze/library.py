@@ -1,9 +1,60 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Any
 
 from .config import DATA_DIR
+
+DURATION_TOLERANCE_SEC = 0.15
+
+
+def _filename_key(name: Any) -> str:
+    if not isinstance(name, str):
+        return ""
+    return Path(name).name.strip().casefold()
+
+
+def _duration(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    if value != value:
+        return None
+    return float(value)
+
+
+def _checksum(value: Any) -> str:
+    if not isinstance(value, str):
+        return ""
+    return value.strip().casefold()
+
+
+def same_mix(left: dict[str, Any], right: dict[str, Any]) -> bool:
+    if left.get("id") and left.get("id") == right.get("id"):
+        return True
+    sha_l, sha_r = _checksum(left.get("checksumSha256")), _checksum(right.get("checksumSha256"))
+    if sha_l and sha_r and sha_l == sha_r:
+        return True
+    name_l, name_r = _filename_key(left.get("filename")), _filename_key(right.get("filename"))
+    if not name_l or name_l != name_r:
+        return False
+    dur_l, dur_r = _duration(left.get("durationSec")), _duration(right.get("durationSec"))
+    if dur_l is None or dur_r is None:
+        return dur_l is None and dur_r is None
+    return abs(dur_l - dur_r) <= DURATION_TOLERANCE_SEC
+
+
+def dedupe_jobs(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Keep the newest row per job id and per mix (name+duration or checksum)."""
+    unique: list[dict[str, Any]] = []
+    for row in rows:
+        job_id = row.get("id")
+        if not isinstance(job_id, str) or not job_id:
+            continue
+        if any(same_mix(row, kept) for kept in unique):
+            continue
+        unique.append(row)
+    return unique
 
 
 def list_jobs() -> list[dict[str, Any]]:
@@ -28,6 +79,7 @@ def list_jobs() -> list[dict[str, Any]]:
             continue
         audio = doc.get("audio") if isinstance(doc.get("audio"), dict) else {}
         filename = audio.get("filename") if isinstance(audio.get("filename"), str) else None
+        checksum = audio.get("checksumSha256") if isinstance(audio.get("checksumSha256"), str) else None
         rows.append(
             {
                 "id": job_id,
@@ -35,7 +87,8 @@ def list_jobs() -> list[dict[str, Any]]:
                 "status": doc.get("status") or "queued",
                 "createdAt": doc.get("createdAt"),
                 "durationSec": audio.get("durationSec"),
+                "checksumSha256": checksum,
             }
         )
     rows.sort(key=lambda row: (str(row.get("createdAt") or ""), str(row["id"])), reverse=True)
-    return rows
+    return dedupe_jobs(rows)
