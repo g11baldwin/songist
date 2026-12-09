@@ -7,6 +7,15 @@ import type { StemTransport } from "./StemsPanel";
 import { minChordDurationSec, simplifyChords } from "./chordDetail";
 import type { ChordDetail } from "./chordDetail";
 import FreqView from "./FreqView";
+import {
+  forgetLastJob,
+  isMissingJobError,
+  MISSING_JOB_MESSAGE,
+  readLastJobSnapshot,
+  rememberJob,
+  resolveRestoreJobId,
+  syncJobUrl,
+} from "./lastJob";
 import { graphView, toggleGraphStem } from "./stemGraph";
 import type { AnalysisJob, Band, ChordSegment, StemName } from "./types";
 import { stemNamesOf } from "./types";
@@ -82,6 +91,21 @@ export default function App() {
   const [graphStems, setGraphStems] = useState<StemName[]>([]);
   const [followPlayGraph, setFollowPlayGraph] = useState(true);
   const [chordDetail, setChordDetail] = useState<ChordDetail>("less");
+  const [restoring, setRestoring] = useState(() => Boolean(resolveRestoreJobId()));
+  const discardJobRef = useRef(false);
+
+  const dropMissingJob = useCallback(() => {
+    discardJobRef.current = true;
+    forgetLastJob();
+    syncJobUrl(null);
+    setJob(null);
+    setError(MISSING_JOB_MESSAGE);
+  }, []);
+
+  const keepJob = useCallback((next: AnalysisJob) => {
+    discardJobRef.current = false;
+    setJob(next);
+  }, []);
 
   const ready = job?.status === "complete";
   const analyzing = job?.status === "queued" || job?.status === "running";
@@ -156,6 +180,7 @@ export default function App() {
   };
 
   const beginJob = useCallback(async (runner: () => Promise<AnalysisJob>) => {
+    discardJobRef.current = false;
     setError(null);
     setJob(null);
     setPlaying(false);
@@ -167,13 +192,13 @@ export default function App() {
     setFollowPlayGraph(true);
     setBusy(true);
     try {
-      setJob(await runner());
+      keepJob(await runner());
     } catch (err) {
       setError(err instanceof Error ? err.message : "Upload failed");
     } finally {
       setBusy(false);
     }
-  }, []);
+  }, [keepJob]);
 
   const upload = useCallback(
     async (file: File) => {
@@ -190,20 +215,49 @@ export default function App() {
   );
 
   useEffect(() => {
-    const id = new URLSearchParams(window.location.search).get("job");
-    if (!id) return;
+    const id = resolveRestoreJobId();
+    if (!id) {
+      setRestoring(false);
+      return;
+    }
+    const snapshot = readLastJobSnapshot();
+    if (snapshot?.id === id) setJob(snapshot);
     let cancelled = false;
+    setRestoring(true);
     void getJob(id)
       .then((next) => {
-        if (!cancelled) setJob(next);
+        if (cancelled) return;
+        keepJob(next);
+        setError(null);
       })
       .catch((err) => {
-        if (!cancelled) setError(err instanceof Error ? err.message : "Could not load job");
+        if (cancelled) return;
+        if (isMissingJobError(err)) {
+          dropMissingJob();
+          return;
+        }
+        if (!snapshot || snapshot.id !== id) {
+          setError(err instanceof Error ? err.message : "Could not load job");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setRestoring(false);
       });
     return () => {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    if (discardJobRef.current) {
+      forgetLastJob();
+      syncJobUrl(null);
+      return;
+    }
+    if (!job) return;
+    rememberJob(job);
+    syncJobUrl(job.id);
+  }, [job]);
 
   useEffect(() => {
     let cancelled = false;
@@ -232,12 +286,18 @@ export default function App() {
     const tick = async () => {
       try {
         const next = await getJob(id);
-        if (!cancelled) setJob(next);
+        if (cancelled) return;
+        keepJob(next);
         if (next.status === "failed") {
           setError(next.error ?? "Analysis failed");
         }
       } catch (err) {
-        if (!cancelled) setError(err instanceof Error ? err.message : "Polling failed");
+        if (cancelled) return;
+        if (isMissingJobError(err)) {
+          dropMissingJob();
+          return;
+        }
+        setError(err instanceof Error ? err.message : "Polling failed");
       }
     };
     const handle = window.setInterval(tick, fastBusy ? 700 : 1500);
@@ -366,7 +426,12 @@ export default function App() {
           </h1>
           <p className="tag">Upload a mix. Read the room it was mixed in.</p>
         </div>
-        <button className="upload" type="button" onClick={() => fileRef.current?.click()} disabled={busy || analyzing}>
+        <button
+          className="upload"
+          type="button"
+          onClick={() => fileRef.current?.click()}
+          disabled={busy || analyzing || restoring}
+        >
           Open file on this VM
         </button>
         <input
@@ -382,7 +447,7 @@ export default function App() {
         />
       </header>
 
-      {!job && (
+      {!job && !restoring && (
         <div
           className={`drop ${over ? "over" : ""}`}
           onDragOver={(e) => {
@@ -427,7 +492,7 @@ export default function App() {
                 <button
                   type="button"
                   className="upload"
-                  disabled={busy || analyzing}
+                  disabled={busy || analyzing || restoring}
                   onClick={() => void pickInbox(track.filename)}
                 >
                   Analyze
@@ -439,6 +504,7 @@ export default function App() {
       </section>
 
       {error && <div className="error">{error}</div>}
+      {restoring && !job && <div className="status">Restoring last analysis…</div>}
       {job && <div className="status">{moduleLine}</div>}
 
       {job && (
@@ -457,7 +523,7 @@ export default function App() {
             onSeek={seekTo}
             onNeedJob={() => {
               if (listenStem && !freq?.payload?.stems?.[listenStem]) {
-                void getJob(job.id).then(setJob).catch(() => undefined);
+                void getJob(job.id).then(keepJob).catch(() => undefined);
               }
             }}
           />
@@ -520,7 +586,7 @@ export default function App() {
             durationSec={durationSec}
             playheadPct={playheadPct}
             onSeekFrom={seekFrom}
-            onJob={setJob}
+            onJob={keepJob}
             onError={setError}
           />
           <div className="transport">
@@ -684,7 +750,7 @@ export default function App() {
           playing={playing}
           currentTime={currentTime}
           durationSec={durationSec}
-          onJob={setJob}
+          onJob={keepJob}
           onError={setError}
           listenStem={listenStem}
           graphStems={graphStems}
@@ -715,7 +781,7 @@ export default function App() {
         </section>
       )}
 
-      {!job && (
+      {!job && !restoring && (
         <p className="idle-note">
           Fast analysis is CPU, including a chord timeline estimate. Four-stem Demucs is optional
           and skippable; six-stem guitar and piano is on request. Sung lyrics are captured from the
