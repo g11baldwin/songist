@@ -5,3 +5,5 @@
 demucs>=4.0.1,<5
 torch>=2.1.0
 torchaudio>=2.1.0
+# Whisper transcribes the vocal stem after singing is detected.
+openai-whisper>=20231117

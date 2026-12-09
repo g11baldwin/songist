@@ -14,7 +14,8 @@ _lock = threading.Lock()
 
 FAST_MODULE_NAMES = ("frequencyTimeline", "tempo", "key", "stereo", "loudness", "chords")
 STEM_MODULE_NAMES = ("stems", "instrumentation", "vocals")
-MODULE_NAMES = FAST_MODULE_NAMES + STEM_MODULE_NAMES
+LYRICS_MODULE_NAMES = ("lyrics",)
+MODULE_NAMES = FAST_MODULE_NAMES + STEM_MODULE_NAMES + LYRICS_MODULE_NAMES
 
 
 def utc_now() -> str:
@@ -75,7 +76,7 @@ def new_document(job_id: str, filename: str) -> dict[str, Any]:
             "instrumentation": stem_modules["instrumentation"],
             "vocals": stem_modules["vocals"],
             "tabs": None,
-            "lyrics": None,
+            "lyrics": pending_module(),
         },
     }
 

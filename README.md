@@ -2,7 +2,7 @@
 
 Local song analyzer. Python listens; TypeScript presents.
 
-Upload a mix (`wav`, `flac`, `mp3`, `m4a`, `ogg`, `aac`). The analyzer decodes it with ffmpeg and reports a log-frequency spectrogram, constant tempo, key, a chord timeline, stereo image, and integrated loudness. Optionally it then separates Hybrid Demucs stems: four-stem (`vocals`, `drums`, `bass`, `other`) by default, with timbre labels on the leftover `other` row, or six-stem on request (`guitar` and `piano` pulled out of other). Mute/solo playback, an L–R pan stage, and vocal-present from vocal-stem energy.
+Upload a mix (`wav`, `flac`, `mp3`, `m4a`, `ogg`, `aac`). The analyzer decodes it with ffmpeg and reports a log-frequency spectrogram, constant tempo, key, a chord timeline, stereo image, and integrated loudness. Optionally it then separates Hybrid Demucs stems: four-stem (`vocals`, `drums`, `bass`, `other`) by default, with timbre labels on the leftover `other` row, or six-stem on request (`guitar` and `piano` pulled out of other). Mute/solo playback, an L–R pan stage, and vocal-present from vocal-stem energy. If that vocal stem has singing, Whisper transcribes the sung words onto a timed lyric lane — speech-to-text, not a licensed lyric sheet.
 
 The chord timeline is a CPU chroma estimate (major/minor triads). It will swap relatives, miss inversions, and smear on dense mixes — the UI always shows that disclaimer. Tempo uses the grooving section of the mix, then the drums stem if it disagrees (without flipping ½×/2× ties). After stems finish, **Calculate tab** on a row (vocals, bass, guitar, other) estimates a melody from that stem’s pitch. Vocals are sung note names on a pitch staff, not a guitar neck. Piano is pitched notes. Bass, guitar, and leftover other stay on frets. Use **More / Less sensitive** per stem. Drums are skipped. Fret choices are a guess. Labels on `other` are a timbre guess, not isolated parts.
 
@@ -57,9 +57,9 @@ cd services/analyze
 Stem metrics (no Demucs) from `services/analyze`:
 
 ```bash
-PYTHONPATH=. .venv/bin/python -m pytest tests/test_stem_metrics.py tests/test_other_labels.py tests/test_chords.py tests/test_tab.py tests/test_tempo.py
+PYTHONPATH=. .venv/bin/python -m pytest tests/test_stem_metrics.py tests/test_other_labels.py tests/test_chords.py tests/test_tab.py tests/test_tempo.py tests/test_lyrics.py
 ```
 
 ## Out of this slice
 
-Lyrics lookup, Whisper, vocal-effect labels, microphone input, accounts, and cloud GPU productization are not in this slice.
+Licensed lyric lookup, vocal-effect labels, microphone input, accounts, and cloud GPU productization are not in this slice.
