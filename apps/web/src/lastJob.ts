@@ -3,7 +3,7 @@ import type { AnalysisJob } from "./types";
 export const LAST_JOB_ID_KEY = "songist.lastJobId";
 export const LAST_JOB_SNAPSHOT_KEY = "songist.lastJob";
 export const MISSING_JOB_MESSAGE =
-  "That analysis is no longer on this machine. If you opened it on Try Live, it stayed on that VM. Open a file here to analyze again.";
+  "That analysis is no longer on this machine. Open a file or pick a past analysis from the list. A new checkout or restarted API with an empty jobs folder does not keep the old id.";
 
 export class JobNotFoundError extends Error {
   readonly status = 404;
@@ -16,7 +16,23 @@ export class JobNotFoundError extends Error {
 }
 
 export function isMissingJobError(err: unknown): boolean {
-  return err instanceof JobNotFoundError;
+  if (err instanceof JobNotFoundError) return true;
+  if (err && typeof err === "object" && "status" in err && (err as { status: unknown }).status === 404) {
+    return true;
+  }
+  return false;
+}
+
+export function jobIdOnThisMachine(id: string, jobs: Array<{ id: string }> | null | undefined): boolean {
+  if (!id || !jobs) return false;
+  return jobs.some((row) => row.id === id);
+}
+
+/** Jobs list loaded and does not include this id — stale lastJob / ?job=, skip GET /jobs/{id}. */
+export function shouldDropStaleRestore(id: string, jobs: Array<{ id: string }> | null | undefined): boolean {
+  if (!id) return true;
+  if (!jobs) return false;
+  return !jobIdOnThisMachine(id, jobs);
 }
 
 export function jobIdFromSearch(search: string): string | null {

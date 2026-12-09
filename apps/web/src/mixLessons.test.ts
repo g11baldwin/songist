@@ -86,4 +86,14 @@ assert(wide.find((a) => a.id === "width-bands")?.kind === "watch", "bass wider t
 assert(wide.find((a) => a.id === "mono")?.kind === "watch", "uncorrelated phase is a watch");
 assert(wide.find((a) => a.id === "tone")?.kind === "watch", "muddy low-mids");
 
+const oldStereo: StereoPayload = {
+  width: 0.022,
+  lrBalance: 0.03,
+  phaseCorrelation: 0.957,
+  panOverTime: [0, 0.01],
+};
+const oldAttrs = mixAttributes(lessonInputFrom(oldStereo, { integratedLufs: -14, truePeakDbtp: -1 }, null));
+assert(oldAttrs.some((a) => a.id === "foundation" && a.kind === "strength"), "old jobs still get lessons");
+assert(!oldAttrs.some((a) => a.id === "width-bands"), "no band series on old schema");
+
 console.log("mixLessons tests ok");

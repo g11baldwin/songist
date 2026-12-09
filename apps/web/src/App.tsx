@@ -22,9 +22,9 @@ import {
   forgetLastJob,
   isMissingJobError,
   MISSING_JOB_MESSAGE,
-  readLastJobSnapshot,
   rememberJob,
   resolveRestoreJobId,
+  shouldDropStaleRestore,
   syncJobUrl,
 } from "./lastJob";
 import { graphView, toggleGraphStem } from "./stemGraph";
@@ -145,6 +145,7 @@ export default function App() {
     forgetLastJob();
     syncJobUrl(null);
     setJob(null);
+    setRestoring(false);
     setError(MISSING_JOB_MESSAGE);
   }, []);
 
@@ -240,14 +241,18 @@ export default function App() {
     try {
       keepJob(await runner());
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Upload failed");
+      if (isMissingJobError(err)) {
+        dropMissingJob();
+      } else {
+        setError(err instanceof Error ? err.message : "Upload failed");
+      }
     } finally {
       setBusy(false);
       void listJobs()
         .then((next) => setLibrary({ ...next, jobs: uniqueJobSummaries(next.jobs ?? []) }))
         .catch(() => undefined);
     }
-  }, [keepJob]);
+  }, [keepJob, dropMissingJob]);
 
   const upload = useCallback(
     async (file: File) => {
@@ -276,33 +281,43 @@ export default function App() {
       setRestoring(false);
       return;
     }
-    const snapshot = readLastJobSnapshot();
-    if (snapshot?.id === id) setJob(snapshot);
     let cancelled = false;
     setRestoring(true);
-    void getJob(id)
-      .then((next) => {
+    void (async () => {
+      try {
+        let listed: JobLibrary | null = null;
+        try {
+          const next = await listJobs();
+          listed = { ...next, jobs: uniqueJobSummaries(next.jobs ?? []) };
+          if (!cancelled) setLibrary(listed);
+        } catch {
+          listed = null;
+        }
+        if (cancelled) return;
+        if (shouldDropStaleRestore(id, listed?.jobs ?? null)) {
+          dropMissingJob();
+          return;
+        }
+        const next = await getJob(id);
         if (cancelled) return;
         keepJob(next);
         setError(null);
-      })
-      .catch((err) => {
+      } catch (err) {
         if (cancelled) return;
         if (isMissingJobError(err)) {
           dropMissingJob();
           return;
         }
-        if (!snapshot || snapshot.id !== id) {
-          setError(err instanceof Error ? err.message : "Could not load job");
-        }
-      })
-      .finally(() => {
+        setJob(null);
+        setError(err instanceof Error ? err.message : "Could not load job");
+      } finally {
         if (!cancelled) setRestoring(false);
-      });
+      }
+    })();
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [dropMissingJob, keepJob]);
 
   useEffect(() => {
     if (discardJobRef.current) {
@@ -372,7 +387,7 @@ export default function App() {
 
   useEffect(() => {
     const audio = audioRef.current;
-    if (!audio || !ready || !job) return;
+    if (!audio || !ready || !job || restoring) return;
     audio.muted = false;
     audio.src = audioUrl(job.id);
     const fallbackDuration = job.audio.durationSec || 0;
@@ -396,7 +411,7 @@ export default function App() {
       audio.removeEventListener("pause", onPause);
       audio.removeEventListener("ended", onPause);
     };
-  }, [ready, job?.id]);
+  }, [ready, job?.id, restoring]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -608,7 +623,7 @@ export default function App() {
         <section className="stage">
           <FreqView
             jobId={job.id}
-            ready={ready && freq?.status === "complete"}
+            ready={ready && !restoring && freq?.status === "complete"}
             view={view}
             freq={freq?.payload}
             srcFor={(stem) => spectrogramUrl(job.id, stem)}
