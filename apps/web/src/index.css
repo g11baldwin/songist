@@ -1308,12 +1308,266 @@ pre {
   background: var(--brass-soft);
 }
 
+.mix-viewer {
+  margin-top: 12px;
+}
+
+.mix-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.mix-head h3 {
+  margin: 0;
+}
+
+.mix-kicker {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--brass);
+}
+
+.mix-scope-row {
+  display: grid;
+  grid-template-columns: 200px 1fr;
+  gap: 16px;
+  margin-top: 14px;
+  align-items: start;
+}
+
+.mix-gonio-wrap {
+  min-width: 0;
+}
+
+.mix-gonio {
+  display: block;
+  width: 100%;
+  height: 180px;
+  border-radius: 10px;
+  background: #0d0e12;
+  border: 1px solid var(--line);
+}
+
+.mix-gonio-caption {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 6px;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--faint);
+}
+
+.mix-now {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.mix-now-item {
+  background: #0d0e12;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+  min-width: 0;
+}
+
+.mix-now-label {
+  display: block;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--faint);
+  letter-spacing: 0.04em;
+  margin-bottom: 4px;
+}
+
+.mix-now-item strong {
+  display: block;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.mix-now-item small {
+  font-size: 11px;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.mix-now-item .hint {
+  margin: 4px 0 0;
+}
+
+.mix-lanes {
+  margin-top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mix-lane-svg {
+  display: block;
+  width: 100%;
+  height: 48px;
+  cursor: ew-resize;
+  background: #0d0e12;
+  border-radius: 6px;
+}
+
+.mix-typical {
+  fill: var(--brass-soft);
+}
+
+.mix-zero {
+  stroke: rgba(241, 235, 224, 0.18);
+  stroke-width: 1;
+}
+
+.mix-path {
+  fill: none;
+  stroke: var(--brass);
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.mix-now-line {
+  stroke: var(--ink);
+  stroke-width: 1.5;
+}
+
+.mix-bands {
+  margin-top: 18px;
+}
+
+.mix-band {
+  display: grid;
+  grid-template-columns: 72px 1fr 92px;
+  gap: 8px;
+  align-items: center;
+  margin-top: 6px;
+}
+
+.mix-band-name {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.mix-band-track {
+  position: relative;
+  height: 8px;
+  background: #0d0e12;
+  border-radius: 99px;
+  overflow: hidden;
+}
+
+.mix-band-track .fill {
+  position: relative;
+  z-index: 1;
+  height: 100%;
+  background: var(--brass);
+}
+
+.mix-band-track .typical-span.left {
+  left: 30%;
+  width: 1px;
+  background: rgba(212, 164, 90, 0.45);
+  border: none;
+}
+
+.mix-band-val {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--ink);
+  text-align: right;
+}
+
+.mix-band-val small {
+  display: block;
+  color: var(--faint);
+  font-size: 9px;
+}
+
+.mix-attrs {
+  margin-top: 18px;
+}
+
+.mix-attr-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.mix-attr {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px 14px;
+  background: var(--panel-2);
+}
+
+.mix-attr.strength {
+  border-color: rgba(143, 186, 122, 0.35);
+}
+
+.mix-attr.watch {
+  border-color: rgba(224, 122, 108, 0.4);
+}
+
+.mix-attr header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mix-attr h4 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.mix-attr header span {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.mix-attr.strength header span {
+  color: var(--ok);
+}
+
+.mix-attr.watch header span {
+  color: var(--danger);
+}
+
+.mix-attr-verdict {
+  margin: 6px 0 0;
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.mix-attr .hint {
+  margin-top: 6px;
+}
+
 @media (max-width: 860px) {
   .grid {
     grid-template-columns: 1fr 1fr;
   }
   .filename {
     max-width: 32%;
+  }
+  .mix-scope-row {
+    grid-template-columns: 1fr;
+  }
+  .mix-attr-grid {
+    grid-template-columns: 1fr;
   }
 }
 
@@ -1323,5 +1577,11 @@ pre {
   }
   .top {
     flex-direction: column;
+  }
+  .mix-now {
+    grid-template-columns: 1fr;
+  }
+  .mix-band {
+    grid-template-columns: 64px 1fr 72px;
   }
 }
