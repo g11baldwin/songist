@@ -44,6 +44,40 @@ function pct(value: number | null | undefined): string {
   return `${Math.round(value * 100)}%`;
 }
 
+function signedFixed(value: number, digits = 2): string {
+  const abs = Math.abs(value).toFixed(digits);
+  if (value > 0) return `+${abs}`;
+  if (value < 0) return `−${abs}`;
+  return abs;
+}
+
+function sideToMidDb(width: number): string {
+  if (width <= 0) return "−∞";
+  if (width >= 1) return "+∞";
+  return signedFixed(10 * Math.log10(width / (1 - width)), 1);
+}
+
+function stereoWidthCopy(width: number): string {
+  if (width < 0.005) return "Dual-mono — left and right are the same";
+  if (width < 0.15) return "Typical centered mix — most energy is in the mid";
+  if (width < 0.35) return "Wide mix";
+  if (width < 0.55) return "Very wide — left and right barely share energy";
+  return "More side than mid — possible out-of-phase content";
+}
+
+function stereoBalanceCopy(balance: number): string {
+  if (Math.abs(balance) < 0.05) return "Centered";
+  if (balance < 0) return "Heavier on the left";
+  return "Heavier on the right";
+}
+
+function stereoPhaseCopy(corr: number): string {
+  if (corr > 0.8) return "Left and right in phase";
+  if (corr > 0.3) return "Mostly in phase";
+  if (corr > -0.3) return "Decorrelated";
+  return "Out of phase";
+}
+
 function bandAtTime(band: Band, timeHopSec: number, currentTime: number): number {
   if (!band.dbOverTime.length) return -80;
   const idx = Math.min(
@@ -638,17 +672,34 @@ export default function App() {
             <>
               <div className="meter">
                 <div className="meter-label">
-                  <span>Width</span>
-                  <span>{stereo.payload.width.toFixed(2)}</span>
+                  <span>Width · side energy</span>
+                  <span>
+                    {pct(stereo.payload.width)} side · S/M {sideToMidDb(stereo.payload.width)} dB
+                  </span>
                 </div>
                 <div className="track">
+                  <div className="typical-span" title="Typical mix, about 2–15% side" />
                   <div className="fill" style={{ width: `${stereo.payload.width * 100}%` }} />
+                  <div className="mid-tick" />
                 </div>
+                <div className="meter-scale">
+                  <span>mono</span>
+                  <span className="tick-typical">typical</span>
+                  <span className="tick-wide">wide</span>
+                  <span className="end">anti-phase</span>
+                </div>
+                <p className="hint">
+                  {stereoWidthCopy(stereo.payload.width)}. 0% is identical L/R; 50% is uncorrelated;
+                  100% is L = −R. Centered mixes correctly sit near the left.
+                </p>
               </div>
               <div className="meter">
                 <div className="meter-label">
-                  <span>L</span>
-                  <span>R · {(stereo.payload.lrBalance ?? 0).toFixed(2)}</span>
+                  <span>Balance</span>
+                  <span>
+                    {stereoBalanceCopy(stereo.payload.lrBalance ?? 0)} ·{" "}
+                    {signedFixed(stereo.payload.lrBalance ?? 0)}
+                  </span>
                 </div>
                 <div className="track">
                   <div
@@ -656,17 +707,30 @@ export default function App() {
                     style={{ left: `${((stereo.payload.lrBalance ?? 0) + 1) * 50}%` }}
                   />
                 </div>
+                <div className="meter-scale">
+                  <span>L −1</span>
+                  <span className="tick-wide">center</span>
+                  <span className="end">+1 R</span>
+                </div>
               </div>
               <div className="meter">
                 <div className="meter-label">
-                  <span>Phase −1</span>
-                  <span>+1 · {(stereo.payload.phaseCorrelation ?? 0).toFixed(2)}</span>
+                  <span>Phase correlation</span>
+                  <span>
+                    {stereoPhaseCopy(stereo.payload.phaseCorrelation ?? 0)} ·{" "}
+                    {signedFixed(stereo.payload.phaseCorrelation ?? 0)}
+                  </span>
                 </div>
                 <div className="phase">
                   <div
                     className="needle"
                     style={{ left: `${((stereo.payload.phaseCorrelation ?? 0) + 1) * 50}%` }}
                   />
+                </div>
+                <div className="meter-scale">
+                  <span>−1 out</span>
+                  <span className="tick-wide">0 none</span>
+                  <span className="end">in +1</span>
                 </div>
               </div>
             </>

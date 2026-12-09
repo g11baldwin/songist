@@ -1,3 +1,25 @@
+"""Overall mid/side stereo image of a mix.
+
+``width`` is side energy as a fraction of mid + side energy::
+
+    mid  = 0.5 * (L + R)
+    side = 0.5 * (L - R)
+    width = E[side²] / (E[side²] + E[mid²])
+
+It is unitless in ``[0, 1]``:
+
+- ``0`` — identical left and right (dual-mono)
+- ``~0.02–0.15`` — typical commercial mix (kick, bass, vocal in the center)
+- ``0.5`` — uncorrelated L/R at equal level, or a hard-panned mono source
+- ``1`` — left is the inverted right (anti-phase)
+
+Centered mixes correctly report near-zero width. That is not a bug: most of
+the energy in a pop/rock mix is mid, so the side share is a few percent.
+
+``lrBalance`` is ``(R_rms - L_rms) / (R_rms + L_rms)`` in ``[-1, 1]`` (left to right).
+``phaseCorrelation`` is Pearson correlation of L and R in ``[-1, 1]``.
+"""
+
 from __future__ import annotations
 
 import numpy as np
