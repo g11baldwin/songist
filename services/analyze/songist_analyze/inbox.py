@@ -3,7 +3,7 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
-from .config import ALLOWED_EXTENSIONS, FIXTURES_DIR, INBOX_DIR, PROJECT_UPLOADS
+from .config import ALLOWED_EXTENSIONS, DATA_DIR, FIXTURES_DIR, inbox_dir, project_uploads
 
 
 def _is_audio(path: Path) -> bool:
@@ -18,8 +18,7 @@ def _safe_name(name: str) -> str:
 
 
 def ensure_dirs() -> None:
-    PROJECT_UPLOADS.mkdir(parents=True, exist_ok=True)
-    INBOX_DIR.mkdir(parents=True, exist_ok=True)
+    inbox_dir().mkdir(parents=True, exist_ok=True)
 
 
 def _copy_if_needed(src: Path, dest: Path) -> None:
@@ -36,20 +35,22 @@ def _copy_if_needed(src: Path, dest: Path) -> None:
 
 def sync_inbox() -> None:
     ensure_dirs()
+    dest_root = inbox_dir()
     if FIXTURES_DIR.is_dir():
         for src in FIXTURES_DIR.iterdir():
             if _is_audio(src):
-                _copy_if_needed(src, INBOX_DIR / src.name)
-    if PROJECT_UPLOADS.is_dir():
-        for src in PROJECT_UPLOADS.iterdir():
+                _copy_if_needed(src, dest_root / src.name)
+    extra = project_uploads()
+    if extra is not None and extra.is_dir():
+        for src in extra.iterdir():
             if _is_audio(src):
-                _copy_if_needed(src, INBOX_DIR / _safe_name(src.name))
+                _copy_if_needed(src, dest_root / _safe_name(src.name))
 
 
 def list_tracks() -> list[dict]:
     sync_inbox()
     tracks = []
-    for path in sorted(INBOX_DIR.iterdir(), key=lambda p: p.name.lower()):
+    for path in sorted(inbox_dir().iterdir(), key=lambda p: p.name.lower()):
         if not _is_audio(path):
             continue
         stat = path.stat()
@@ -63,11 +64,21 @@ def list_tracks() -> list[dict]:
     return tracks
 
 
+def inbox_payload() -> dict:
+    box = inbox_dir()
+    return {
+        "dropPath": str(box),
+        "inboxPath": str(box),
+        "dataPath": str(DATA_DIR),
+        "tracks": list_tracks(),
+    }
+
+
 def resolve_track(filename: str) -> Path:
     name = _safe_name(filename)
     if Path(name).suffix.lower() not in ALLOWED_EXTENSIONS:
         raise FileNotFoundError(name)
-    inbox = INBOX_DIR.resolve()
+    inbox = inbox_dir().resolve()
     path = (inbox / name).resolve()
     if path.parent != inbox or not path.is_file():
         raise FileNotFoundError(name)

@@ -15,12 +15,10 @@ from .config import (
     ALLOWED_EXTENSIONS,
     DATA_DIR,
     ENGINE_VERSION,
-    INBOX_DIR,
     MAX_UPLOAD_BYTES,
-    PROJECT_UPLOADS,
 )
 from .decode import extension_ok
-from .inbox import list_tracks, resolve_track, sync_inbox
+from .inbox import inbox_payload, resolve_track, sync_inbox
 from .jobs import (
     analysis_path,
     job_dir,
@@ -30,6 +28,7 @@ from .jobs import (
     update_document,
     write_document,
 )
+from .library import list_jobs
 from .modules import frequency
 from .modules.lyrics import lyrics_runtime
 from .modules.stems import known_stem, normalize_stem_model, stems_runtime
@@ -114,11 +113,7 @@ def health() -> dict:
 
 @app.get("/inbox")
 def get_inbox() -> dict:
-    return {
-        "dropPath": str(PROJECT_UPLOADS),
-        "inboxPath": str(INBOX_DIR),
-        "tracks": list_tracks(),
-    }
+    return inbox_payload()
 
 
 @app.post("/jobs/from-inbox")
@@ -126,10 +121,18 @@ def create_job_from_inbox(body: InboxJobRequest) -> dict:
     try:
         source = resolve_track(body.filename)
     except FileNotFoundError:
-        raise HTTPException(status_code=404, detail="Track not found in the VM inbox") from None
+        raise HTTPException(status_code=404, detail="Track not found on this computer") from None
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
     return _create_job_from_file(source, source.name)
+
+
+@app.get("/jobs")
+def get_jobs() -> dict:
+    return {
+        "dataPath": str(DATA_DIR),
+        "jobs": list_jobs(),
+    }
 
 
 @app.post("/jobs")

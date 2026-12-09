@@ -29,6 +29,26 @@ export async function getJob(id: string): Promise<AnalysisJob> {
   return res.json();
 }
 
+export type JobSummary = {
+  id: string;
+  filename: string;
+  status: string;
+  createdAt?: string | null;
+  durationSec?: number | null;
+  checksumSha256?: string | null;
+};
+
+export type JobLibrary = {
+  dataPath: string;
+  jobs: JobSummary[];
+};
+
+export async function listJobs(): Promise<JobLibrary> {
+  const res = await fetch("/api/jobs", { cache: "no-store" });
+  if (!res.ok) throw new Error(await readError(res));
+  return res.json();
+}
+
 export function audioUrl(id: string): string {
   return `/api/jobs/${id}/audio`;
 }
@@ -86,6 +106,7 @@ export type InboxTrack = {
 export type Inbox = {
   dropPath: string;
   inboxPath: string;
+  dataPath?: string;
   tracks: InboxTrack[];
 };
 

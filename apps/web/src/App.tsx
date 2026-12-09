@@ -1,6 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { analysisJsonUrl, audioUrl, createJob, createJobFromInbox, getInbox, getJob, spectrogramUrl } from "./api";
-import type { Inbox } from "./api";
+import {
+  analysisJsonUrl,
+  audioUrl,
+  createJob,
+  createJobFromInbox,
+  getInbox,
+  getJob,
+  listJobs,
+  spectrogramUrl,
+} from "./api";
+import type { Inbox, JobLibrary } from "./api";
+import { uniqueJobSummaries } from "./jobLibrary";
 import LyricsPanel, { LyricsSheet } from "./LyricsPanel";
 import StemsPanel from "./StemsPanel";
 import type { StemTransport } from "./StemsPanel";
@@ -121,6 +131,7 @@ export default function App() {
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [inbox, setInbox] = useState<Inbox | null>(null);
+  const [library, setLibrary] = useState<JobLibrary | null>(null);
   const [listenStem, setListenStem] = useState<StemName | null>(null);
   const [graphStems, setGraphStems] = useState<StemName[]>([]);
   const [followPlayGraph, setFollowPlayGraph] = useState(true);
@@ -231,6 +242,9 @@ export default function App() {
       setError(err instanceof Error ? err.message : "Upload failed");
     } finally {
       setBusy(false);
+      void listJobs()
+        .then((next) => setLibrary({ ...next, jobs: uniqueJobSummaries(next.jobs ?? []) }))
+        .catch(() => undefined);
     }
   }, [keepJob]);
 
@@ -244,6 +258,13 @@ export default function App() {
   const pickInbox = useCallback(
     async (filename: string) => {
       await beginJob(() => createJobFromInbox(filename));
+    },
+    [beginJob],
+  );
+
+  const openPast = useCallback(
+    async (id: string) => {
+      await beginJob(() => getJob(id));
     },
     [beginJob],
   );
@@ -301,6 +322,12 @@ export default function App() {
         if (!cancelled) setInbox(next);
       } catch {
         /* inbox is optional until the API is up */
+      }
+      try {
+        const next = await listJobs();
+        if (!cancelled) setLibrary({ ...next, jobs: uniqueJobSummaries(next.jobs ?? []) });
+      } catch {
+        /* library is optional until the API is up */
       }
     };
     void tick();
@@ -466,7 +493,7 @@ export default function App() {
           onClick={() => fileRef.current?.click()}
           disabled={busy || analyzing || restoring}
         >
-          Open file on this VM
+          Open file
         </button>
         <input
           ref={fileRef}
@@ -481,9 +508,9 @@ export default function App() {
         />
       </header>
 
-      {!job && !restoring && (
+      {!(restoring && !job) && (
         <div
-          className={`drop ${over ? "over" : ""}`}
+          className={`drop ${over ? "over" : ""}${job ? " compact" : ""}`}
           onDragOver={(e) => {
             e.preventDefault();
             setOver(true);
@@ -497,25 +524,60 @@ export default function App() {
           }}
           onClick={() => fileRef.current?.click()}
         >
-          <h2>Open a file on this VM</h2>
-          <p>wav · flac · mp3 · m4a · ogg · aac · up to 8 minutes · Try Live file picker</p>
+          <h2>Drop a mix from this computer</h2>
+          <p>wav · flac · mp3 · m4a · ogg · aac · up to 8 minutes · click or drag-and-drop</p>
         </div>
       )}
 
-      <section className="inbox">
+      <section className="inbox library">
         <header>
-          <h3>Tracks on this VM</h3>
-          {inbox && <span className="path">{inbox.inboxPath}</span>}
+          <h3>Past analyses on this computer</h3>
+          {library && <span className="path">{library.dataPath}</span>}
         </header>
-        <p className="hint">
-          Drop a song into the Project folder{" "}
-          <code>{inbox?.dropPath ?? "/cursor/stores/bc-644e54a2-d94c-4379-ae4f-cd8684fd374f/media/uploads"}</code>
-          . It is copied here and listed below. Or use <strong>Open file on this VM</strong> and pick it from{" "}
-          <code>{inbox?.inboxPath ?? "~/Songist-Uploads"}</code>.
-        </p>
-        {(inbox?.tracks ?? []).length === 0 ? (
-          <p className="hint">No audio in the inbox yet.</p>
+        {(library?.jobs ?? []).length === 0 ? (
+          <p className="hint">
+            None on this machine yet. Songist used to keep only the last job in the browser. Analyses
+            live in <code>{library?.dataPath ?? inbox?.dataPath ?? "services/analyze/data/jobs"}</code>{" "}
+            on the computer that ran the API. Songs you opened on Try Live or another computer stayed
+            there — they do not follow you here.
+          </p>
         ) : (
+          <div className="library-scroll" role="region" aria-label="Past analyses">
+            <ul>
+              {uniqueJobSummaries(library?.jobs ?? []).map((row) => (
+                <li key={row.id}>
+                  <div>
+                    <strong>{row.filename}</strong>
+                    <span>
+                      {row.status}
+                      {row.durationSec != null ? ` · ${fmtTime(row.durationSec)}` : ""}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className="upload"
+                    disabled={busy || analyzing || restoring || job?.id === row.id}
+                    onClick={() => void openPast(row.id)}
+                  >
+                    {job?.id === row.id ? "This one" : "Open"}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </section>
+
+      {(inbox?.tracks ?? []).length > 0 && (
+        <section className="inbox">
+          <header>
+            <h3>Files ready to analyze</h3>
+            {inbox && <span className="path">{inbox.inboxPath}</span>}
+          </header>
+          <p className="hint">
+            These are audio files in <code>{inbox?.inboxPath}</code>, not past jobs. Analyze copies
+            them into the jobs folder on this machine.
+          </p>
           <ul>
             {(inbox?.tracks ?? []).map((track) => (
               <li key={track.filename}>
@@ -534,8 +596,8 @@ export default function App() {
               </li>
             ))}
           </ul>
-        )}
-      </section>
+        </section>
+      )}
 
       {error && <div className="error">{error}</div>}
       {restoring && !job && <div className="status">Restoring last analysis…</div>}

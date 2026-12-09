@@ -1,0 +1,128 @@
+from __future__ import annotations
+
+import json
+
+from songist_analyze import library as jobs
+
+
+def test_list_jobs_empty_dir(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(jobs, "DATA_DIR", tmp_path / "missing")
+    assert jobs.list_jobs() == []
+
+
+def test_list_jobs_reads_analysis_json(tmp_path, monkeypatch) -> None:
+    root = tmp_path / "jobs"
+    older = root / "job_old"
+    newer = root / "job_new"
+    older.mkdir(parents=True)
+    newer.mkdir()
+    (older / "analysis.json").write_text(
+        json.dumps(
+            {
+                "id": "job_old",
+                "createdAt": "2026-12-01T00:00:00Z",
+                "status": "complete",
+                "audio": {"filename": "old.wav", "durationSec": 8.0},
+            }
+        ),
+        encoding="utf-8",
+    )
+    (newer / "analysis.json").write_text(
+        json.dumps(
+            {
+                "id": "job_new",
+                "createdAt": "2026-12-09T12:00:00Z",
+                "status": "complete",
+                "audio": {"filename": "mix.wav", "durationSec": 12.5},
+            }
+        ),
+        encoding="utf-8",
+    )
+    (root / "noise.txt").write_text("ignore", encoding="utf-8")
+    monkeypatch.setattr(jobs, "DATA_DIR", root)
+    rows = jobs.list_jobs()
+    assert [row["id"] for row in rows] == ["job_new", "job_old"]
+    assert rows[0]["filename"] == "mix.wav"
+    assert rows[0]["durationSec"] == 12.5
+
+
+def test_list_jobs_skips_corrupt_json(tmp_path, monkeypatch) -> None:
+    root = tmp_path / "jobs"
+    bad = root / "job_bad"
+    good = root / "job_ok"
+    bad.mkdir(parents=True)
+    good.mkdir()
+    (bad / "analysis.json").write_text("{not-json", encoding="utf-8")
+    (good / "analysis.json").write_text(
+        json.dumps({"id": "job_ok", "createdAt": "2026-12-09T00:00:00Z", "status": "failed", "audio": {}}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(jobs, "DATA_DIR", root)
+    rows = jobs.list_jobs()
+    assert [row["id"] for row in rows] == ["job_ok"]
+    assert rows[0]["filename"] == "job_ok"
+
+
+def _write_job(root, job_id: str, created: str, filename: str, duration, checksum: str | None = None) -> None:
+    path = root / job_id
+    path.mkdir(parents=True, exist_ok=True)
+    audio = {"filename": filename, "durationSec": duration}
+    if checksum:
+        audio["checksumSha256"] = checksum
+    (path / "analysis.json").write_text(
+        json.dumps(
+            {
+                "id": job_id,
+                "createdAt": created,
+                "status": "complete",
+                "audio": audio,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
+def test_list_jobs_keeps_newest_same_mix(tmp_path, monkeypatch) -> None:
+    root = tmp_path / "jobs"
+    _write_job(root, "job_old", "2026-12-01T00:00:00Z", "Lost_5-short.wav", 83.3)
+    _write_job(root, "job_new", "2026-12-09T12:00:00Z", "Lost_5-short.wav", 83.35)
+    monkeypatch.setattr(jobs, "DATA_DIR", root)
+    rows = jobs.list_jobs()
+    assert [row["id"] for row in rows] == ["job_new"]
+
+
+def test_list_jobs_dedupes_same_id(tmp_path, monkeypatch) -> None:
+    root = tmp_path / "jobs"
+    _write_job(root, "job_a", "2026-12-09T00:00:00Z", "mix.wav", 10)
+    duplicate = root / "job_a_copy"
+    duplicate.mkdir()
+    (duplicate / "analysis.json").write_text(
+        json.dumps(
+            {
+                "id": "job_a",
+                "createdAt": "2026-12-08T00:00:00Z",
+                "status": "complete",
+                "audio": {"filename": "other.wav", "durationSec": 4},
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(jobs, "DATA_DIR", root)
+    rows = jobs.list_jobs()
+    assert [row["id"] for row in rows] == ["job_a"]
+
+
+def test_list_jobs_keeps_different_mixes(tmp_path, monkeypatch) -> None:
+    root = tmp_path / "jobs"
+    _write_job(root, "job_a", "2026-12-09T12:00:00Z", "a.wav", 10)
+    _write_job(root, "job_b", "2026-12-09T11:00:00Z", "b.wav", 10)
+    monkeypatch.setattr(jobs, "DATA_DIR", root)
+    assert [row["id"] for row in jobs.list_jobs()] == ["job_a", "job_b"]
+
+
+def test_list_jobs_dedupes_by_checksum(tmp_path, monkeypatch) -> None:
+    root = tmp_path / "jobs"
+    _write_job(root, "job_old", "2026-12-01T00:00:00Z", "take1.wav", 40, checksum="abc")
+    _write_job(root, "job_new", "2026-12-09T12:00:00Z", "take2.wav", 41, checksum="ABC")
+    monkeypatch.setattr(jobs, "DATA_DIR", root)
+    assert [row["id"] for row in jobs.list_jobs()] == ["job_new"]

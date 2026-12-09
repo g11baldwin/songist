@@ -99,6 +99,15 @@ input {
   font-size: 14px;
 }
 
+.drop.compact {
+  padding: 18px 24px;
+  margin-bottom: 16px;
+}
+
+.drop.compact h2 {
+  font-size: 16px;
+}
+
 .file-input {
   display: none;
 }
@@ -166,6 +175,28 @@ input {
   font-family: var(--mono);
   font-size: 11px;
   color: var(--muted);
+}
+
+.inbox-optional {
+  margin: 12px 0 20px;
+}
+
+.library-scroll {
+  --library-row: 3.5rem;
+  max-height: calc(5 * var(--library-row));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: 12px 0 8px;
+}
+
+.library-scroll ul {
+  margin: 0;
+}
+
+.library-scroll li {
+  height: var(--library-row);
+  min-height: var(--library-row);
+  box-sizing: border-box;
 }
 
 .play {
