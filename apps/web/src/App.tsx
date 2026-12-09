@@ -4,6 +4,7 @@ import {
   audioUrl,
   createJob,
   createJobFromInbox,
+  deleteJob,
   getInbox,
   getJob,
   listJobs,
@@ -138,6 +139,8 @@ export default function App() {
   const [followPlayGraph, setFollowPlayGraph] = useState(true);
   const [chordDetail, setChordDetail] = useState<ChordDetail>("less");
   const [restoring, setRestoring] = useState(() => Boolean(resolveRestoreJobId()));
+  const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
+  const [removingId, setRemovingId] = useState<string | null>(null);
   const discardJobRef = useRef(false);
 
   const dropMissingJob = useCallback(() => {
@@ -270,9 +273,53 @@ export default function App() {
 
   const openPast = useCallback(
     async (id: string) => {
+      setConfirmRemoveId(null);
       await beginJob(() => getJob(id));
     },
     [beginJob],
+  );
+
+  const refreshLibrary = useCallback(async () => {
+    const next = await listJobs();
+    setLibrary({ ...next, jobs: uniqueJobSummaries(next.jobs ?? []) });
+  }, []);
+
+  const removePast = useCallback(
+    async (id: string) => {
+      setRemovingId(id);
+      setError(null);
+      try {
+        await deleteJob(id);
+        setConfirmRemoveId(null);
+        if (job?.id === id) {
+          discardJobRef.current = true;
+          forgetLastJob();
+          syncJobUrl(null);
+          audioRef.current?.pause();
+          if (audioRef.current) audioRef.current.removeAttribute("src");
+          stemsRef.current?.pause();
+          setPlaying(false);
+          setJob(null);
+        }
+        await refreshLibrary();
+      } catch (err) {
+        if (isMissingJobError(err)) {
+          setConfirmRemoveId(null);
+          if (job?.id === id) {
+            discardJobRef.current = true;
+            forgetLastJob();
+            syncJobUrl(null);
+            setJob(null);
+          }
+          await refreshLibrary().catch(() => undefined);
+          return;
+        }
+        setError(err instanceof Error ? err.message : "Could not remove that analysis");
+      } finally {
+        setRemovingId(null);
+      }
+    },
+    [job?.id, refreshLibrary],
   );
 
   useEffect(() => {
@@ -565,22 +612,62 @@ export default function App() {
                   <div>
                     <strong>{row.filename}</strong>
                     <span>
-                      {row.status}
-                      {row.durationSec != null ? ` · ${fmtTime(row.durationSec)}` : ""}
+                      {confirmRemoveId === row.id
+                        ? "Remove from this computer?"
+                        : `${row.status}${row.durationSec != null ? ` · ${fmtTime(row.durationSec)}` : ""}`}
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    className="upload"
-                    disabled={busy || analyzing || restoring || job?.id === row.id}
-                    onClick={() => void openPast(row.id)}
-                  >
-                    {job?.id === row.id ? "This one" : "Open"}
-                  </button>
+                  <div className="library-actions">
+                    {confirmRemoveId === row.id ? (
+                      <>
+                        <button
+                          type="button"
+                          className="upload ghost"
+                          disabled={removingId === row.id}
+                          onClick={() => setConfirmRemoveId(null)}
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          className="upload danger"
+                          disabled={removingId === row.id}
+                          onClick={() => void removePast(row.id)}
+                        >
+                          {removingId === row.id ? "Removing…" : "Remove"}
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          className="upload"
+                          disabled={busy || analyzing || restoring || job?.id === row.id}
+                          onClick={() => void openPast(row.id)}
+                        >
+                          {job?.id === row.id ? "This one" : "Open"}
+                        </button>
+                        <button
+                          type="button"
+                          className="upload ghost"
+                          disabled={busy || analyzing || restoring || removingId != null}
+                          onClick={() => setConfirmRemoveId(row.id)}
+                        >
+                          Remove
+                        </button>
+                      </>
+                    )}
+                  </div>
                 </li>
               ))}
             </ul>
           </div>
+        )}
+        {(library?.jobs ?? []).length > 0 && (
+          <p className="hint">
+            Remove deletes that analysis folder on this computer, after you confirm. Cancel leaves
+            the row. The list still shows the newest five, then scrolls.
+          </p>
         )}
       </section>
 

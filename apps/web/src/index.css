@@ -199,6 +199,31 @@ input {
   box-sizing: border-box;
 }
 
+.inbox li .library-actions {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: nowrap;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.library-actions .upload {
+  padding: 6px 12px;
+  font-size: 12px;
+}
+
+.upload.ghost {
+  border-color: var(--line);
+  color: var(--muted);
+}
+
+.upload.danger {
+  border-color: color-mix(in srgb, var(--danger) 55%, transparent);
+  color: var(--danger);
+}
+
 .play {
   width: 40px;
   height: 40px;

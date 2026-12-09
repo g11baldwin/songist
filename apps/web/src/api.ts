@@ -49,6 +49,12 @@ export async function listJobs(): Promise<JobLibrary> {
   return res.json();
 }
 
+export async function deleteJob(id: string): Promise<void> {
+  const res = await fetch(`/api/jobs/${encodeURIComponent(id)}`, { method: "DELETE" });
+  if (res.status === 404) throw new JobNotFoundError(id);
+  if (!res.ok) throw new Error(await readError(res));
+}
+
 export function audioUrl(id: string): string {
   return `/api/jobs/${id}/audio`;
 }
