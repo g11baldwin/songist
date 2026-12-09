@@ -2,6 +2,8 @@ export const MIN_ZOOM = 1;
 export const MAX_ZOOM = 128;
 export const MIN_WINDOW_SEC = 1.5;
 
+export type TimeWindow = { start: number; end: number };
+
 export function maxZoomFor(durationSec: number): number {
   if (!Number.isFinite(durationSec) || durationSec <= MIN_WINDOW_SEC) return MIN_ZOOM;
   return Math.min(MAX_ZOOM, durationSec / MIN_WINDOW_SEC);
@@ -25,7 +27,65 @@ export function zoomAround(
   return { zoom: next, pan: nextPan };
 }
 
-export function visibleRange(zoom: number, pan: number, durationSec: number): { start: number; end: number } {
+export function visibleRange(zoom: number, pan: number, durationSec: number): TimeWindow {
   const start = pan * durationSec;
   return { start, end: start + durationSec / zoom };
+}
+
+export function fmtWindow(sec: number): string {
+  const clamped = Math.max(0, sec);
+  const m = Math.floor(clamped / 60);
+  const s = clamped % 60;
+  const whole = Math.floor(s);
+  const tenth = Math.floor((s - whole) * 10);
+  return `${m}:${whole.toString().padStart(2, "0")}.${tenth}`;
+}
+
+/** Place a timed segment in the visible spectrogram window. Null if fully outside. */
+export function laneBox(
+  startSec: number,
+  endSec: number,
+  viewStart: number,
+  viewEnd: number,
+): { leftPct: number; widthPct: number } | null {
+  const span = viewEnd - viewStart;
+  if (!(span > 0)) return null;
+  const start = Math.max(startSec, viewStart);
+  const end = Math.min(endSec, viewEnd);
+  if (end <= start) return null;
+  return {
+    leftPct: ((start - viewStart) / span) * 100,
+    widthPct: ((end - start) / span) * 100,
+  };
+}
+
+export function playheadPctInWindow(
+  timeSec: number,
+  viewStart: number,
+  viewEnd: number,
+): number | null {
+  const span = viewEnd - viewStart;
+  if (!(span > 0)) return null;
+  if (timeSec < viewStart || timeSec > viewEnd) return null;
+  return ((timeSec - viewStart) / span) * 100;
+}
+
+/** Map a 0–1 click along a lane to song time in the current zoom/pan window. */
+export function timeAtRatio(ratio: number, zoom: number, pan: number, durationSec: number): number {
+  const t = (pan + Math.min(1, Math.max(0, ratio)) / zoom) * durationSec;
+  return Math.min(Math.max(0, t), Math.max(0, durationSec));
+}
+
+export function windowTicks(viewStart: number, viewEnd: number, targetCount = 6): number[] {
+  const span = viewEnd - viewStart;
+  if (!(span > 0)) return [];
+  const raw = span / Math.max(1, targetCount);
+  const pow = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 5, 10].map((n) => n * pow).find((n) => n >= raw) ?? pow * 10;
+  const first = Math.ceil((viewStart + step * 1e-6) / step) * step;
+  const ticks: number[] = [];
+  for (let t = first; t < viewEnd - step * 0.04; t += step) {
+    ticks.push(Number(t.toFixed(6)));
+  }
+  return ticks;
 }

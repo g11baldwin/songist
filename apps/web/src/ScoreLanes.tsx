@@ -1,0 +1,220 @@
+import { useEffect, useRef, type PointerEvent } from "react";
+import {
+  clampPan,
+  fmtWindow,
+  laneBox,
+  maxZoomFor,
+  playheadPctInWindow,
+  timeAtRatio,
+  visibleRange,
+  windowTicks,
+  zoomAround,
+} from "./freqZoom";
+import { lineAtTime } from "./LyricsPanel";
+import type { ChordSegment, LyricLine, ModuleStatus } from "./types";
+
+const PITCH_CLASSES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+
+function chordFill(root: string | null, quality: string): string {
+  if (!root || quality === "none") return "rgba(241, 235, 224, 0.08)";
+  const i = Math.max(0, PITCH_CLASSES.indexOf(root));
+  const hue = (i * 30 + (quality === "min" ? 14 : 0)) % 360;
+  const sat = quality === "dim" ? 22 : quality === "min" ? 34 : 44;
+  return `hsl(${hue} ${sat}% 32%)`;
+}
+
+function chordAtTime(segments: ChordSegment[], time: number): ChordSegment | null {
+  if (!segments.length) return null;
+  const hit = segments.find((seg) => time >= seg.startSec && time < seg.endSec);
+  if (hit) return hit;
+  return segments[segments.length - 1];
+}
+
+function lyricHint(status: ModuleStatus | undefined, current: LyricLine | null): string {
+  if (status === "running") return "Transcribing sung words…";
+  if (status === "skipped") return "No singing on this mix";
+  if (status === "failed") return "Lyrics failed";
+  if (current?.text) return current.text;
+  if (status === "complete") return "—";
+  return "Lyrics after the vocal stem";
+}
+
+type Props = {
+  chords: ChordSegment[];
+  lyrics: LyricLine[];
+  lyricsStatus?: ModuleStatus;
+  ready: boolean;
+  durationSec: number;
+  currentTime: number;
+  zoom: number;
+  pan: number;
+  onSeek: (time: number) => void;
+  onZoomPan: (next: { zoom: number; pan: number }) => void;
+};
+
+export default function ScoreLanes({
+  chords,
+  lyrics,
+  lyricsStatus,
+  ready,
+  durationSec,
+  currentTime,
+  zoom,
+  pan,
+  onSeek,
+  onZoomPan,
+}: Props) {
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const zoomRef = useRef(zoom);
+  const panRef = useRef(pan);
+  const durationRef = useRef(durationSec);
+  const onZoomPanRef = useRef(onZoomPan);
+  const drag = useRef<{ x: number; pan: number; moved: boolean } | null>(null);
+  zoomRef.current = zoom;
+  panRef.current = pan;
+  durationRef.current = durationSec;
+  onZoomPanRef.current = onZoomPan;
+
+  const view = visibleRange(zoom, pan, durationSec);
+  const ticks = windowTicks(view.start, view.end);
+  const playheadPct = playheadPctInWindow(currentTime, view.start, view.end);
+  const currentChord = chordAtTime(chords, currentTime);
+  const currentLyric = lineAtTime(lyrics, currentTime);
+  const nowLyric = lyricHint(lyricsStatus, currentLyric);
+
+  useEffect(() => {
+    const el = bodyRef.current;
+    if (!el) return;
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const rect = el.getBoundingClientRect();
+      const pivot = (event.clientX - rect.left) / Math.max(1, rect.width);
+      onZoomPanRef.current(
+        zoomAround(
+          zoomRef.current,
+          panRef.current,
+          event.deltaY < 0 ? 1.18 : 1 / 1.18,
+          pivot,
+          maxZoomFor(durationRef.current),
+        ),
+      );
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
+
+  const seekFromEvent = (clientX: number, el: HTMLElement) => {
+    const rect = el.getBoundingClientRect();
+    const ratio = (clientX - rect.left) / Math.max(1, rect.width);
+    onSeek(timeAtRatio(ratio, zoom, pan, durationSec));
+  };
+
+  const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    (event.currentTarget as HTMLDivElement).setPointerCapture(event.pointerId);
+    drag.current = { x: event.clientX, pan, moved: false };
+  };
+
+  const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    if (!drag.current) return;
+    const dx = event.clientX - drag.current.x;
+    if (Math.abs(dx) > 3) drag.current.moved = true;
+    onZoomPan({
+      zoom,
+      pan: clampPan(zoom, drag.current.pan - dx / ((event.currentTarget.clientWidth || 1) * zoom)),
+    });
+  };
+
+  const onPointerUp = (event: PointerEvent<HTMLDivElement>) => {
+    const info = drag.current;
+    drag.current = null;
+    if (!info || info.moved) return;
+    seekFromEvent(event.clientX, event.currentTarget);
+  };
+
+  return (
+    <div className="score">
+      <div className="score-now" aria-live="polite">
+        <div className="score-now-chord" title={currentChord?.label ?? "No chord"}>
+          {currentChord?.label ?? "—"}
+        </div>
+        <div className="score-now-lyric" title={nowLyric}>
+          {nowLyric}
+        </div>
+        <div className="score-now-window">
+          {durationSec
+            ? `${fmtWindow(view.start)}–${fmtWindow(view.end)} · ${zoom.toFixed(1)}×`
+            : ""}
+        </div>
+      </div>
+      <div
+        className="score-body"
+        ref={bodyRef}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+      >
+        <div className="score-ruler" aria-hidden="true">
+          {ticks.map((t) => {
+            const box = laneBox(t, t + 1e-6, view.start, view.end);
+            if (!box) return null;
+            return (
+              <span key={t} className="score-tick" style={{ left: `${box.leftPct}%` }}>
+                {fmtWindow(t)}
+              </span>
+            );
+          })}
+        </div>
+        <div className="score-lane chord-lane">
+          <span className="score-lane-tag">Chords</span>
+          {ready &&
+            chords.map((seg, i) => {
+              const box = laneBox(seg.startSec, seg.endSec, view.start, view.end);
+              if (!box) return null;
+              const active = currentChord === seg;
+              return (
+                <div
+                  key={`${seg.startSec}-${seg.label}-${i}`}
+                  className={`chord-seg${active ? " active" : ""}`}
+                  title={`${seg.label} · ${seg.startSec.toFixed(1)}s–${seg.endSec.toFixed(1)}s · ${Math.round(seg.confidence * 100)}%`}
+                  style={{
+                    left: `${box.leftPct}%`,
+                    width: `${Math.max(box.widthPct, 0.35)}%`,
+                    background: chordFill(seg.root, seg.quality),
+                  }}
+                >
+                  {box.widthPct > 4 ? seg.label : ""}
+                </div>
+              );
+            })}
+        </div>
+        <div className="score-lane lyric-lane">
+          <span className="score-lane-tag">Lyrics</span>
+          {ready &&
+            lyrics.map((line, i) => {
+              const start = Math.max(0, line.startSec);
+              const end = Math.max(start, Math.min(line.endSec, durationSec || line.endSec));
+              const box = laneBox(start, end, view.start, view.end);
+              if (!box) return null;
+              const active = currentLyric === line;
+              return (
+                <div
+                  key={`${line.startSec}-${line.text}-${i}`}
+                  className={`lyric-seg${active ? " active" : ""}`}
+                  title={`${line.text} · ${line.startSec.toFixed(1)}s–${line.endSec.toFixed(1)}s`}
+                  style={{
+                    left: `${box.leftPct}%`,
+                    width: `${Math.max(box.widthPct, 0.45)}%`,
+                  }}
+                >
+                  {box.widthPct > 6 ? line.text : ""}
+                </div>
+              );
+            })}
+        </div>
+        {playheadPct != null && (
+          <div className="playhead score-playhead" style={{ left: `${playheadPct}%` }} />
+        )}
+      </div>
+    </div>
+  );
+}

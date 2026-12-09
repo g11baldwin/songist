@@ -3,7 +3,7 @@ import { surfaceUrl } from "./api";
 import FreqSurface from "./FreqSurface";
 import type { FreqProbe } from "./FreqSurface";
 import { STEM_COLOR } from "./StemsPanel";
-import { clampPan, maxZoomFor, MIN_ZOOM, visibleRange, zoomAround } from "./freqZoom";
+import { clampPan, fmtWindow, maxZoomFor, MIN_ZOOM, visibleRange, zoomAround } from "./freqZoom";
 import type { GraphView } from "./stemGraph";
 import type { FrequencyPayload, StemFrequencyPayload, StemName } from "./types";
 
@@ -18,18 +18,12 @@ type Props = {
   playing?: boolean;
   beats: number[];
   listenStem: StemName | null;
+  zoom: number;
+  pan: number;
+  onZoomPan: (next: { zoom: number; pan: number }) => void;
   onSeek: (time: number) => void;
   onNeedJob: () => void;
 };
-
-function fmtWindow(sec: number): string {
-  const clamped = Math.max(0, sec);
-  const m = Math.floor(clamped / 60);
-  const s = clamped % 60;
-  const whole = Math.floor(s);
-  const tenth = Math.floor((s - whole) * 10);
-  return `${m}:${whole.toString().padStart(2, "0")}.${tenth}`;
-}
 
 function hzLabel(hz: number): string {
   if (hz >= 1000) {
@@ -81,13 +75,14 @@ export default function FreqView({
   playing = false,
   beats,
   listenStem,
+  zoom,
+  pan,
+  onZoomPan,
   onSeek,
   onNeedJob,
 }: Props) {
   const viewRef = useRef<HTMLDivElement | null>(null);
   const [mode, setMode] = useState<"3d" | "2d">("3d");
-  const [zoom, setZoom] = useState(1);
-  const [pan, setPan] = useState(0);
   const [yaw, setYaw] = useState(0.32);
   const [pitch, setPitch] = useState(0.58);
   const [dragMode, setDragMode] = useState<"rotate" | "pan">("rotate");
@@ -101,14 +96,14 @@ export default function FreqView({
   const zoomRef = useRef(zoom);
   const panRef = useRef(pan);
   const durationRef = useRef(durationSec);
+  const onZoomPanRef = useRef(onZoomPan);
   zoomRef.current = zoom;
   panRef.current = pan;
   durationRef.current = durationSec;
+  onZoomPanRef.current = onZoomPan;
 
   const srcKey = view.mode === "mix" ? "mix" : view.stems.join("+");
   useEffect(() => {
-    setZoom(1);
-    setPan(0);
     setFreqCeil(8000);
   }, [jobId, srcKey]);
 
@@ -156,9 +151,9 @@ export default function FreqView({
     if (mode !== "3d" || !playing || !durationSec) return;
     const { start, end } = visibleRange(zoom, pan, durationSec);
     if (currentTime < start || currentTime > end) {
-      setPan(clampPan(zoom, currentTime / durationSec - 0.25 / zoom));
+      onZoomPan({ zoom, pan: clampPan(zoom, currentTime / durationSec - 0.25 / zoom) });
     }
-  }, [mode, playing, durationSec, currentTime, zoom, pan]);
+  }, [mode, playing, durationSec, currentTime, zoom, pan, onZoomPan]);
 
   const capZoom = maxZoomFor(durationSec);
 
@@ -203,9 +198,7 @@ export default function FreqView({
   }, [mode, ready, durationSec, zoom, pan, jobId, view]);
 
   const applyZoom = (factor: number, pivot = 0.5) => {
-    const next = zoomAround(zoom, pan, factor, pivot, capZoom);
-    setZoom(next.zoom);
-    setPan(next.pan);
+    onZoomPan(zoomAround(zoom, pan, factor, pivot, capZoom));
   };
 
   useEffect(() => {
@@ -236,8 +229,7 @@ export default function FreqView({
         pivot,
         maxZoomFor(durationRef.current),
       );
-      setZoom(next.zoom);
-      setPan(next.pan);
+      onZoomPanRef.current(next);
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
@@ -325,8 +317,7 @@ export default function FreqView({
           type="button"
           className="chip"
           onClick={() => {
-            setZoom(1);
-            setPan(0);
+            onZoomPan({ zoom: 1, pan: 0 });
             setYaw(0.32);
             setPitch(0.58);
           }}
@@ -355,7 +346,7 @@ export default function FreqView({
               disabled={!durationSec}
               onClick={() => {
                 const t = currentTime / durationSec;
-                setPan(clampPan(zoom, t - 0.3 / zoom));
+                onZoomPan({ zoom, pan: clampPan(zoom, t - 0.3 / zoom) });
               }}
             >
               Now
@@ -395,9 +386,9 @@ export default function FreqView({
             : ""}
           {mode === "3d"
             ? dragMode === "rotate"
-              ? " · drag rotate · drag gold now to scrub · click a peak for Hz / dB · Esc exits full"
-              : " · drag pan · drag gold now to scrub · click a peak for Hz / dB · Esc exits full"
-            : " · scroll zoom · click for Hz / dB"}
+              ? " · drag rotate · drag gold now to scrub · chords and lyrics follow this window"
+              : " · drag pan · drag gold now to scrub · chords and lyrics follow this window"
+            : " · scroll zoom · chords and lyrics follow this window"}
         </span>
       </div>
       {mode === "2d" && view.mode !== "stack" && (
@@ -433,7 +424,7 @@ export default function FreqView({
                 setYaw(nextYaw);
                 setPitch(nextPitch);
               }}
-              onPan={(next) => setPan(clampPan(zoom, next))}
+              onPan={(next) => onZoomPan({ zoom, pan: clampPan(zoom, next) })}
               onProbe={setHover}
               onPin={setPinned}
             />
@@ -462,7 +453,10 @@ export default function FreqView({
                     }
                     const dx = event.clientX - drag.current.x;
                     if (Math.abs(dx) > 3) drag.current.moved = true;
-                    setPan(clampPan(zoom, drag.current.pan - dx / ((event.currentTarget.clientWidth || 1) * zoom)));
+                    onZoomPan({
+                      zoom,
+                      pan: clampPan(zoom, drag.current.pan - dx / ((event.currentTarget.clientWidth || 1) * zoom)),
+                    });
                   }}
                   onPointerUp={(event) => {
                     const info = drag.current;
@@ -507,7 +501,10 @@ export default function FreqView({
               }
               const dx = event.clientX - drag.current.x;
               if (Math.abs(dx) > 3) drag.current.moved = true;
-              setPan(clampPan(zoom, drag.current.pan - dx / ((event.currentTarget.clientWidth || 1) * zoom)));
+              onZoomPan({
+                zoom,
+                pan: clampPan(zoom, drag.current.pan - dx / ((event.currentTarget.clientWidth || 1) * zoom)),
+              });
             }}
             onPointerUp={(event) => {
               const info = drag.current;
