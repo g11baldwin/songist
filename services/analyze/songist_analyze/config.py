@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 ENGINE_VERSION = "0.2.0"
@@ -13,10 +14,29 @@ ANALYSIS_SAMPLE_RATE = 44100
 ROOT_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT_DIR / "data" / "jobs"
 FIXTURES_DIR = ROOT_DIR / "fixtures"
-PROJECT_UPLOADS = Path(
+# Try Live project media. Only used if that folder already exists; never created here.
+_TRY_LIVE_UPLOADS = Path(
     "/cursor/stores/bc-644e54a2-d94c-4379-ae4f-cd8684fd374f/media/uploads"
 )
-INBOX_DIR = Path.home() / "Songist-Uploads"
+
+
+def inbox_dir() -> Path:
+    raw = os.environ.get("SONGIST_INBOX", "").strip()
+    if raw:
+        return Path(raw).expanduser()
+    return Path.home() / "Songist-Uploads"
+
+
+def project_uploads() -> Path | None:
+    """Optional extra drop folder. Missing paths are ignored so a Mac install does not mkdir /cursor."""
+    raw = os.environ.get("SONGIST_PROJECT_UPLOADS", "").strip()
+    if raw:
+        path = Path(raw).expanduser()
+        return path if path.is_dir() else None
+    if _TRY_LIVE_UPLOADS.is_dir():
+        return _TRY_LIVE_UPLOADS
+    return None
+
 
 FFT_SIZE = 2048
 HOP_LENGTH = 512

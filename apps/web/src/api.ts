@@ -86,6 +86,7 @@ export type InboxTrack = {
 export type Inbox = {
   dropPath: string;
   inboxPath: string;
+  dataPath?: string;
   tracks: InboxTrack[];
 };
 

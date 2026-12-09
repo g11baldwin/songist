@@ -8,7 +8,7 @@ The chord timeline is a CPU chroma estimate (major/minor triads). It will swap r
 
 ## Run locally
 
-Do this **on your computer**, in your own Chrome (or Safari). Try Live is a picture of a VM: it has no speakers, and Download stays in that VM’s `~/Downloads`.
+Do this **on your computer**, in your own Chrome (or Safari). **Open file** or drag-and-drop a mix from your disk — the same picker you use in any web app. Jobs stay in `services/analyze/data/jobs` on the machine running the API. Try Live is a picture of a VM: it has no speakers, and a browser Download stays in that VM’s `~/Downloads`, not on your Mac.
 
 Slice A (stems) is on `main`. For the chord timeline, use this branch:
 
@@ -46,13 +46,11 @@ npm install
 npm run dev
 ```
 
-Open [http://127.0.0.1:5173](http://127.0.0.1:5173). The Vite dev server proxies `/api` to the FastAPI process on port 8000.
+Open [http://127.0.0.1:5173](http://127.0.0.1:5173) in a browser on this computer. The Vite dev server proxies `/api` to the FastAPI process on port 8000. Choose a file from your disk (or drop it on the page). Optional: copy audio into `~/Songist-Uploads` and it will list in the app.
 
 Whisper weights live outside git (`services/analyze/models/whisper/base.pt`, ~140MB). Capture lyrics uses that file and does not need HTTPS once it is there. `WHISPER_CACHE` is a folder of `.pt` files; `SONGIST_WHISPER_MODEL` is a single checkpoint. If download fails with `CERTIFICATE_VERIFY_FAILED` (self-signed in the chain), copy `base.pt` into the cache or run `scripts/fetch_whisper_model.py` with `SONGIST_SSL_CA_FILE` pointing at your private CA. That env var applies only to the Whisper fetch, not to Python globally. Do not set `PYTHONHTTPSVERIFY=0`.
 
 Fast analysis finishes without waiting on Demucs. On a CUDA GPU, stems start on their own worker after the fast path. On CPU the UI warns that separation often takes 5–20 minutes for a real mix and lets you skip. Six-stem (guitar + piano) is a second, slower Demucs model — request it from the stems card. Failures stay `failed` / `skipped`; stems are never faked.
-
-On Try Live, drop a song into the Project folder `media/uploads/` (full path `/cursor/stores/bc-644e54a2-d94c-4379-ae4f-cd8684fd374f/media/uploads`). The app copies it to `/home/ubuntu/Songist-Uploads` and lists it. **Open file on this VM** uses the browser file picker on that same inbox.
 
 A known-tempo fixture lives at `services/analyze/fixtures/c-major-120bpm.wav` (120 BPM, C major, stereo). Generate it with:
 
@@ -64,7 +62,7 @@ cd services/analyze
 Stem metrics (no Demucs) from `services/analyze`:
 
 ```bash
-PYTHONPATH=. .venv/bin/python -m pytest tests/test_stem_metrics.py tests/test_other_labels.py tests/test_chords.py tests/test_tab.py tests/test_tempo.py tests/test_lyrics.py tests/test_whisper_weights.py
+PYTHONPATH=. .venv/bin/python -m pytest tests/test_inbox.py tests/test_stem_metrics.py tests/test_other_labels.py tests/test_chords.py tests/test_tab.py tests/test_tempo.py tests/test_lyrics.py tests/test_whisper_weights.py
 ```
 
 ## Out of this slice

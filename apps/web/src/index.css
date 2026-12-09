@@ -168,6 +168,10 @@ input {
   color: var(--muted);
 }
 
+.inbox-optional {
+  margin: 12px 0 20px;
+}
+
 .play {
   width: 40px;
   height: 40px;

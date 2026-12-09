@@ -466,7 +466,7 @@ export default function App() {
           onClick={() => fileRef.current?.click()}
           disabled={busy || analyzing || restoring}
         >
-          Open file on this VM
+          Open file
         </button>
         <input
           ref={fileRef}
@@ -497,25 +497,26 @@ export default function App() {
           }}
           onClick={() => fileRef.current?.click()}
         >
-          <h2>Open a file on this VM</h2>
-          <p>wav · flac · mp3 · m4a · ogg · aac · up to 8 minutes · Try Live file picker</p>
+          <h2>Drop a mix from this computer</h2>
+          <p>wav · flac · mp3 · m4a · ogg · aac · up to 8 minutes · click or drag-and-drop</p>
         </div>
       )}
 
-      <section className="inbox">
-        <header>
-          <h3>Tracks on this VM</h3>
-          {inbox && <span className="path">{inbox.inboxPath}</span>}
-        </header>
-        <p className="hint">
-          Drop a song into the Project folder{" "}
-          <code>{inbox?.dropPath ?? "/cursor/stores/bc-644e54a2-d94c-4379-ae4f-cd8684fd374f/media/uploads"}</code>
-          . It is copied here and listed below. Or use <strong>Open file on this VM</strong> and pick it from{" "}
-          <code>{inbox?.inboxPath ?? "~/Songist-Uploads"}</code>.
-        </p>
-        {(inbox?.tracks ?? []).length === 0 ? (
-          <p className="hint">No audio in the inbox yet.</p>
-        ) : (
+      {(inbox?.tracks ?? []).length > 0 ? (
+        <section className="inbox">
+          <header>
+            <h3>On this computer</h3>
+            {inbox && <span className="path">{inbox.inboxPath}</span>}
+          </header>
+          <p className="hint">
+            These files are already on this machine in <code>{inbox?.inboxPath}</code>
+            {inbox?.dataPath ? (
+              <>
+                . Analysis jobs stay in <code>{inbox.dataPath}</code>
+              </>
+            ) : null}
+            .
+          </p>
           <ul>
             {(inbox?.tracks ?? []).map((track) => (
               <li key={track.filename}>
@@ -534,8 +535,17 @@ export default function App() {
               </li>
             ))}
           </ul>
-        )}
-      </section>
+        </section>
+      ) : (
+        !job &&
+        !restoring && (
+          <p className="hint inbox-optional">
+            Optional: copy audio into <code>{inbox?.inboxPath ?? "~/Songist-Uploads"}</code> and it
+            will list here. Jobs stay in{" "}
+            <code>{inbox?.dataPath ?? "services/analyze/data/jobs"}</code> on this machine.
+          </p>
+        )
+      )}
 
       {error && <div className="error">{error}</div>}
       {restoring && !job && <div className="status">Restoring last analysis…</div>}
