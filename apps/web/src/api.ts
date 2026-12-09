@@ -1,3 +1,4 @@
+import { JobNotFoundError } from "./lastJob";
 import type { AnalysisJob } from "./types";
 
 async function readError(res: Response): Promise<string> {
@@ -22,7 +23,8 @@ export async function createJob(file: File): Promise<AnalysisJob> {
 }
 
 export async function getJob(id: string): Promise<AnalysisJob> {
-  const res = await fetch(`/api/jobs/${id}`);
+  const res = await fetch(`/api/jobs/${id}`, { cache: "no-store" });
+  if (res.status === 404) throw new JobNotFoundError(id);
   if (!res.ok) throw new Error(await readError(res));
   return res.json();
 }
