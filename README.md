@@ -30,6 +30,11 @@ pip install -r requirements.txt
 # Optional stems (heavy). CPU torch wheel if you have no CUDA:
 pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
 pip install -r requirements-stems.txt
+# Whisper weights (~140MB). Copy base.pt here if HTTPS verify fails on your network:
+#   services/analyze/models/whisper/base.pt
+# or:  WHISPER_CACHE=/path/to/folder   SONGIST_WHISPER_MODEL=/path/to/base.pt
+# Fetch (scoped CA: SONGIST_SSL_CA_FILE=/path/to/corp-root.pem):
+#   .venv/bin/python scripts/fetch_whisper_model.py
 .venv/bin/python -m uvicorn songist_analyze.main:app --host 127.0.0.1 --port 8000
 ```
 
@@ -42,6 +47,8 @@ npm run dev
 ```
 
 Open [http://127.0.0.1:5173](http://127.0.0.1:5173). The Vite dev server proxies `/api` to the FastAPI process on port 8000.
+
+Whisper weights live outside git (`services/analyze/models/whisper/base.pt`, ~140MB). Capture lyrics uses that file and does not need HTTPS once it is there. `WHISPER_CACHE` is a folder of `.pt` files; `SONGIST_WHISPER_MODEL` is a single checkpoint. If download fails with `CERTIFICATE_VERIFY_FAILED` (self-signed in the chain), copy `base.pt` into the cache or run `scripts/fetch_whisper_model.py` with `SONGIST_SSL_CA_FILE` pointing at your private CA. That env var applies only to the Whisper fetch, not to Python globally. Do not set `PYTHONHTTPSVERIFY=0`.
 
 Fast analysis finishes without waiting on Demucs. On a CUDA GPU, stems start on their own worker after the fast path. On CPU the UI warns that separation often takes 5–20 minutes for a real mix and lets you skip. Six-stem (guitar + piano) is a second, slower Demucs model — request it from the stems card. Failures stay `failed` / `skipped`; stems are never faked.
 
@@ -57,7 +64,7 @@ cd services/analyze
 Stem metrics (no Demucs) from `services/analyze`:
 
 ```bash
-PYTHONPATH=. .venv/bin/python -m pytest tests/test_stem_metrics.py tests/test_other_labels.py tests/test_chords.py tests/test_tab.py tests/test_tempo.py tests/test_lyrics.py
+PYTHONPATH=. .venv/bin/python -m pytest tests/test_stem_metrics.py tests/test_other_labels.py tests/test_chords.py tests/test_tab.py tests/test_tempo.py tests/test_lyrics.py tests/test_whisper_weights.py
 ```
 
 ## Out of this slice

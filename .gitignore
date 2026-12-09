@@ -10,3 +10,4 @@ data/
 .DS_Store
 apps/web/.vite/
 services/analyze/data/
+services/analyze/models/
