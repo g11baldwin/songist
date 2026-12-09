@@ -201,6 +201,16 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
       const next =
         kind === "skip" ? await skipStems(job.id) : await startStems(job.id, kind === "six" ? "htdemucs_6s" : "htdemucs");
       onJob(next);
+      if (kind === "six") {
+        const stemsNext = next.analyses.stems;
+        const started =
+          stemsNext?.status === "running" || stemsNext?.payload?.model === "htdemucs_6s";
+        if (!started) {
+          throw new Error(
+            "6-stem did not start. Restart the analyze API (the Python uvicorn process) on this branch and press 6 stems again.",
+          );
+        }
+      }
     } catch (err) {
       onError(err instanceof Error ? err.message : "Stem request failed");
     } finally {

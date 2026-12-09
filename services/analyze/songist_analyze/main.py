@@ -21,7 +21,15 @@ from .config import (
 )
 from .decode import extension_ok
 from .inbox import list_tracks, resolve_track, sync_inbox
-from .jobs import analysis_path, job_dir, new_document, read_document, update_document, write_document
+from .jobs import (
+    analysis_path,
+    job_dir,
+    new_document,
+    read_document,
+    set_module_engine_status,
+    update_document,
+    write_document,
+)
 from .modules import frequency
 from .modules.stems import known_stem, normalize_stem_model, stems_runtime
 from .pipeline import skip_stems, start_stem_tab
@@ -198,7 +206,16 @@ def start_stems(job_id: str, model: str = "htdemucs") -> dict:
         )
 
     def stamp(current: dict) -> None:
+        for name in ("stems", "instrumentation", "vocals"):
+            module = dict(current["analyses"].get(name) or {})
+            module["status"] = "running"
+            module["error"] = None
+            current["analyses"][name] = module
+            set_module_engine_status(current, name, "running")
         current["analyses"]["stems"]["requestedModel"] = requested
+        engine = dict(current["analyses"]["stems"].get("engine") or {})
+        engine["name"] = requested
+        current["analyses"]["stems"]["engine"] = engine
 
     update_document(job_id, stamp)
     submit_stems(job_id)
