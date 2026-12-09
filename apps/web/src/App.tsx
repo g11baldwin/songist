@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { analysisJsonUrl, audioUrl, createJob, createJobFromInbox, getInbox, getJob, spectrogramUrl } from "./api";
 import type { Inbox } from "./api";
+import LyricsPanel, { LyricsSheet } from "./LyricsPanel";
 import StemsPanel from "./StemsPanel";
 import type { StemTransport } from "./StemsPanel";
 import { minChordDurationSec, simplifyChords } from "./chordDetail";
@@ -94,6 +95,10 @@ export default function App() {
   const tabsBusy = Boolean(
     job?.analyses.tabs?.status === "running" ||
       Object.values(job?.analyses.tabs?.payload?.stems ?? {}).some((stem) => stem?.status === "running"),
+  );
+  const lyricsBusy = Boolean(
+    job?.analyses.lyrics?.status === "running" ||
+      (job?.analyses.lyrics?.status === "pending" && job.analyses.stems?.status === "complete"),
   );
   const durationSec = duration || job?.audio.durationSec || 0;
 
@@ -221,7 +226,7 @@ export default function App() {
   useEffect(() => {
     if (!job) return;
     const fastBusy = job.status === "queued" || job.status === "running";
-    if (!fastBusy && !stemsBusy && !tabsBusy) return;
+    if (!fastBusy && !stemsBusy && !tabsBusy && !lyricsBusy) return;
     const id = job.id;
     let cancelled = false;
     const tick = async () => {
@@ -241,7 +246,7 @@ export default function App() {
       cancelled = true;
       window.clearInterval(handle);
     };
-  }, [job?.id, job?.status, stemsBusy, tabsBusy]);
+  }, [job?.id, job?.status, stemsBusy, tabsBusy, lyricsBusy]);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -347,6 +352,7 @@ export default function App() {
     }
     if (job.analyses.stems?.status === "running") return "Fast analysis complete · separating stems…";
     if (job.analyses.tabs?.status === "running") return "Estimating stem tab…";
+    if (job.analyses.lyrics?.status === "running") return "Transcribing sung lyrics…";
     if (job.status === "complete") return "Analysis complete";
     return "Queued…";
   }, [job]);
@@ -507,6 +513,16 @@ export default function App() {
               </button>
             </div>
           </div>
+          <LyricsPanel
+            job={job}
+            ready={ready}
+            currentTime={currentTime}
+            durationSec={durationSec}
+            playheadPct={playheadPct}
+            onSeekFrom={seekFrom}
+            onJob={setJob}
+            onError={setError}
+          />
           <div className="transport">
             <button
               className="play"
@@ -658,6 +674,8 @@ export default function App() {
         </article>
       )}
 
+      {job && <LyricsSheet job={job} currentTime={currentTime} />}
+
       {job && (
         <StemsPanel
           ref={stemsRef}
@@ -700,7 +718,8 @@ export default function App() {
       {!job && (
         <p className="idle-note">
           Fast analysis is CPU, including a chord timeline estimate. Four-stem Demucs is optional
-          and skippable; six-stem guitar and piano is on request.
+          and skippable; six-stem guitar and piano is on request. Sung lyrics are captured from the
+          vocal stem when singing is present.
         </p>
       )}
     </div>

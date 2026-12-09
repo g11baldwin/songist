@@ -69,6 +69,12 @@ export async function startStemTab(id: string, name: string): Promise<AnalysisJo
   return res.json();
 }
 
+export async function startLyrics(id: string): Promise<AnalysisJob> {
+  const res = await fetch(`/api/jobs/${id}/lyrics/start`, { method: "POST" });
+  if (!res.ok) throw new Error(await readError(res));
+  return res.json();
+}
+
 export type InboxTrack = {
   filename: string;
   bytes: number;
@@ -90,6 +96,12 @@ export type Health = {
     device: string;
     model: string;
     cpuSlow: boolean;
+    warning: string | null;
+  };
+  lyrics?: {
+    available: boolean;
+    device: string;
+    model: string;
     warning: string | null;
   };
 };

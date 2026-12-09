@@ -31,9 +31,10 @@ from .jobs import (
     write_document,
 )
 from .modules import frequency
+from .modules.lyrics import lyrics_runtime
 from .modules.stems import known_stem, normalize_stem_model, stems_runtime
-from .pipeline import skip_stems, start_stem_tab
-from .workers import shutdown_workers, submit_fast, submit_stems, submit_tab
+from .pipeline import skip_stems, start_lyrics, start_stem_tab
+from .workers import shutdown_workers, submit_fast, submit_lyrics, submit_stems, submit_tab
 
 CONTENT_TYPES = {
     ".wav": "audio/wav",
@@ -101,11 +102,13 @@ def _create_job_from_file(source: Path, filename: str) -> dict:
 @app.get("/health")
 def health() -> dict:
     runtime = stems_runtime()
+    lyrics = lyrics_runtime()
     return {
         "ok": True,
         "engine": "songist-analyze",
         "version": ENGINE_VERSION,
         "stems": runtime,
+        "lyrics": lyrics,
     }
 
 
@@ -219,6 +222,31 @@ def start_stems(job_id: str, model: str = "htdemucs") -> dict:
 
     update_document(job_id, stamp)
     submit_stems(job_id)
+    return read_document(job_id) or doc
+
+
+@app.post("/jobs/{job_id}/lyrics/start")
+def start_lyrics_endpoint(job_id: str) -> dict:
+    doc = read_document(job_id)
+    if doc is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+    lyrics = (doc.get("analyses") or {}).get("lyrics") or {}
+    if lyrics.get("status") in {"running", "complete"}:
+        return doc
+    stems = (doc.get("analyses") or {}).get("stems") or {}
+    if stems.get("status") != "complete":
+        raise HTTPException(status_code=409, detail="Stems have not finished")
+    vocals = (doc.get("analyses") or {}).get("vocals") or {}
+    if not (vocals.get("payload") or {}).get("present"):
+        raise HTTPException(status_code=409, detail="No singing detected on the vocal stem")
+    runtime = lyrics_runtime()
+    if not runtime["available"]:
+        raise HTTPException(
+            status_code=503,
+            detail=runtime["warning"] or "openai-whisper is not installed",
+        )
+    start_lyrics(job_id)
+    submit_lyrics(job_id)
     return read_document(job_id) or doc
 
 

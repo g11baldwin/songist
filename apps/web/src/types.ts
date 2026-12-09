@@ -124,6 +124,20 @@ export type VocalsPayload = {
   rmsDb: number;
 };
 
+export type LyricLine = {
+  startSec: number;
+  endSec: number;
+  text: string;
+};
+
+export type LyricsPayload = {
+  text: string;
+  language: string | null;
+  source: "vocals";
+  disclaimer: string;
+  lines: LyricLine[];
+};
+
 export type TabString = {
   label: string;
   openMidi: number;
@@ -196,7 +210,7 @@ export type AnalysisJob = {
     instrumentation: Module<InstrumentationPayload> | null;
     vocals: Module<VocalsPayload> | null;
     tabs: Module<TabsPayload> | null;
-    lyrics: null;
+    lyrics: Module<LyricsPayload> | null;
   };
 };
 

@@ -1,0 +1,159 @@
+from __future__ import annotations
+
+import threading
+from pathlib import Path
+from typing import Any, Callable
+
+import soundfile as sf
+
+from ..config import MODULE_VERSION
+
+DISCLAIMER = (
+    "Speech-to-text from the vocal stem, not a licensed lyric sheet. "
+    "Words, language, and timing will be wrong sometimes — especially stacked vocals."
+)
+
+WHISPER_MODEL_CPU = "base"
+WHISPER_MODEL_CUDA = "small"
+
+_model = None
+_model_name: str | None = None
+_model_lock = threading.Lock()
+
+
+def pending_lyrics_module() -> dict[str, Any]:
+    return {
+        "status": "pending",
+        "confidence": None,
+        "engine": {"name": "whisper", "version": MODULE_VERSION},
+        "payload": None,
+    }
+
+
+def skipped_lyrics_module(reason: str) -> dict[str, Any]:
+    return {
+        "status": "skipped",
+        "confidence": None,
+        "engine": {"name": "whisper", "version": MODULE_VERSION},
+        "payload": None,
+        "error": reason,
+    }
+
+
+def failed_lyrics_module(message: str) -> dict[str, Any]:
+    return {
+        "status": "failed",
+        "confidence": None,
+        "engine": {"name": "whisper", "version": MODULE_VERSION},
+        "payload": None,
+        "error": message,
+    }
+
+
+def lines_from_segments(segments: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    lines: list[dict[str, Any]] = []
+    for item in segments:
+        text = str(item.get("text") or "").strip()
+        if not text:
+            continue
+        start = float(item.get("start") or 0.0)
+        end = float(item.get("end") or start)
+        if end < start:
+            end = start
+        lines.append({"startSec": round(start, 3), "endSec": round(end, 3), "text": text})
+    return lines
+
+
+def lyrics_runtime() -> dict[str, Any]:
+    try:
+        import whisper  # noqa: F401  # type: ignore
+        available = True
+    except ImportError:
+        available = False
+    from .stems import stems_runtime
+
+    device = stems_runtime()["device"]
+    model = WHISPER_MODEL_CUDA if device == "cuda" else WHISPER_MODEL_CPU
+    return {
+        "available": available,
+        "device": device,
+        "model": model,
+        "warning": None
+        if available
+        else "openai-whisper is not installed. pip install -r requirements-stems.txt",
+    }
+
+
+def _load_whisper(device: str):
+    global _model, _model_name
+    name = WHISPER_MODEL_CUDA if device == "cuda" else WHISPER_MODEL_CPU
+    with _model_lock:
+        if _model is not None and _model_name == name:
+            return _model, name
+        try:
+            import whisper  # type: ignore
+        except ImportError as exc:
+            raise RuntimeError(
+                "openai-whisper is not installed. pip install -r requirements-stems.txt"
+            ) from exc
+
+        _model = whisper.load_model(name, device=device)
+        _model_name = name
+        return _model, name
+
+
+def transcribe_vocal_wav(
+    path: Path,
+    device: str,
+    transcribe_fn: Callable[..., dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    if transcribe_fn is None:
+        model, model_name = _load_whisper(device)
+        result = model.transcribe(
+            str(path),
+            word_timestamps=False,
+            condition_on_previous_text=False,
+            fp16=device == "cuda",
+        )
+    else:
+        model_name = "test"
+        result = transcribe_fn(str(path))
+
+    raw_segments = list(result.get("segments") or [])
+    lines = lines_from_segments(raw_segments)
+    try:
+        duration = float(sf.info(str(path)).duration)
+    except Exception:
+        duration = 0.0
+    if duration > 0:
+        for line in lines:
+            line["endSec"] = min(line["endSec"], round(duration, 3))
+            line["startSec"] = min(max(0.0, line["startSec"]), line["endSec"])
+    text = str(result.get("text") or "").strip()
+    if not text:
+        text = " ".join(line["text"] for line in lines).strip()
+    language = result.get("language") or None
+    avg_logprob = [
+        float(seg["avg_logprob"])
+        for seg in raw_segments
+        if isinstance(seg, dict) and isinstance(seg.get("avg_logprob"), (int, float))
+    ]
+    if avg_logprob:
+        # Whisper logprobs are typically around -0.2 to -1.2 for decent speech.
+        mean = sum(avg_logprob) / len(avg_logprob)
+        confidence = round(float(min(0.92, max(0.35, 0.55 + mean * 0.2))), 3)
+    else:
+        confidence = 0.55 if lines else 0.2
+    return {
+        "status": "complete",
+        "confidence": confidence,
+        "engine": {"name": model_name, "version": MODULE_VERSION, "device": device},
+        "payload": {
+            "text": text,
+            "language": language,
+            "source": "vocals",
+            "disclaimer": DISCLAIMER,
+            "lines": lines,
+        },
+        "error": None,
+    }

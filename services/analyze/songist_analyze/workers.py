@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 fast_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="songist-fast")
 stems_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="songist-stems")
 tab_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="songist-tab")
+lyrics_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="songist-lyrics")
 
 
 def submit_fast(job_id: str, original_path) -> None:
@@ -27,7 +28,14 @@ def submit_tab(job_id: str, name: str) -> None:
     tab_executor.submit(run_stem_tab, job_id, name)
 
 
+def submit_lyrics(job_id: str) -> None:
+    from .pipeline import run_lyrics_job
+
+    lyrics_executor.submit(run_lyrics_job, job_id)
+
+
 def shutdown_workers() -> None:
     fast_executor.shutdown(wait=False)
     stems_executor.shutdown(wait=False)
     tab_executor.shutdown(wait=False)
+    lyrics_executor.shutdown(wait=False)

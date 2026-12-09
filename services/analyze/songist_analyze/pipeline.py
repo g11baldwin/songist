@@ -9,6 +9,7 @@ from .config import ANALYSIS_SAMPLE_RATE
 from .decode import DecodeError, decode_to_pcm, ensure_duration, probe, sha256_file
 from .jobs import job_dir, read_document, set_module_engine_status, update_document
 from .modules import chords, frequency, key, loudness, stereo, tempo
+from .modules import lyrics as lyrics_mod
 from .modules import stems as stems_mod
 from .modules import tab as tab_mod
 
@@ -169,8 +170,57 @@ def skip_stems(job_id: str, reason: str = "Skipped by user") -> dict:
         if stems.get("status") in {"complete", "running"}:
             return
         _apply_stem_bundle(doc, stems_mod.skipped_stems_modules(reason))
+        _skip_lyrics_if_open(doc, "Stems were skipped")
 
     return update_document(job_id, mutator)
+
+
+def _skip_lyrics_if_open(doc: dict, reason: str) -> None:
+    lyrics = doc["analyses"].get("lyrics") or {}
+    if lyrics.get("status") in {"complete", "running"}:
+        return
+    doc["analyses"]["lyrics"] = lyrics_mod.skipped_lyrics_module(reason)
+    set_module_engine_status(doc, "lyrics", "skipped")
+
+
+def _prepare_lyrics_after_vocals(doc: dict, vocals: dict) -> None:
+    lyrics = doc["analyses"].get("lyrics") or lyrics_mod.pending_lyrics_module()
+    if lyrics.get("status") in {"complete", "running"}:
+        return
+    present = bool((vocals.get("payload") or {}).get("present"))
+    if not present:
+        _skip_lyrics_if_open(doc, "No singing detected on the vocal stem")
+        return
+    runtime = lyrics_mod.lyrics_runtime()
+    if not runtime["available"]:
+        _apply_lyrics(doc, lyrics_mod.failed_lyrics_module(runtime["warning"] or "Whisper is not installed"))
+        return
+    doc["analyses"]["lyrics"] = lyrics
+    lyrics["status"] = "running"
+    lyrics["error"] = None
+    lyrics["engine"] = lyrics_mod.pending_lyrics_module()["engine"]
+    set_module_engine_status(doc, "lyrics", "running")
+
+
+def skip_lyrics(job_id: str, reason: str) -> dict:
+    def mutator(doc: dict, reason=reason) -> None:
+        _skip_lyrics_if_open(doc, reason)
+
+    return update_document(job_id, mutator)
+
+
+def start_lyrics(job_id: str) -> dict:
+    def mark(doc: dict) -> None:
+        lyrics = dict(doc["analyses"].get("lyrics") or lyrics_mod.pending_lyrics_module())
+        if lyrics.get("status") in {"complete", "running"}:
+            return
+        lyrics["status"] = "running"
+        lyrics["error"] = None
+        lyrics["engine"] = lyrics_mod.pending_lyrics_module()["engine"]
+        doc["analyses"]["lyrics"] = lyrics
+        set_module_engine_status(doc, "lyrics", "running")
+
+    return update_document(job_id, mark)
 
 
 def run_stems_job(job_id: str) -> None:
@@ -243,6 +293,8 @@ def run_stems_job(job_id: str) -> None:
         except Exception:
             stem_specs = {}
 
+        queued_lyrics = {"go": False}
+
         def save(current: dict) -> None:
             current["analyses"]["stems"] = stems_module
             current["analyses"]["instrumentation"] = instrumentation
@@ -270,12 +322,25 @@ def run_stems_job(job_id: str) -> None:
             set_module_engine_status(current, "stems", "complete")
             set_module_engine_status(current, "instrumentation", "complete")
             set_module_engine_status(current, "vocals", "complete")
+            before = (current["analyses"].get("lyrics") or {}).get("status")
+            _prepare_lyrics_after_vocals(current, vocals)
+            after = (current["analyses"].get("lyrics") or {}).get("status")
+            queued_lyrics["go"] = before != "running" and after == "running"
 
         update_document(job_id, save)
         stems_mod.clear_skip(job_id)
+        if queued_lyrics["go"]:
+            from .workers import submit_lyrics
+
+            submit_lyrics(job_id)
     except Exception as exc:
         bundle = stems_mod.failed_stems_modules(str(exc))
-        update_document(job_id, lambda current: _apply_stem_bundle(current, bundle))
+
+        def fail(current: dict, bundle=bundle) -> None:
+            _apply_stem_bundle(current, bundle)
+            _skip_lyrics_if_open(current, "Stems failed")
+
+        update_document(job_id, fail)
 
 
 def start_stem_tab(job_id: str, name: str) -> dict:
@@ -334,3 +399,47 @@ def run_stem_tab(job_id: str, name: str) -> None:
             "error": str(exc),
         }
     update_document(job_id, lambda doc, n=name, r=result: _store_stem_tab(doc, n, r))
+
+
+def run_lyrics_job(job_id: str) -> None:
+    def mark_running(doc: dict) -> None:
+        lyrics = doc["analyses"].get("lyrics") or lyrics_mod.pending_lyrics_module()
+        if lyrics.get("status") == "complete":
+            return
+        doc["analyses"]["lyrics"] = lyrics
+        _start_module(doc, "lyrics")
+
+    update_document(job_id, mark_running)
+    doc = read_document(job_id) or {}
+    lyrics = (doc.get("analyses") or {}).get("lyrics") or {}
+    if lyrics.get("status") == "complete":
+        return
+
+    vocals = (doc.get("analyses") or {}).get("vocals") or {}
+    present = bool((vocals.get("payload") or {}).get("present"))
+    if vocals.get("status") != "complete" or not present:
+        skip_lyrics(job_id, "No singing detected on the vocal stem")
+        return
+
+    path = job_dir(job_id) / "stems" / "vocals.wav"
+    if not path.exists():
+        update_document(
+            job_id,
+            lambda current: _apply_lyrics(current, lyrics_mod.failed_lyrics_module("Vocal stem WAV is not on disk")),
+        )
+        return
+
+    runtime = lyrics_mod.lyrics_runtime()
+    try:
+        result = lyrics_mod.transcribe_vocal_wav(path, runtime["device"])
+        payload = result.get("payload") or {}
+        if not payload.get("text") and not payload.get("lines"):
+            result = lyrics_mod.skipped_lyrics_module("No words transcribed from the vocal stem")
+    except Exception as exc:
+        result = lyrics_mod.failed_lyrics_module(str(exc))
+    update_document(job_id, lambda current, r=result: _apply_lyrics(current, r))
+
+
+def _apply_lyrics(doc: dict, module: dict) -> None:
+    doc["analyses"]["lyrics"] = module
+    set_module_engine_status(doc, "lyrics", module.get("status", "failed"))
