@@ -10,12 +10,12 @@ The chord timeline is a CPU chroma estimate (major/minor triads). It will swap r
 
 Do this **on your computer**, in your own Chrome (or Safari). **Open file** or drag-and-drop a mix from your disk — the same picker you use in any web app. Jobs stay in `services/analyze/data/jobs` on the machine running the API. Try Live is a picture of a VM: it has no speakers, and a browser Download stays in that VM’s `~/Downloads`, not on your Mac.
 
-Slice A (stems) is on `main`. For the chord timeline, use this branch:
+If the header still says **Open file on this VM**, you are on `main` or an old Vite session. Check out this branch, stop `npm run dev` (Ctrl+C), start it again, then hard-refresh the browser.
 
 ```bash
 git clone https://github.com/g11baldwin/songist.git
 cd songist
-git checkout cursor/chord-timeline-7316
+git checkout cursor/open-files-any-machine-abdd
 ```
 
 Install `ffmpeg` (macOS: `brew install ffmpeg`). Python 3.11+ and Node 18+ are enough.
@@ -46,7 +46,7 @@ npm install
 npm run dev
 ```
 
-Open [http://127.0.0.1:5173](http://127.0.0.1:5173) in a browser on this computer. The Vite dev server proxies `/api` to the FastAPI process on port 8000. Choose a file from your disk (or drop it on the page). Optional: copy audio into `~/Songist-Uploads` and it will list in the app.
+Open [http://127.0.0.1:5173](http://127.0.0.1:5173) in a browser on this computer. The Vite dev server proxies `/api` to the FastAPI process on port 8000. You should see **Drop a mix from this computer** (the big drop zone hides only while a previous analysis is restoring). Choose a file from your disk, or drop it on the page. Past analyses on this machine list from `services/analyze/data/jobs` after reload. Songs you opened on Try Live or another computer stayed on that machine — they do not follow you to a Mac. Optional: copy audio into `~/Songist-Uploads` and it will list as not-yet-analyzed files.
 
 Whisper weights live outside git (`services/analyze/models/whisper/base.pt`, ~140MB). Capture lyrics uses that file and does not need HTTPS once it is there. `WHISPER_CACHE` is a folder of `.pt` files; `SONGIST_WHISPER_MODEL` is a single checkpoint. If download fails with `CERTIFICATE_VERIFY_FAILED` (self-signed in the chain), copy `base.pt` into the cache or run `scripts/fetch_whisper_model.py` with `SONGIST_SSL_CA_FILE` pointing at your private CA. That env var applies only to the Whisper fetch, not to Python globally. Do not set `PYTHONHTTPSVERIFY=0`.
 
@@ -62,7 +62,7 @@ cd services/analyze
 Stem metrics (no Demucs) from `services/analyze`:
 
 ```bash
-PYTHONPATH=. .venv/bin/python -m pytest tests/test_inbox.py tests/test_stem_metrics.py tests/test_other_labels.py tests/test_chords.py tests/test_tab.py tests/test_tempo.py tests/test_lyrics.py tests/test_whisper_weights.py
+PYTHONPATH=. .venv/bin/python -m pytest tests/test_inbox.py tests/test_jobs.py tests/test_stem_metrics.py tests/test_other_labels.py tests/test_chords.py tests/test_tab.py tests/test_tempo.py tests/test_lyrics.py tests/test_whisper_weights.py
 ```
 
 ## Out of this slice

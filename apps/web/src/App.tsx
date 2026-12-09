@@ -1,6 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { analysisJsonUrl, audioUrl, createJob, createJobFromInbox, getInbox, getJob, spectrogramUrl } from "./api";
-import type { Inbox } from "./api";
+import {
+  analysisJsonUrl,
+  audioUrl,
+  createJob,
+  createJobFromInbox,
+  getInbox,
+  getJob,
+  listJobs,
+  spectrogramUrl,
+} from "./api";
+import type { Inbox, JobLibrary } from "./api";
 import LyricsPanel, { LyricsSheet } from "./LyricsPanel";
 import StemsPanel from "./StemsPanel";
 import type { StemTransport } from "./StemsPanel";
@@ -121,6 +130,7 @@ export default function App() {
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [inbox, setInbox] = useState<Inbox | null>(null);
+  const [library, setLibrary] = useState<JobLibrary | null>(null);
   const [listenStem, setListenStem] = useState<StemName | null>(null);
   const [graphStems, setGraphStems] = useState<StemName[]>([]);
   const [followPlayGraph, setFollowPlayGraph] = useState(true);
@@ -231,6 +241,9 @@ export default function App() {
       setError(err instanceof Error ? err.message : "Upload failed");
     } finally {
       setBusy(false);
+      void listJobs()
+        .then(setLibrary)
+        .catch(() => undefined);
     }
   }, [keepJob]);
 
@@ -244,6 +257,13 @@ export default function App() {
   const pickInbox = useCallback(
     async (filename: string) => {
       await beginJob(() => createJobFromInbox(filename));
+    },
+    [beginJob],
+  );
+
+  const openPast = useCallback(
+    async (id: string) => {
+      await beginJob(() => getJob(id));
     },
     [beginJob],
   );
@@ -301,6 +321,12 @@ export default function App() {
         if (!cancelled) setInbox(next);
       } catch {
         /* inbox is optional until the API is up */
+      }
+      try {
+        const next = await listJobs();
+        if (!cancelled) setLibrary(next);
+      } catch {
+        /* library is optional until the API is up */
       }
     };
     void tick();
@@ -481,9 +507,9 @@ export default function App() {
         />
       </header>
 
-      {!job && !restoring && (
+      {!(restoring && !job) && (
         <div
-          className={`drop ${over ? "over" : ""}`}
+          className={`drop ${over ? "over" : ""}${job ? " compact" : ""}`}
           onDragOver={(e) => {
             e.preventDefault();
             setOver(true);
@@ -502,20 +528,52 @@ export default function App() {
         </div>
       )}
 
-      {(inbox?.tracks ?? []).length > 0 ? (
+      <section className="inbox">
+        <header>
+          <h3>Past analyses on this computer</h3>
+          {library && <span className="path">{library.dataPath}</span>}
+        </header>
+        {(library?.jobs ?? []).length === 0 ? (
+          <p className="hint">
+            None on this machine yet. Songist used to keep only the last job in the browser. Analyses
+            live in <code>{library?.dataPath ?? inbox?.dataPath ?? "services/analyze/data/jobs"}</code>{" "}
+            on the computer that ran the API. Songs you opened on Try Live or another computer stayed
+            there — they do not follow you here.
+          </p>
+        ) : (
+          <ul>
+            {(library?.jobs ?? []).map((row) => (
+              <li key={row.id}>
+                <div>
+                  <strong>{row.filename}</strong>
+                  <span>
+                    {row.status}
+                    {row.durationSec != null ? ` · ${fmtTime(row.durationSec)}` : ""}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className="upload"
+                  disabled={busy || analyzing || restoring || job?.id === row.id}
+                  onClick={() => void openPast(row.id)}
+                >
+                  {job?.id === row.id ? "This one" : "Open"}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {(inbox?.tracks ?? []).length > 0 && (
         <section className="inbox">
           <header>
-            <h3>On this computer</h3>
+            <h3>Files ready to analyze</h3>
             {inbox && <span className="path">{inbox.inboxPath}</span>}
           </header>
           <p className="hint">
-            These files are already on this machine in <code>{inbox?.inboxPath}</code>
-            {inbox?.dataPath ? (
-              <>
-                . Analysis jobs stay in <code>{inbox.dataPath}</code>
-              </>
-            ) : null}
-            .
+            These are audio files in <code>{inbox?.inboxPath}</code>, not past jobs. Analyze copies
+            them into the jobs folder on this machine.
           </p>
           <ul>
             {(inbox?.tracks ?? []).map((track) => (
@@ -536,15 +594,6 @@ export default function App() {
             ))}
           </ul>
         </section>
-      ) : (
-        !job &&
-        !restoring && (
-          <p className="hint inbox-optional">
-            Optional: copy audio into <code>{inbox?.inboxPath ?? "~/Songist-Uploads"}</code> and it
-            will list here. Jobs stay in{" "}
-            <code>{inbox?.dataPath ?? "services/analyze/data/jobs"}</code> on this machine.
-          </p>
-        )
       )}
 
       {error && <div className="error">{error}</div>}

@@ -28,6 +28,7 @@ from .jobs import (
     update_document,
     write_document,
 )
+from .library import list_jobs
 from .modules import frequency
 from .modules.lyrics import lyrics_runtime
 from .modules.stems import known_stem, normalize_stem_model, stems_runtime
@@ -124,6 +125,14 @@ def create_job_from_inbox(body: InboxJobRequest) -> dict:
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
     return _create_job_from_file(source, source.name)
+
+
+@app.get("/jobs")
+def get_jobs() -> dict:
+    return {
+        "dataPath": str(DATA_DIR),
+        "jobs": list_jobs(),
+    }
 
 
 @app.post("/jobs")

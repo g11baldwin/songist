@@ -3,7 +3,7 @@ import type { AnalysisJob } from "./types";
 export const LAST_JOB_ID_KEY = "songist.lastJobId";
 export const LAST_JOB_SNAPSHOT_KEY = "songist.lastJob";
 export const MISSING_JOB_MESSAGE =
-  "That analysis is no longer on this machine. Open a file to analyze again.";
+  "That analysis is no longer on this machine. If you opened it on Try Live, it stayed on that VM. Open a file here to analyze again.";
 
 export class JobNotFoundError extends Error {
   readonly status = 404;
