@@ -5,6 +5,7 @@ import {
   isCloudInbox,
   isLocalAppHost,
   isLocalOrigin,
+  isSongistLocalOrigin,
   libraryPathLabel,
   REMOTE_UI_MESSAGE,
   remoteUiMessage,
@@ -60,6 +61,10 @@ assertEqual(isLocalAppHost("songist.try-live.example"), false, "try-live host is
 assertEqual(isLocalOrigin("http://127.0.0.1:5173"), true, "local vite origin");
 assertEqual(isLocalOrigin("http://localhost:5173"), true, "localhost origin");
 assertEqual(isLocalOrigin("https://preview.cursor.com"), false, "preview origin is not local");
+assertEqual(isSongistLocalOrigin("http://127.0.0.1:5173"), true, "5173 is Songist Vite");
+assertEqual(isSongistLocalOrigin("http://localhost:5173"), true, "localhost:5173 is Songist");
+assertEqual(isSongistLocalOrigin("http://localhost:52379"), false, "52379 is not Songist");
+assertEqual(isSongistLocalOrigin("http://127.0.0.1:52379"), false, "52379 on loopback is still Cursor");
 
 assertEqual(
   shouldFetchInbox("http://127.0.0.1:5173", { thisComputer: true }),
@@ -86,6 +91,11 @@ assertEqual(
   false,
   "do not fetch inbox before health.thisComputer is true",
 );
+assertEqual(
+  shouldFetchInbox("http://localhost:52379", { thisComputer: true }),
+  false,
+  "Cursor port 52379 must not fetch inbox even if the API looks local",
+);
 
 assertEqual(
   remoteUiMessage("https://preview.cursor.com", { thisComputer: true }),
@@ -107,6 +117,23 @@ assertEqual(
   null,
   "no flash of remote hint while health loads on localhost",
 );
+assertEqual(
+  remoteUiMessage("http://localhost:52379", null),
+  REMOTE_UI_MESSAGE,
+  "52379 shows the ignore-Cursor-port hint immediately",
+);
+if (!REMOTE_UI_MESSAGE.includes("52379")) {
+  throw new Error("hint must tell Gary to ignore 52379");
+}
+if (!REMOTE_UI_MESSAGE.includes("127.0.0.1:5173")) {
+  throw new Error("hint must point at 127.0.0.1:5173");
+}
+if (!REMOTE_UI_MESSAGE.includes("8000")) {
+  throw new Error("hint must mention uvicorn port 8000");
+}
+if (!REMOTE_UI_MESSAGE.includes("npm run dev")) {
+  throw new Error("hint must say npm run dev");
+}
 
 assertEqual(
   isCloudInbox({ thisComputer: false, tracks: [{ filename: "Lost_5-short.wav", bytes: 1, mtime: 0 }] }),

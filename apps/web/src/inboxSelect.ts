@@ -1,10 +1,11 @@
 const CLOUD_VM_HOME = "/home/ubuntu";
 
 export const LOCAL_APP_URL = "http://127.0.0.1:5173";
+export const SONGIST_UI_PORT = "5173";
 
-/** Shown on Try Live / preview / a cloud API. That UI cannot list Mac folders. */
+/** Shown on Try Live / preview / Cursor ports like 52379. That is not Songist on the Mac. */
 export const REMOTE_UI_MESSAGE =
-  "This UI is not your Mac (Try Live, a preview, or a cloud API). It cannot show Mac files. On your Mac, run uvicorn locally and open http://127.0.0.1:5173.";
+  "Ignore http://localhost:52379 — that is Cursor/Try Live, not Songist. On your Mac run uvicorn on port 8000, then npm run dev, and open http://127.0.0.1:5173.";
 
 export type InboxLike = {
   thisComputer?: boolean;
@@ -32,6 +33,20 @@ export function isLocalOrigin(originOrHost: string): boolean {
   }
 }
 
+/** Songist Vite only: loopback on port 5173. :52379 is Cursor/Try Live, not our stack. */
+export function isSongistLocalOrigin(originOrHost: string): boolean {
+  const raw = originOrHost.trim();
+  if (!raw) return false;
+  try {
+    const url = raw.includes("://") ? new URL(raw) : new URL(`http://${raw}`);
+    if (!isLocalAppHost(url.hostname)) return false;
+    const port = url.port || (url.protocol === "https:" ? "443" : "80");
+    return port === SONGIST_UI_PORT;
+  } catch {
+    return false;
+  }
+}
+
 /** Cloud-VM API. Mac UI must not list or fetch these tracks. */
 export function isCloudInbox(inbox: InboxLike | null | undefined): boolean {
   if (!inbox) return false;
@@ -42,12 +57,12 @@ export function isCloudInbox(inbox: InboxLike | null | undefined): boolean {
   return blob.includes(CLOUD_VM_HOME) || blob.includes("/agent/") || blob.includes("/cursor/stores");
 }
 
-/** Files ready only when this is a local origin AND the API is this computer. */
+/** Files ready only on http://127.0.0.1:5173 (or localhost:5173) with a local API. */
 export function shouldFetchInbox(
   origin: string,
   health?: { thisComputer?: boolean } | null,
 ): boolean {
-  return isLocalOrigin(origin) && health?.thisComputer === true;
+  return isSongistLocalOrigin(origin) && health?.thisComputer === true;
 }
 
 export function remoteUiMessage(
@@ -55,7 +70,7 @@ export function remoteUiMessage(
   health?: { thisComputer?: boolean } | null,
 ): string | null {
   if (shouldFetchInbox(origin, health)) return null;
-  if (isLocalOrigin(origin) && health == null) return null;
+  if (isSongistLocalOrigin(origin) && health == null) return null;
   return REMOTE_UI_MESSAGE;
 }
 
