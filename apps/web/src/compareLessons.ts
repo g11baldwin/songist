@@ -1,5 +1,6 @@
 import type { MixAttribute, MixAttributeKind } from "./mixLessons";
 import {
+  displayName,
   GENRE_ENVELOPES,
   keyLabel,
   seventhShare,
@@ -12,8 +13,7 @@ function inRange(value: number, lo: number, hi: number): boolean {
 }
 
 function refName(ref: CompareSnapshot): string {
-  const slash = Math.max(ref.filename.lastIndexOf("/"), ref.filename.lastIndexOf("\\"));
-  return ref.filename.slice(slash + 1) || ref.filename;
+  return displayName(ref);
 }
 
 function push(
@@ -217,8 +217,8 @@ export function compareLessons(
       out,
       "how",
       "How to compare to a hit",
-      "Open a reference mix you have",
-      "Songist does not include Billboard or Spotify audio. Add a widely heard record you have as a file on this computer, or another of your songs. Genre chips only describe typical commercial ranges — they do not name a chart hit.",
+      "Save a mix you have on this computer",
+      "Songist does not include Billboard or Spotify audio. Open a widely heard record you have as a file, then save it as a named reference — the numbers stay on this machine after you leave the page. Genre chips only describe typical commercial ranges — they do not name a chart hit.",
       "note",
     );
   }

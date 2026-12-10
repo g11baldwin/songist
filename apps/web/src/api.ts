@@ -1,4 +1,5 @@
 import { JobNotFoundError } from "./lastJob";
+import type { CompareSnapshot } from "./compareSnapshot";
 import type { AnalysisJob } from "./types";
 
 async function readError(res: Response): Promise<string> {
@@ -155,6 +156,67 @@ export async function createJobFromInbox(filename: string): Promise<AnalysisJob>
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ filename }),
+  });
+  if (!res.ok) throw new Error(await readError(res));
+  return res.json();
+}
+
+export type SavedCompareRef = {
+  id: string;
+  name: string;
+  sourceJobId: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+  snapshot: CompareSnapshot;
+};
+
+export type CompareLibrary = {
+  version: number;
+  refs: SavedCompareRef[];
+  onFor: Record<string, string[]>;
+  path?: string;
+};
+
+export async function getCompareLibrary(): Promise<CompareLibrary> {
+  const res = await fetch("/api/compare-library", { cache: "no-store" });
+  if (!res.ok) throw new Error(await readError(res));
+  return res.json();
+}
+
+export async function pinCompareRef(body: {
+  snapshot: CompareSnapshot;
+  name?: string | null;
+  sourceJobId?: string | null;
+}): Promise<SavedCompareRef> {
+  const res = await fetch("/api/compare-library/refs", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(await readError(res));
+  return res.json();
+}
+
+export async function renameCompareRef(id: string, name: string): Promise<SavedCompareRef> {
+  const res = await fetch(`/api/compare-library/refs/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name }),
+  });
+  if (!res.ok) throw new Error(await readError(res));
+  return res.json();
+}
+
+export async function deleteCompareRef(id: string): Promise<void> {
+  const res = await fetch(`/api/compare-library/refs/${encodeURIComponent(id)}`, { method: "DELETE" });
+  if (!res.ok) throw new Error(await readError(res));
+}
+
+export async function setCompareOn(jobId: string, refIds: string[]): Promise<CompareLibrary> {
+  const res = await fetch(`/api/compare-library/on/${encodeURIComponent(jobId)}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ refIds }),
   });
   if (!res.ok) throw new Error(await readError(res));
   return res.json();

@@ -2,7 +2,7 @@
 
 Local song analyzer. Python listens; TypeScript presents.
 
-Upload a mix (`wav`, `flac`, `mp3`, `m4a`, `ogg`, `aac`). The analyzer decodes it with ffmpeg and reports a log-frequency spectrogram, constant tempo, key, a chord timeline, stereo image, a playhead-synced mix viewer (width/phase over time, stereo-by-band, mid/side goniometer, mix attributes — analysis only, not faders), and integrated loudness. **Compare** a song to other mixes you have opened on this computer (and to typical commercial ranges by genre) — Songist does not ship hit recordings. **Audition** is a temporary reverb/delay listen on the mix or a stem; it does not bounce a new master. Optionally it then separates Hybrid Demucs stems: four-stem (`vocals`, `drums`, `bass`, `other`) by default, with timbre labels on the leftover `other` row, or six-stem on request (`guitar` and `piano` pulled out of other). Mute/solo playback, an L–R pan stage, and vocal-present from vocal-stem energy. If that vocal stem has singing, Whisper transcribes the sung words onto a timed lyric lane — speech-to-text, not a licensed lyric sheet.
+Upload a mix (`wav`, `flac`, `mp3`, `m4a`, `ogg`, `aac`). The analyzer decodes it with ffmpeg and reports a log-frequency spectrogram, constant tempo, key, a chord timeline, stereo image, a playhead-synced mix viewer (width/phase over time, stereo-by-band, mid/side goniometer, mix attributes — analysis only, not faders), and integrated loudness. **Compare** a song to mixes you have opened on this computer. Save a commercial file you already have as a named reference — this machine keeps the numbers in `services/analyze/data/compare-library.json`, not a hit catalog and not a second copy of the audio. Genre chips are typical commercial ranges. **Audition** is a temporary reverb/delay listen on the mix or a stem; it does not bounce a new master. Optionally it then separates Hybrid Demucs stems: four-stem (`vocals`, `drums`, `bass`, `other`) by default, with timbre labels on the leftover `other` row, or six-stem on request (`guitar` and `piano` pulled out of other). Mute/solo playback, an L–R pan stage, and vocal-present from vocal-stem energy. If that vocal stem has singing, Whisper transcribes the sung words onto a timed lyric lane — speech-to-text, not a licensed lyric sheet.
 
 The chord timeline is a CPU chroma estimate (major/minor triads, then G7 / Gm7 / Gmaj7 when the 7th is clear). It will swap relatives, miss inversions, and smear on dense mixes — the UI always shows that disclaimer. A buried 7th stays a triad rather than a fake G7. Tempo uses the grooving section of the mix, then the drums stem if it disagrees (without flipping ½×/2× ties). After stems finish, **Calculate tab** on a row (vocals, bass, guitar, other) estimates a melody from that stem’s pitch. Vocals are sung note names on a pitch staff, not a guitar neck. Piano is pitched notes. Bass, guitar, and leftover other stay on frets. Use **More / Less sensitive** per stem. Drums are skipped. Fret choices are a guess. Labels on `other` are a timbre guess, not isolated parts.
 
@@ -15,7 +15,7 @@ If the header still says **Open file on this VM**, you are on `main` or an old V
 ```bash
 git clone https://github.com/g11baldwin/songist.git
 cd songist
-git checkout cursor/compare-and-audition-131e
+git checkout cursor/saved-reference-library-131e
 ```
 
 Install `ffmpeg` (macOS: `brew install ffmpeg`). Python 3.11+ and Node 18+ are enough.
@@ -71,7 +71,7 @@ cd services/analyze
 Stem metrics (no Demucs) from `services/analyze`:
 
 ```bash
-PYTHONPATH=. .venv/bin/python -m pytest tests/test_inbox.py tests/test_jobs.py tests/test_stem_metrics.py tests/test_other_labels.py tests/test_chords.py tests/test_tab.py tests/test_tempo.py tests/test_lyrics.py tests/test_whisper_weights.py
+PYTHONPATH=. .venv/bin/python -m pytest tests/test_inbox.py tests/test_jobs.py tests/test_compare_library.py tests/test_stem_metrics.py tests/test_other_labels.py tests/test_chords.py tests/test_tab.py tests/test_tempo.py tests/test_lyrics.py tests/test_whisper_weights.py
 ```
 
 ## Out of this slice

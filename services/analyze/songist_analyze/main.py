@@ -6,11 +6,21 @@ import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+from typing import Any
+
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
+from .compare_library import (
+    delete_ref,
+    library_path,
+    pin_ref,
+    read_library,
+    rename_ref,
+    set_on_for,
+)
 from .config import (
     ALLOWED_EXTENSIONS,
     DATA_DIR,
@@ -84,6 +94,20 @@ class InboxJobRequest(BaseModel):
     filename: str
 
 
+class PinRefBody(BaseModel):
+    snapshot: dict[str, Any]
+    name: str | None = None
+    sourceJobId: str | None = None
+
+
+class RenameRefBody(BaseModel):
+    name: str
+
+
+class OnForBody(BaseModel):
+    refIds: list[str]
+
+
 def _create_job_from_file(source: Path, filename: str) -> dict:
     job_id = "job_" + secrets.token_hex(6)
     dest_dir = job_dir(job_id)
@@ -134,6 +158,44 @@ def get_jobs() -> dict:
         "dataPath": str(DATA_DIR),
         "jobs": list_jobs(),
     }
+
+
+@app.get("/compare-library")
+def get_compare_library() -> dict:
+    data = read_library()
+    return {**data, "path": str(library_path())}
+
+
+@app.post("/compare-library/refs")
+def post_compare_ref(body: PinRefBody) -> dict:
+    try:
+        return pin_ref(body.snapshot, name=body.name, source_job_id=body.sourceJobId)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+
+
+@app.patch("/compare-library/refs/{ref_id}")
+def patch_compare_ref(ref_id: str, body: RenameRefBody) -> dict:
+    row = rename_ref(ref_id, body.name)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Reference not found")
+    return row
+
+
+@app.delete("/compare-library/refs/{ref_id}")
+def remove_compare_ref(ref_id: str) -> dict:
+    if not delete_ref(ref_id):
+        raise HTTPException(status_code=404, detail="Reference not found")
+    return {"ok": True, "id": ref_id}
+
+
+@app.put("/compare-library/on/{job_id}")
+def put_compare_on(job_id: str, body: OnForBody) -> dict:
+    try:
+        data = set_on_for(job_id, body.refIds)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    return {**data, "path": str(library_path())}
 
 
 @app.post("/jobs")

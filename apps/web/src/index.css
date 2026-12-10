@@ -1717,6 +1717,58 @@ pre {
   flex: 1;
 }
 
+.compare-saved,
+.compare-past {
+  margin: 8px 0 12px;
+}
+
+.compare-saved h4,
+.compare-past h4 {
+  margin: 0 0 8px;
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--faint);
+  font-weight: 600;
+}
+
+.compare-saved-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.compare-saved-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.compare-rename {
+  flex: 1 1 160px;
+  min-width: 0;
+  font-family: inherit;
+  font-size: 14px;
+  color: var(--ink);
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 10px;
+}
+
+.compare-path {
+  margin-top: 8px;
+}
+
+.compare-path code {
+  font-size: 11px;
+  word-break: break-all;
+}
+
 .compare-table-wrap {
   overflow-x: auto;
   margin-top: 8px;
