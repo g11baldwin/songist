@@ -26,6 +26,7 @@ from .config import (
     DATA_DIR,
     ENGINE_VERSION,
     MAX_UPLOAD_BYTES,
+    STEMS_MISSING_WARNING,
 )
 from .decode import extension_ok
 from .inbox import inbox_payload, resolve_track, sync_inbox
@@ -300,7 +301,7 @@ def start_stems(
     if not runtime["available"]:
         return fail_stems_unavailable(
             job_id,
-            runtime["warning"] or "Demucs is not installed. pip install -r requirements-stems.txt",
+            runtime["warning"] or STEMS_MISSING_WARNING,
             requested,
         )
 

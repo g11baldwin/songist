@@ -36,9 +36,13 @@ cd services/analyze
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-# Optional stems (heavy). CPU torch wheel if you have no CUDA:
-pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+# Optional stems (heavy). Must be this .venv, then restart uvicorn.
+# macOS — default PyPI (not the Linux CPU wheel index):
+pip install torch torchaudio
 pip install -r requirements-stems.txt
+# Linux CPU (no CUDA), instead of the torch line above:
+# pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+# pip install -r requirements-stems.txt
 # Whisper weights (~140MB). Copy base.pt here if HTTPS verify fails on your network:
 #   services/analyze/models/whisper/base.pt
 # or:  WHISPER_CACHE=/path/to/folder   SONGIST_WHISPER_MODEL=/path/to/base.pt

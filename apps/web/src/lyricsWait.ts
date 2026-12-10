@@ -23,7 +23,7 @@ export function lyricsWaitCopy(job: AnalysisJob, health: Health | null | undefin
   if (stemsOk === false) {
     return (
       health?.stems.warning ??
-      "Demucs is not installed, so stems and the lyric timeline cannot run. pip install -r requirements-stems.txt, then restart the analyze API."
+      "Demucs is not installed in the analyze venv, so stems and the lyric timeline cannot run. From services/analyze: .venv/bin/pip install torch torchaudio && .venv/bin/pip install -r requirements-stems.txt, then restart the analyze API and refresh the browser."
     );
   }
   if (health?.lyrics && health.lyrics.available === false) {
