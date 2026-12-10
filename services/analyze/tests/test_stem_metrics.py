@@ -8,6 +8,7 @@ from songist_analyze.modules.stems import (
     pan_from_samples,
     requested_stem_model,
     vocals_from_instrumentation,
+    width_from_samples,
 )
 
 
@@ -23,6 +24,16 @@ def test_centered_signal_is_near_zero() -> None:
     tone = 0.2 * np.sin(2 * np.pi * 440 * np.arange(n) / 44100).astype(np.float32)
     samples = np.stack([tone, tone], axis=1)
     assert abs(pan_from_samples(samples)) < 0.05
+    assert width_from_samples(samples) < 0.01
+
+
+def test_hard_pan_has_half_width() -> None:
+    n = 8000
+    samples = np.zeros((n, 2), dtype=np.float32)
+    samples[:, 0] = 0.2 * np.random.default_rng(4).standard_normal(n)
+    assert width_from_samples(samples) > 0.45
+    item = instrumentation_from_stems({"vocals": samples, "drums": samples * 0.1, "bass": samples * 0.1, "other": samples * 0.1})
+    assert "width" in item["payload"]["present"][0]
 
 
 def test_vocal_present_from_vocal_stem_energy() -> None:

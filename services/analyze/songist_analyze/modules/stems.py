@@ -25,6 +25,7 @@ from ..config import (
     VOCAL_ENERGY_THRESHOLD,
     VOCAL_RMS_FLOOR,
 )
+from .mix_bounce import snapshot as stereo_snapshot
 from .other_labels import label_other_stem
 
 _runtime_lock = threading.Lock()
@@ -72,6 +73,17 @@ def pan_from_samples(samples: np.ndarray) -> float:
     l_rms = rms(left)
     r_rms = rms(right)
     return float(np.clip((r_rms - l_rms) / (l_rms + r_rms + 1e-12), -1.0, 1.0))
+
+
+def width_from_samples(samples: np.ndarray) -> float:
+    """Same mid/side width as the stereo card. Mono is 0."""
+    if samples.size == 0:
+        return 0.0
+    if samples.ndim == 1 or samples.shape[-1] < 2:
+        return 0.0
+    snap = stereo_snapshot(samples)
+    value = snap.get("width")
+    return 0.0 if value is None else float(value)
 
 
 def mean_energy(samples: np.ndarray) -> float:
@@ -145,6 +157,7 @@ def instrumentation_from_stems(
             "present": is_present,
             "confidence": confidence,
             "pan": round(pan_from_samples(stems[name]), 3),
+            "width": round(width_from_samples(stems[name]), 3),
             "energyRatio": round(ratio, 4),
             "rmsDb": round(20.0 * math.log10(stem_rms + 1e-12), 2),
         }
