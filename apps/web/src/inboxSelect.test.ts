@@ -1,4 +1,4 @@
-import { analyzeInboxLabel, inboxPickAfterTracks } from "./inboxSelect.ts";
+import { analyzeInboxLabel, inboxFolderLabel, inboxPickAfterTracks } from "./inboxSelect.ts";
 
 function assertEqual<T>(got: T, expected: T, label: string): void {
   if (got !== expected) {
@@ -22,5 +22,21 @@ assertEqual(
   null,
   "drop a pick that left the inbox even if last job was Lost_5-short",
 );
+
+assertEqual(
+  inboxFolderLabel("/home/ubuntu/Songist-Uploads"),
+  "~/Songist-Uploads",
+  "cloud VM path never shown",
+);
+assertEqual(
+  inboxFolderLabel("/Users/gary/Songist-Uploads"),
+  "~/Songist-Uploads",
+  "Mac home becomes tilde",
+);
+assertEqual(inboxFolderLabel(""), "~/Songist-Uploads", "empty uses the local default");
+assertEqual(inboxFolderLabel(null), "~/Songist-Uploads", "missing uses the local default");
+if (inboxFolderLabel("/home/ubuntu/Songist-Uploads").includes("/home/ubuntu")) {
+  throw new Error("inboxFolderLabel leaked /home/ubuntu");
+}
 
 console.log("inboxSelect tests ok");

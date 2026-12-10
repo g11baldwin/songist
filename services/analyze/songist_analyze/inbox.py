@@ -5,6 +5,29 @@ from pathlib import Path
 
 from .config import ALLOWED_EXTENSIONS, DATA_DIR, FIXTURES_DIR, inbox_dir, project_uploads
 
+# Cloud-agent home. Never print this in UI copy; Gary's Mac does not have it.
+CLOUD_VM_HOME = "/home/ubuntu"
+
+
+def folder_label(path: Path | str, *, home: Path | None = None) -> str:
+    """Short local label for the inbox. Never returns /home/ubuntu/..."""
+    home = Path(home or Path.home()).expanduser()
+    text = str(path).strip() or str(home / "Songist-Uploads")
+    posix = Path(text).expanduser().as_posix()
+    if posix == CLOUD_VM_HOME or posix.startswith(f"{CLOUD_VM_HOME}/"):
+        rest = posix[len(CLOUD_VM_HOME) :].lstrip("/") or "Songist-Uploads"
+        return f"~/{rest}"
+    home_posix = home.as_posix()
+    if posix == home_posix:
+        return "~"
+    if posix.startswith(f"{home_posix}/"):
+        return f"~/{posix[len(home_posix) + 1 :]}"
+    if Path(posix).name == "Songist-Uploads":
+        return "~/Songist-Uploads"
+    if CLOUD_VM_HOME in posix:
+        return "~/Songist-Uploads"
+    return posix
+
 
 def _is_audio(path: Path) -> bool:
     return path.is_file() and path.suffix.lower() in ALLOWED_EXTENSIONS
@@ -66,9 +89,11 @@ def list_tracks() -> list[dict]:
 
 def inbox_payload() -> dict:
     box = inbox_dir()
+    label = folder_label(box)
     return {
-        "dropPath": str(box),
-        "inboxPath": str(box),
+        "dropPath": label,
+        "inboxPath": label,
+        "inboxLabel": label,
         "dataPath": str(DATA_DIR),
         "tracks": list_tracks(),
     }

@@ -13,7 +13,7 @@ import {
 } from "./api";
 import type { Health, Inbox, JobLibrary } from "./api";
 import { uniqueJobSummaries } from "./jobLibrary";
-import { analyzeInboxLabel, inboxPickAfterTracks } from "./inboxSelect";
+import { analyzeInboxLabel, inboxFolderLabel, inboxPickAfterTracks } from "./inboxSelect";
 import LyricsPanel, { LyricsSheet } from "./LyricsPanel";
 import ScoreLanes from "./ScoreLanes";
 import StemsPanel from "./StemsPanel";
@@ -178,6 +178,7 @@ export default function App() {
       (job?.analyses.lyrics?.status === "pending" && job.analyses.stems?.status === "complete"),
   );
   const durationSec = duration || job?.audio.durationSec || 0;
+  const inboxFolder = inboxFolderLabel(inbox?.inboxLabel ?? inbox?.inboxPath);
 
   const startClock = () => {
     const audio = audioRef.current;
@@ -703,11 +704,12 @@ export default function App() {
         <section className="inbox">
           <header>
             <h3>Files ready to analyze</h3>
-            {inbox && <span className="path">{inbox.inboxPath}</span>}
+            {inbox && <span className="path">{inboxFolder}</span>}
           </header>
           <p className="hint">
-            These are audio files in <code>{inbox?.inboxPath}</code>, not past jobs. Analyze copies
-            them into the jobs folder on this machine.
+            These are audio files in <code>{inboxFolder}</code> on this computer, not past jobs.
+            Analyze copies them into the jobs folder here. Open file also picks a mix from this
+            machine.
           </p>
           <ul>
             {(inbox?.tracks ?? []).map((track) => (

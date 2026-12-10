@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from songist_analyze import config, inbox
@@ -65,6 +66,26 @@ def test_sync_copies_optional_project_uploads(tmp_path, monkeypatch) -> None:
     assert (box / "song.mp3").is_file()
 
 
+def test_inbox_payload_hides_cloud_vm_path(monkeypatch) -> None:
+    monkeypatch.setenv("SONGIST_INBOX", "/home/ubuntu/Songist-Uploads")
+    monkeypatch.setattr(inbox, "DATA_DIR", Path("/tmp/songist-jobs"))
+    monkeypatch.setattr(inbox, "FIXTURES_DIR", Path("/tmp/no-fixtures"))
+    monkeypatch.setattr(inbox, "list_tracks", lambda: [])
+    payload = inbox.inbox_payload()
+    assert payload["inboxPath"] == "~/Songist-Uploads"
+    assert payload["inboxLabel"] == "~/Songist-Uploads"
+    assert "/home/ubuntu" not in json.dumps(payload)
+
+
+def test_folder_label_never_leaks_cloud_vm_home() -> None:
+    mac_home = Path("/Users/gary")
+    assert inbox.folder_label("/home/ubuntu/Songist-Uploads", home=mac_home) == "~/Songist-Uploads"
+    assert inbox.folder_label("/Users/gary/Songist-Uploads", home=mac_home) == "~/Songist-Uploads"
+    assert inbox.folder_label(mac_home / "Songist-Uploads", home=mac_home) == "~/Songist-Uploads"
+    leaked = inbox.folder_label("/home/ubuntu/Songist-Uploads", home=mac_home)
+    assert "/home/ubuntu" not in leaked
+
+
 def test_inbox_payload_paths_are_this_machine(tmp_path, monkeypatch) -> None:
     box = tmp_path / "inbox"
     data = tmp_path / "jobs"
@@ -73,8 +94,12 @@ def test_inbox_payload_paths_are_this_machine(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(inbox, "FIXTURES_DIR", tmp_path / "no-fixtures")
     monkeypatch.setattr(inbox, "project_uploads", lambda: None)
     payload = inbox.inbox_payload()
-    assert payload["inboxPath"] == str(box)
-    assert payload["dropPath"] == str(box)
+    label = inbox.folder_label(box)
+    assert payload["inboxPath"] == label
+    assert payload["dropPath"] == label
+    assert payload["inboxLabel"] == label
+    assert "/home/ubuntu" not in payload["inboxPath"]
+    assert "/home/ubuntu" not in payload["inboxLabel"]
     assert payload["dataPath"] == str(data)
     assert "/cursor/stores/" not in payload["dropPath"]
     assert payload["tracks"] == []
