@@ -22,9 +22,35 @@ def test_onsets_report_offset_from_grid() -> None:
     offsets = [hit["offsetMs"] for hit in result["payload"]["onsets"]]
     assert any(off > 5 for off in offsets)
     assert result["payload"]["meanAbsOffsetMs"] > 0
+    assert result["payload"]["source"] == "drums"
     assert "meter" in result["payload"]["disclaimer"].lower()
     assert "pitch" in result["payload"]["disclaimer"].lower()
     assert "smear" in result["payload"]["disclaimer"].lower()
+
+
+def test_mix_source_disclaimer() -> None:
+    sr = 22050
+    y = _clicks(sr, [0.5])
+    result = drum_pocket.analyze(y, sr, [0.0, 0.5, 1.0], source="mix")
+    assert result["payload"]["source"] == "mix"
+    assert "full mix" in result["payload"]["disclaimer"].lower()
+    assert "demucs" in result["payload"]["disclaimer"].lower()
+
+
+def test_timing_audio_prefers_drums(tmp_path) -> None:
+    (tmp_path / "stems").mkdir()
+    (tmp_path / "stems" / "drums.wav").write_bytes(b"x")
+    (tmp_path / "analysis.wav").write_bytes(b"y")
+    path, source = drum_pocket.timing_audio(tmp_path)
+    assert source == "drums"
+    assert path == tmp_path / "stems" / "drums.wav"
+
+
+def test_timing_audio_falls_back_to_mix(tmp_path) -> None:
+    (tmp_path / "analysis.wav").write_bytes(b"y")
+    path, source = drum_pocket.timing_audio(tmp_path)
+    assert source == "mix"
+    assert path == tmp_path / "analysis.wav"
 
 
 def test_empty_beats_keep_onset_times() -> None:

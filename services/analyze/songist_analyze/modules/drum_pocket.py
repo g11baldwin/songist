@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import librosa
@@ -7,10 +8,25 @@ import numpy as np
 
 MODULE_VERSION = "0.1.0"
 MAX_NUDGE_SEC = 0.08
-DISCLAIMER = (
-    "This is hit timing vs the song’s meter, not drumhead tension — pitch does not change. "
+DRUMS_DISCLAIMER = (
+    "Hit timing vs the song’s meter on the drums stem, not drumhead tension — pitch does not change. "
     "A small time nudge, not a drum replace. Fills and flams smear. Leakage from other stems can look like extra hits."
 )
+MIX_DISCLAIMER = (
+    "No drums stem, so this uses transients in the full mix vs the meter — not a separated drum track. "
+    "Nudging moves the whole mix (vocals included). Pitch does not change. Separate stems with Demucs for drums-only timing."
+)
+DISCLAIMER = DRUMS_DISCLAIMER
+
+
+def timing_audio(job: Path) -> tuple[Path | None, str]:
+    drums = job / "stems" / "drums.wav"
+    if drums.is_file():
+        return drums, "drums"
+    mix = job / "analysis.wav"
+    if mix.is_file():
+        return mix, "mix"
+    return None, "mix"
 
 
 def _mono(y: np.ndarray) -> np.ndarray:
@@ -26,7 +42,8 @@ def nearest_beat(time_sec: float, beat_times: list[float]) -> float:
     return min(beat_times, key=lambda beat: abs(beat - time_sec))
 
 
-def analyze(y: np.ndarray, sr: int, beat_times: list[float]) -> dict[str, Any]:
+def analyze(y: np.ndarray, sr: int, beat_times: list[float], source: str = "drums") -> dict[str, Any]:
+    src = "mix" if source == "mix" else "drums"
     mono = _mono(y)
     if sr <= 0 or mono.size < sr // 10:
         return {
@@ -34,7 +51,7 @@ def analyze(y: np.ndarray, sr: int, beat_times: list[float]) -> dict[str, Any]:
             "confidence": None,
             "engine": {"name": "drum-onset-grid", "version": MODULE_VERSION},
             "payload": None,
-            "error": "Drums stem is too short to measure pocket",
+            "error": "Audio is too short to measure hit timing vs the meter",
         }
     beats = [float(b) for b in beat_times if b is not None and b >= 0]
     hop = 256
@@ -68,6 +85,7 @@ def analyze(y: np.ndarray, sr: int, beat_times: list[float]) -> dict[str, Any]:
             "meanAbsOffsetMs": round(mean_abs, 1),
             "beatCount": len(beats),
             "maxNudgeSec": MAX_NUDGE_SEC,
-            "disclaimer": DISCLAIMER,
+            "source": src,
+            "disclaimer": MIX_DISCLAIMER if src == "mix" else DRUMS_DISCLAIMER,
         },
     }

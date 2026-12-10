@@ -117,7 +117,6 @@ export default function AuditionPanel({ job, bpm }: Props) {
   }, [src]);
 
   useEffect(() => {
-    if (!drumsReady) return;
     let cancelled = false;
     setPocketError(null);
     void getDrumPocket(job.id)
@@ -125,12 +124,12 @@ export default function AuditionPanel({ job, bpm }: Props) {
         if (!cancelled) setPocket(next);
       })
       .catch((err) => {
-        if (!cancelled) setPocketError(err instanceof Error ? err.message : "Could not measure drum timing vs the meter");
+        if (!cancelled) setPocketError(err instanceof Error ? err.message : "Could not measure hit timing vs the meter");
       });
     return () => {
       cancelled = true;
     };
-  }, [job.id, drumsReady]);
+  }, [job.id]);
 
   const beatMs = bpm && bpm > 40 ? 60000 / bpm : null;
   const dotted8 = beatMs ? Math.round(beatMs * 0.75) : null;
@@ -146,7 +145,7 @@ export default function AuditionPanel({ job, bpm }: Props) {
 
   const playTightDrums = async () => {
     const onsets = pocket?.payload?.onsets ?? [];
-    if (!onsets.length) throw new Error("No drum onsets to nudge");
+    if (!onsets.length) throw new Error("No hits to nudge");
     const AC =
       window.AudioContext ||
       (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
@@ -154,8 +153,9 @@ export default function AuditionPanel({ job, bpm }: Props) {
     const ctx = pocketCtxRef.current ?? new AC();
     pocketCtxRef.current = ctx;
     if (ctx.state === "suspended") await ctx.resume();
-    const res = await fetch(stemUrl(job.id, "drums"));
-    if (!res.ok) throw new Error("Could not load drums stem");
+    const fromDrums = pocket?.payload?.source === "drums" && drumsReady;
+    const res = await fetch(fromDrums ? stemUrl(job.id, "drums") : audioUrl(job.id));
+    if (!res.ok) throw new Error(fromDrums ? "Could not load drums stem" : "Could not load mix");
     const decoded = await ctx.decodeAudioData(await res.arrayBuffer());
     const grains = planGrains(onsets, decoded.duration, tightness);
     const out = ctx.createBuffer(decoded.numberOfChannels, decoded.length, decoded.sampleRate);
@@ -208,9 +208,11 @@ export default function AuditionPanel({ job, bpm }: Props) {
       </div>
       <p className="hint">
         Temporary reverb and delay on a copy of the playback — the mix file and Mix viewer numbers
-        do not change. Drum timing vs the meter moves when hits land relative to the beat grid, not
-        how tight the heads are (pitch stays put). Fills can smear. Phrasing and vibrato stay parked.
-        Try Live has no speakers; A/B this on a machine with sound.
+        do not change. Hit timing vs the meter moves when hits land relative to the beat grid, not
+        how tight the heads are (pitch stays put). Without a drums stem it uses transients in the
+        full mix, so a nudge moves vocals too — Demucs is not required to try the slider. Fills can
+        smear. Phrasing and vibrato stay parked. Try Live has no speakers; A/B this on a machine
+        with sound.
       </p>
       <div className="audition-row">
         <label>
@@ -254,34 +256,26 @@ export default function AuditionPanel({ job, bpm }: Props) {
           />
         </label>
       </div>
-      {!drumsReady && (
+      <div className="audition-pocket">
+        <label>
+          Hit timing vs the meter · {formatTightness(tightness)}
+          <input
+            type="range"
+            min={-100}
+            max={100}
+            value={Math.round(tightness * 100)}
+            disabled={!pocket?.payload?.onsets.length}
+            onChange={(event) => setTightness(Number(event.target.value) / 100)}
+          />
+        </label>
         <p className="hint">
-          Hit timing vs the meter — when drum hits land on the beat grid, not how tight the heads
-          are — shows here after a drums stem exists. Separate stems on the Stems card first.
+          {pocketError
+            ? pocketError
+            : pocket?.payload
+              ? `Hits sit ${pocket.payload.meanAbsOffsetMs.toFixed(0)} ms off the meter on average (${pocket.payload.onsets.length} onsets). ${pocket.payload.disclaimer} Off-center plays a dry ${pocket.payload.source === "drums" ? "drums" : "mix"} listen; reverb/delay stay on the wet player.`
+              : "Measuring when hits land vs the song’s meter…"}
         </p>
-      )}
-      {drumsReady && (
-        <div className="audition-pocket">
-          <label>
-            Hit timing vs the meter · {formatTightness(tightness)}
-            <input
-              type="range"
-              min={-100}
-              max={100}
-              value={Math.round(tightness * 100)}
-              disabled={!pocket?.payload?.onsets.length}
-              onChange={(event) => setTightness(Number(event.target.value) / 100)}
-            />
-          </label>
-          <p className="hint">
-            {pocketError
-              ? pocketError
-              : pocket?.payload
-                ? `Hits sit ${pocket.payload.meanAbsOffsetMs.toFixed(0)} ms off the meter on average (${pocket.payload.onsets.length} onsets). ${pocket.payload.disclaimer} Off-center plays a dry drums listen; reverb/delay stay on the wet player.`
-                : "Measuring when drum hits land vs the song’s meter…"}
-          </p>
-        </div>
-      )}
+      </div>
       {dotted8 != null && (
         <p className="hint">
           Tempo {bpm?.toFixed(1)} BPM · dotted 8th ≈ {dotted8} ms

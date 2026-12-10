@@ -400,12 +400,16 @@ def get_drum_pocket(job_id: str) -> dict:
     doc = read_document(job_id)
     if doc is None:
         raise HTTPException(status_code=404, detail="Job not found")
+    wav, want = drum_pocket_mod.timing_audio(job_dir(job_id))
     existing = (doc.get("analyses") or {}).get("drumPocket") or {}
-    if existing.get("status") == "complete" and existing.get("payload"):
+    if (
+        existing.get("status") == "complete"
+        and existing.get("payload")
+        and (existing.get("payload") or {}).get("source") == want
+    ):
         return existing
-    wav = job_dir(job_id) / "stems" / "drums.wav"
-    if not wav.exists():
-        raise HTTPException(status_code=409, detail="Separate stems so the drums stem exists")
+    if wav is None:
+        raise HTTPException(status_code=404, detail="Audio missing")
     beats = ((doc.get("analyses") or {}).get("tempo") or {}).get("payload") or {}
     beat_times = beats.get("beatTimesSec") or []
     if not beat_times:
@@ -415,8 +419,8 @@ def get_drum_pocket(job_id: str) -> dict:
 
         samples, sr = sf.read(str(wav), always_2d=True, dtype="float32")
     except Exception as exc:
-        raise HTTPException(status_code=500, detail="Could not read drums stem") from exc
-    result = drum_pocket_mod.analyze(samples, int(sr), list(beat_times))
+        raise HTTPException(status_code=500, detail="Could not read audio for hit timing") from exc
+    result = drum_pocket_mod.analyze(samples, int(sr), list(beat_times), source=want)
 
     def save(current: dict, module=result) -> None:
         current["analyses"]["drumPocket"] = module

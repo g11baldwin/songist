@@ -230,6 +230,7 @@ export type DrumPocketResult = {
     meanAbsOffsetMs: number;
     beatCount: number;
     maxNudgeSec?: number;
+    source?: "drums" | "mix";
     disclaimer: string;
   } | null;
   error?: string;
