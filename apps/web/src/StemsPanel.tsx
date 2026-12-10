@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
-import { skipStems, startStemTab, startStems, stemUrl } from "./api";
+import { skipStems, startStemTab, startStems, stemUrl, type Health } from "./api";
 import StemTab from "./StemTab";
 import type { AnalysisJob, StemName } from "./types";
 import { STEM_NAMES, stemNamesOf } from "./types";
@@ -43,6 +43,7 @@ async function unlockAudio(): Promise<void> {
 
 type Props = {
   job: AnalysisJob;
+  health?: Health | null;
   ready: boolean;
   playing: boolean;
   currentTime: number;
@@ -61,7 +62,7 @@ type Props = {
 };
 
 const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
-  { job, ready, playing, currentTime, durationSec, listenStem, graphStems, onJob, onError, onPlayStem, onHearMix, onStemClock, onSeek, onToggleGraph, onStackAll, onClearGraph },
+  { job, health, ready, playing, currentTime, durationSec, listenStem, graphStems, onJob, onError, onPlayStem, onHearMix, onStemClock, onSeek, onToggleGraph, onStackAll, onClearGraph },
   ref,
 ) {
   const stems = job.analyses.stems;
@@ -219,8 +220,14 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
   };
 
   const status = stems?.status ?? "pending";
-  const cpuSlow = Boolean(stems?.cpuSlow ?? job.engine.stemsCpuSlow);
-  const warning = stems?.warning;
+  const available = health?.stems.available ?? stems?.available ?? job.engine.stemsAvailable;
+  const missing = available === false;
+  const cpuSlow = !missing && Boolean(stems?.cpuSlow ?? job.engine.stemsCpuSlow);
+  const warning = missing
+    ? (health?.stems.warning ??
+      stems?.warning ??
+      "Demucs is not installed. pip install -r requirements-stems.txt, then restart the analyze API.")
+    : stems?.warning;
 
   return (
     <article className="card stems-card">
@@ -240,8 +247,11 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
 
       {status === "pending" && (
         <div className="stem-cta">
-          {cpuSlow && <p className="warn">{warning}</p>}
-          {!cpuSlow && <p className="hint">GPU path — stem separation usually finishes in a short wait.</p>}
+          {missing && <p className="warn">{warning}</p>}
+          {!missing && cpuSlow && <p className="warn">{warning}</p>}
+          {!missing && !cpuSlow && (
+            <p className="hint">GPU path — stem separation usually finishes in a short wait.</p>
+          )}
           <div className="stem-actions">
             <button className="upload" type="button" disabled={busy || !ready} onClick={() => void run("start")}>
               {cpuSlow ? "Separate stems (slow on CPU)" : "Separate stems"}

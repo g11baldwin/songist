@@ -59,7 +59,7 @@ Open [http://127.0.0.1:5173](http://127.0.0.1:5173) in a browser on this compute
 
 Whisper weights live outside git (`services/analyze/models/whisper/base.pt`, ~140MB). Capture lyrics uses that file and does not need HTTPS once it is there. `WHISPER_CACHE` is a folder of `.pt` files; `SONGIST_WHISPER_MODEL` is a single checkpoint. If download fails with `CERTIFICATE_VERIFY_FAILED` (self-signed in the chain), copy `base.pt` into the cache or run `scripts/fetch_whisper_model.py` with `SONGIST_SSL_CA_FILE` pointing at your private CA. That env var applies only to the Whisper fetch, not to Python globally. Do not set `PYTHONHTTPSVERIFY=0`.
 
-Fast analysis finishes without waiting on Demucs. On a CUDA GPU, stems start on their own worker after the fast path. On CPU the UI warns that separation often takes 5–20 minutes for a real mix and lets you skip. Six-stem (guitar + piano) is a second, slower Demucs model — request it from the stems card. Failures stay `failed` / `skipped`; stems are never faked.
+Fast analysis finishes without waiting on Demucs. If Demucs/PyTorch are not installed, the Stems card says so (it does not pretend CPU separation will run) and the lyric timeline stays empty until a vocal stem exists. On a CUDA GPU, stems start on their own worker after the fast path. On CPU the UI warns that separation often takes 5–20 minutes for a real mix and lets you skip. Six-stem (guitar + piano) is a second, slower Demucs model — request it from the stems card. Failures stay `failed` / `skipped`; stems are never faked.
 
 A known-tempo fixture lives at `services/analyze/fixtures/c-major-120bpm.wav` (120 BPM, C major, stereo). Generate it with:
 
@@ -71,7 +71,7 @@ cd services/analyze
 Stem metrics (no Demucs) from `services/analyze`:
 
 ```bash
-PYTHONPATH=. .venv/bin/python -m pytest tests/test_inbox.py tests/test_jobs.py tests/test_compare_library.py tests/test_stem_metrics.py tests/test_other_labels.py tests/test_chords.py tests/test_tab.py tests/test_tempo.py tests/test_lyrics.py tests/test_whisper_weights.py
+PYTHONPATH=. .venv/bin/python -m pytest tests/test_inbox.py tests/test_jobs.py tests/test_compare_library.py tests/test_stem_metrics.py tests/test_other_labels.py tests/test_chords.py tests/test_tab.py tests/test_tempo.py tests/test_lyrics.py tests/test_whisper_weights.py tests/test_stems_runtime.py
 ```
 
 ## Out of this slice

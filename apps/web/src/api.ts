@@ -127,6 +127,7 @@ export type Health = {
     model: string;
     cpuSlow: boolean;
     warning: string | null;
+    warning6?: string | null;
   };
   lyrics?: {
     available: boolean;

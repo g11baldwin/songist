@@ -43,7 +43,7 @@ from .library import list_jobs
 from .modules import frequency
 from .modules.lyrics import lyrics_runtime
 from .modules.stems import known_stem, normalize_stem_model, stems_runtime
-from .pipeline import skip_stems, start_lyrics, start_stem_tab
+from .pipeline import fail_lyrics_unavailable, fail_stems_unavailable, skip_stems, start_lyrics, start_stem_tab
 from .workers import shutdown_workers, submit_fast, submit_lyrics, submit_stems, submit_tab
 
 CONTENT_TYPES = {
@@ -276,9 +276,9 @@ def start_stems(job_id: str, model: str = "htdemucs") -> dict:
         raise HTTPException(status_code=409, detail="Fast analysis has not finished")
     runtime = stems_runtime()
     if not runtime["available"]:
-        raise HTTPException(
-            status_code=503,
-            detail="Demucs is not installed. pip install -r requirements-stems.txt",
+        return fail_stems_unavailable(
+            job_id,
+            runtime["warning"] or "Demucs is not installed. pip install -r requirements-stems.txt",
         )
 
     def stamp(current: dict) -> None:
@@ -314,9 +314,9 @@ def start_lyrics_endpoint(job_id: str) -> dict:
         raise HTTPException(status_code=409, detail="No singing detected on the vocal stem")
     runtime = lyrics_runtime()
     if not runtime["available"]:
-        raise HTTPException(
-            status_code=503,
-            detail=runtime["warning"] or "openai-whisper is not installed",
+        return fail_lyrics_unavailable(
+            job_id,
+            runtime["warning"] or "openai-whisper is not installed",
         )
     start_lyrics(job_id)
     submit_lyrics(job_id)

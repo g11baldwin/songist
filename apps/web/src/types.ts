@@ -198,6 +198,7 @@ export type Module<T> = {
   error?: string;
   cpuSlow?: boolean;
   warning?: string;
+  available?: boolean;
 };
 
 export type AnalysisJob = {

@@ -5,12 +5,13 @@ import {
   createJob,
   createJobFromInbox,
   deleteJob,
+  getHealth,
   getInbox,
   getJob,
   listJobs,
   spectrogramUrl,
 } from "./api";
-import type { Inbox, JobLibrary } from "./api";
+import type { Health, Inbox, JobLibrary } from "./api";
 import { uniqueJobSummaries } from "./jobLibrary";
 import LyricsPanel, { LyricsSheet } from "./LyricsPanel";
 import ScoreLanes from "./ScoreLanes";
@@ -115,6 +116,7 @@ export default function App() {
   const listenStemRef = useRef<StemName | null>(null);
   const [job, setJob] = useState<AnalysisJob | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [health, setHealth] = useState<Health | null>(null);
   const [busy, setBusy] = useState(false);
   const [over, setOver] = useState(false);
   const [playing, setPlaying] = useState(false);
@@ -158,7 +160,7 @@ export default function App() {
     job &&
       ["stems", "instrumentation", "vocals"].some((name) => {
         const module = job.analyses[name as "stems" | "instrumentation" | "vocals"];
-        return module != null && (module.status === "pending" || module.status === "running");
+        return module != null && module.status === "running";
       }),
   );
   const tabsBusy = Boolean(
@@ -399,6 +401,18 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
+    void getHealth()
+      .then((next) => {
+        if (!cancelled) setHealth(next);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
     if (!job) return;
     const fastBusy = job.status === "queued" || job.status === "running";
     if (!fastBusy && !stemsBusy && !tabsBusy && !lyricsBusy) return;
@@ -523,16 +537,20 @@ export default function App() {
     const pending = job.engine.modules.filter((m) => m.status === "pending").length;
     if (running) return `Running ${running.name} · ${pending} left`;
     if (job.status === "complete" && job.analyses.stems?.status === "pending") {
+      const stemsOk = health?.stems.available ?? job.engine.stemsAvailable;
+      if (stemsOk === false) return "Fast analysis complete · install Demucs to separate stems";
       return job.engine.stemsCpuSlow
         ? "Fast analysis complete · stems waiting (CPU is slow — skip or run)"
         : "Fast analysis complete · stems queued";
     }
+    if (job.analyses.stems?.status === "failed") return "Fast analysis complete · stems failed";
     if (job.analyses.stems?.status === "running") return "Fast analysis complete · separating stems…";
     if (job.analyses.tabs?.status === "running") return "Estimating stem tab…";
     if (job.analyses.lyrics?.status === "running") return "Transcribing sung lyrics…";
+    if (job.analyses.lyrics?.status === "failed") return "Fast analysis complete · lyrics failed";
     if (job.status === "complete") return "Analysis complete";
     return "Queued…";
-  }, [job]);
+  }, [health, job]);
 
   return (
     <div className="app">
@@ -726,6 +744,10 @@ export default function App() {
             chords={chordSegments}
             lyrics={job.analyses.lyrics?.payload?.lines ?? []}
             lyricsStatus={job.analyses.lyrics?.status}
+            stemsMissing={
+              (health?.stems.available ?? job.engine.stemsAvailable) === false &&
+              job.analyses.stems?.status !== "complete"
+            }
             ready={ready}
             durationSec={durationSec}
             currentTime={currentTime}
@@ -759,7 +781,7 @@ export default function App() {
               </button>
             </div>
           </div>
-          <LyricsPanel job={job} onJob={keepJob} onError={setError} />
+          <LyricsPanel job={job} health={health} onJob={keepJob} onError={setError} />
           <div className="transport">
             <button
               className="play"
@@ -969,23 +991,13 @@ export default function App() {
         />
       )}
 
-      {job && ready && (
-        <ComparePanel
-          job={job}
-          libraryJobs={library?.jobs ?? []}
-          onError={setError}
-          onLibraryRefresh={refreshLibrary}
-        />
-      )}
-
-      {job && ready && <AuditionPanel job={job} bpm={tempo?.payload?.bpm ?? null} />}
-
       {job && <LyricsSheet job={job} currentTime={currentTime} />}
 
       {job && (
         <StemsPanel
           ref={stemsRef}
           job={job}
+          health={health}
           ready={ready}
           playing={playing}
           currentTime={currentTime}
@@ -1006,6 +1018,17 @@ export default function App() {
           }}
         />
       )}
+
+      {job && ready && (
+        <ComparePanel
+          job={job}
+          libraryJobs={library?.jobs ?? []}
+          onError={setError}
+          onLibraryRefresh={refreshLibrary}
+        />
+      )}
+
+      {job && ready && <AuditionPanel job={job} bpm={tempo?.payload?.bpm ?? null} />}
 
       {job && (
         <section className="json">
