@@ -20,6 +20,8 @@ import { minChordDurationSec, simplifyChords } from "./chordDetail";
 import type { ChordDetail } from "./chordDetail";
 import FreqView from "./FreqView";
 import MixViewer from "./MixViewer";
+import ComparePanel from "./ComparePanel";
+import AuditionPanel from "./AuditionPanel";
 import { clampPan } from "./freqZoom";
 import {
   forgetLastJob,
@@ -966,6 +968,17 @@ export default function App() {
           onSeek={seekTo}
         />
       )}
+
+      {job && ready && (
+        <ComparePanel
+          job={job}
+          libraryJobs={library?.jobs ?? []}
+          onError={setError}
+          onLibraryRefresh={refreshLibrary}
+        />
+      )}
+
+      {job && ready && <AuditionPanel job={job} bpm={tempo?.payload?.bpm ?? null} />}
 
       {job && <LyricsSheet job={job} currentTime={currentTime} />}
 
