@@ -13,6 +13,7 @@ import {
 } from "./api";
 import type { Health, Inbox, JobLibrary } from "./api";
 import { uniqueJobSummaries } from "./jobLibrary";
+import { analyzeInboxLabel, inboxPickAfterTracks } from "./inboxSelect";
 import LyricsPanel, { LyricsSheet } from "./LyricsPanel";
 import ScoreLanes from "./ScoreLanes";
 import StemsPanel from "./StemsPanel";
@@ -124,6 +125,7 @@ export default function App() {
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [inbox, setInbox] = useState<Inbox | null>(null);
+  const [inboxPick, setInboxPick] = useState<string | null>(null);
   const [library, setLibrary] = useState<JobLibrary | null>(null);
   const [listenStems, setListenStems] = useState<StemName[]>([]);
   const [playSpeed, setPlaySpeed] = useState<PlaySpeed>(1);
@@ -279,6 +281,9 @@ export default function App() {
   const openPast = useCallback(
     async (id: string) => {
       setConfirmRemoveId(null);
+      void getHealth()
+        .then(setHealth)
+        .catch(() => undefined);
       await beginJob(() => getJob(id));
     },
     [beginJob],
@@ -383,6 +388,10 @@ export default function App() {
   }, [job]);
 
   useEffect(() => {
+    setInboxPick((current) => inboxPickAfterTracks(inbox?.tracks ?? [], current));
+  }, [inbox]);
+
+  useEffect(() => {
     let cancelled = false;
     const tick = async () => {
       try {
@@ -397,24 +406,18 @@ export default function App() {
       } catch {
         /* library is optional until the API is up */
       }
+      try {
+        const next = await getHealth();
+        if (!cancelled) setHealth(next);
+      } catch {
+        /* health is optional until the API is up */
+      }
     };
     void tick();
     const handle = window.setInterval(tick, 2000);
     return () => {
       cancelled = true;
       window.clearInterval(handle);
-    };
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    void getHealth()
-      .then((next) => {
-        if (!cancelled) setHealth(next);
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
     };
   }, []);
 
@@ -708,18 +711,26 @@ export default function App() {
           </p>
           <ul>
             {(inbox?.tracks ?? []).map((track) => (
-              <li key={track.filename}>
+              <li
+                key={track.filename}
+                className={inboxPick === track.filename ? "selected" : ""}
+                onClick={() => setInboxPick(track.filename)}
+              >
                 <div>
                   <strong>{track.filename}</strong>
                   <span>{fmtBytes(track.bytes)}</span>
                 </div>
                 <button
                   type="button"
-                  className="upload"
+                  className="upload analyze-name"
                   disabled={busy || analyzing || restoring}
-                  onClick={() => void pickInbox(track.filename)}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    setInboxPick(track.filename);
+                    void pickInbox(track.filename);
+                  }}
                 >
-                  Analyze
+                  {analyzeInboxLabel(track.filename)}
                 </button>
               </li>
             ))}
