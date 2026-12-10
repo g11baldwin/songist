@@ -70,6 +70,69 @@ export function playheadPctInWindow(
   return ((timeSec - viewStart) / span) * 100;
 }
 
+/** 0–100, clamped to the window edges when now is off-screen. */
+export function playheadPctClamped(
+  timeSec: number,
+  viewStart: number,
+  viewEnd: number,
+): number | null {
+  const span = viewEnd - viewStart;
+  if (!(span > 0)) return null;
+  if (timeSec <= viewStart) return 0;
+  if (timeSec >= viewEnd) return 100;
+  return ((timeSec - viewStart) / span) * 100;
+}
+
+export function playheadOffscreen(
+  timeSec: number,
+  viewStart: number,
+  viewEnd: number,
+): "before" | "after" | null {
+  if (!(viewEnd > viewStart)) return null;
+  if (timeSec < viewStart) return "before";
+  if (timeSec > viewEnd) return "after";
+  return null;
+}
+
+/** Fraction of the visible window treated as a hold-to-scroll edge. */
+export const EDGE_SCROLL_MARGIN = 0.08;
+const EDGE_SCROLL_MAX_WINDOWS_PER_SEC = 1.7;
+
+/** Signed window-spans per second. Negative = earlier. Zero away from the edges. */
+export function edgeScrollVelocity(pointerRatio: number, margin = EDGE_SCROLL_MARGIN): number {
+  const r = Math.min(1, Math.max(0, pointerRatio));
+  if (r < margin) return -((margin - r) / margin) * EDGE_SCROLL_MAX_WINDOWS_PER_SEC;
+  if (r > 1 - margin) return ((r - (1 - margin)) / margin) * EDGE_SCROLL_MAX_WINDOWS_PER_SEC;
+  return 0;
+}
+
+export function panToPlaceTime(
+  zoom: number,
+  timeSec: number,
+  durationSec: number,
+  ratio: number,
+): number {
+  if (!(durationSec > 0) || !(zoom > 0)) return 0;
+  return clampPan(zoom, timeSec / durationSec - Math.min(1, Math.max(0, ratio)) / zoom);
+}
+
+export function stepEdgeScroll(
+  zoom: number,
+  pan: number,
+  durationSec: number,
+  pointerRatio: number,
+  dtSec: number,
+): { pan: number; timeSec: number; scrolled: boolean } {
+  const vel = edgeScrollVelocity(pointerRatio);
+  const dt = Math.min(0.08, Math.max(0, dtSec));
+  const nextPan = vel === 0 ? pan : clampPan(zoom, pan + vel * (1 / zoom) * dt);
+  return {
+    pan: nextPan,
+    timeSec: timeAtRatio(pointerRatio, zoom, nextPan, durationSec),
+    scrolled: nextPan !== pan,
+  };
+}
+
 /** Map a 0–1 click along a lane to song time in the current zoom/pan window. */
 export function timeAtRatio(ratio: number, zoom: number, pan: number, durationSec: number): number {
   const t = (pan + Math.min(1, Math.max(0, ratio)) / zoom) * durationSec;

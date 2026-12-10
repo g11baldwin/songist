@@ -386,8 +386,8 @@ export default function FreqView({
             : ""}
           {mode === "3d"
             ? dragMode === "rotate"
-              ? " · drag rotate · drag gold now to scrub · chords and lyrics follow this window"
-              : " · drag pan · drag gold now to scrub · chords and lyrics follow this window"
+              ? " · drag rotate · drag gold now to scrub · hold now at an edge to scroll"
+              : " · drag pan · drag gold now to scrub · hold now at an edge to scroll"
             : " · scroll zoom · chords and lyrics follow this window"}
         </span>
       </div>
