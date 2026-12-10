@@ -17,7 +17,7 @@ type Props = {
   currentTime: number;
   playing?: boolean;
   beats: number[];
-  listenStem: StemName | null;
+  listenStems: StemName[];
   zoom: number;
   pan: number;
   onZoomPan: (next: { zoom: number; pan: number }) => void;
@@ -74,7 +74,7 @@ export default function FreqView({
   currentTime,
   playing = false,
   beats,
-  listenStem,
+  listenStems,
   zoom,
   pan,
   onZoomPan,
@@ -434,7 +434,7 @@ export default function FreqView({
         ) : view.mode === "stack" ? (
           <div className="spec-stack">
             {view.stems.map((name) => (
-              <div key={name} className={`spec-lane${listenStem === name ? " live" : ""}`}>
+              <div key={name} className={`spec-lane${listenStems.includes(name) ? " live" : ""}`}>
                 <div className="spec-lane-label">
                   <span className="spec-lane-hz">20 kHz</span>
                   <span className="spec-lane-name" style={{ color: STEM_COLOR[name] }}>

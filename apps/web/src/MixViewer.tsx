@@ -11,6 +11,23 @@ type MixTap = {
 
 const mixTaps = new WeakMap<HTMLAudioElement, MixTap | null>();
 
+type CaptureAudio = HTMLAudioElement & {
+  captureStream?: () => MediaStream;
+  mozCaptureStream?: () => MediaStream;
+  webkitCaptureStream?: () => MediaStream;
+};
+
+function captureAudioStream(audio: HTMLAudioElement): MediaStream | null {
+  const node = audio as CaptureAudio;
+  const capture = node.captureStream ?? node.mozCaptureStream ?? node.webkitCaptureStream;
+  if (!capture) return null;
+  try {
+    return capture.call(node);
+  } catch {
+    return null;
+  }
+}
+
 function tapMixAudio(audio: HTMLAudioElement): MixTap | null {
   if (mixTaps.has(audio)) return mixTaps.get(audio) ?? null;
   const AC =
@@ -20,9 +37,16 @@ function tapMixAudio(audio: HTMLAudioElement): MixTap | null {
     mixTaps.set(audio, null);
     return null;
   }
+  // captureStream listens without rerouting speakers. createMediaElementSource
+  // silences the element and can drop pitch preservation on playbackRate.
+  const stream = captureAudioStream(audio);
+  if (!stream) {
+    mixTaps.set(audio, null);
+    return null;
+  }
   try {
     const ctx = new AC();
-    const source = ctx.createMediaElementSource(audio);
+    const source = ctx.createMediaStreamSource(stream);
     const splitter = ctx.createChannelSplitter(2);
     const analyserL = ctx.createAnalyser();
     const analyserR = ctx.createAnalyser();
@@ -33,7 +57,6 @@ function tapMixAudio(audio: HTMLAudioElement): MixTap | null {
     source.connect(splitter);
     splitter.connect(analyserL, 0);
     splitter.connect(analyserR, 1);
-    source.connect(ctx.destination);
     const tap = { ctx, analyserL, analyserR };
     mixTaps.set(audio, tap);
     return tap;
@@ -235,7 +258,7 @@ type Props = {
   currentTime: number;
   durationSec: number;
   playing: boolean;
-  listenStem: StemName | null;
+  listenStems: StemName[];
   audioRef: RefObject<HTMLAudioElement | null>;
   onSeek: (time: number) => void;
 };
@@ -245,7 +268,7 @@ export default function MixViewer({
   currentTime,
   durationSec,
   playing,
-  listenStem,
+  listenStems,
   audioRef,
   onSeek,
 }: Props) {
@@ -277,7 +300,7 @@ export default function MixViewer({
     ? phaseSeries[seriesIndex(phaseSeries, currentTime, durationSec)]
     : (stereo.phaseCorrelation ?? 0);
   const nowLevel = levelSeries.length ? levelSeries[seriesIndex(levelSeries, currentTime, durationSec)] : null;
-  const live = playing && !listenStem;
+  const live = playing && listenStems.length === 0;
   const seekRatio = (ratio: number) => {
     if (durationSec > 0) onSeek(ratio * durationSec);
   };
@@ -291,7 +314,11 @@ export default function MixViewer({
       <p className="hint">
         Play the mix and watch these follow the playhead. They describe what is already in the file — Songist does
         not change width, L/R, or phase.
-        {listenStem ? " Hearing a stem: the goniometer and lanes still describe the mix file." : ""}
+        {listenStems.length
+          ? listenStems.length > 1
+            ? " Hearing stacked stems: the goniometer and lanes still describe the mix file."
+            : " Hearing a stem: the goniometer and lanes still describe the mix file."
+          : ""}
         {!hasSeries ? " Re-analyze this file to fill width-over-time and stereo-by-band." : ""}
       </p>
 

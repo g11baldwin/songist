@@ -33,6 +33,7 @@ import {
   shouldDropStaleRestore,
   syncJobUrl,
 } from "./lastJob";
+import { applyPlaySpeed, formatPlaySpeed, listenLabel, PLAY_SPEEDS, wirePlaySpeed, type PlaySpeed } from "./playbackSpeed";
 import { graphView, toggleGraphStem } from "./stemGraph";
 import type { AnalysisJob, Band, StemName } from "./types";
 import { stemNamesOf } from "./types";
@@ -113,7 +114,7 @@ export default function App() {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const stemsRef = useRef<StemTransport | null>(null);
-  const listenStemRef = useRef<StemName | null>(null);
+  const listenStemsRef = useRef<StemName[]>([]);
   const [job, setJob] = useState<AnalysisJob | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [health, setHealth] = useState<Health | null>(null);
@@ -124,7 +125,10 @@ export default function App() {
   const [duration, setDuration] = useState(0);
   const [inbox, setInbox] = useState<Inbox | null>(null);
   const [library, setLibrary] = useState<JobLibrary | null>(null);
-  const [listenStem, setListenStem] = useState<StemName | null>(null);
+  const [listenStems, setListenStems] = useState<StemName[]>([]);
+  const [playSpeed, setPlaySpeed] = useState<PlaySpeed>(1);
+  const playSpeedRef = useRef<PlaySpeed>(1);
+  playSpeedRef.current = playSpeed;
   const [graphStems, setGraphStems] = useState<StemName[]>([]);
   const [followPlayGraph, setFollowPlayGraph] = useState(true);
   const [chordDetail, setChordDetail] = useState<ChordDetail>("less");
@@ -176,10 +180,11 @@ export default function App() {
   const startClock = () => {
     const audio = audioRef.current;
     if (!audio || !ready) return;
-    listenStemRef.current = null;
-    setListenStem(null);
+    listenStemsRef.current = [];
+    setListenStems([]);
     audio.muted = false;
     audio.volume = 1;
+    applyPlaySpeed(audio, playSpeed);
     if (audio.ended || (audio.duration && audio.currentTime >= audio.duration - 0.05)) {
       audio.currentTime = 0;
       setCurrentTime(0);
@@ -194,23 +199,24 @@ export default function App() {
     setPlaying(false);
   };
 
-  const handlePlayStem = (name: StemName) => {
-    listenStemRef.current = name;
-    setListenStem(name);
+  const handlePlayStems = (names: StemName[]) => {
+    listenStemsRef.current = names;
+    setListenStems(names);
     setFollowPlayGraph(true);
     audioRef.current?.pause();
   };
 
   const handleHearMix = () => {
-    const wasPlaying = Boolean(listenStemRef.current) || !(audioRef.current?.paused ?? true);
+    const wasPlaying = listenStemsRef.current.length > 0 || !(audioRef.current?.paused ?? true);
     const resumeAt = currentTime;
-    listenStemRef.current = null;
-    setListenStem(null);
+    listenStemsRef.current = [];
+    setListenStems([]);
     stemsRef.current?.pause();
     const audio = audioRef.current;
     if (!audio || !job) return;
     audio.muted = false;
     audio.volume = 1;
+    applyPlaySpeed(audio, playSpeed);
     if (Number.isFinite(resumeAt) && resumeAt > 0) {
       try {
         audio.currentTime = resumeAt;
@@ -233,8 +239,8 @@ export default function App() {
     setPlaying(false);
     setCurrentTime(0);
     setDuration(0);
-    listenStemRef.current = null;
-    setListenStem(null);
+    listenStemsRef.current = [];
+    setListenStems([]);
     setGraphStems([]);
     setFollowPlayGraph(true);
     setZoom(1);
@@ -447,22 +453,26 @@ export default function App() {
     const audio = audioRef.current;
     if (!audio || !ready || !job || restoring) return;
     audio.muted = false;
+    audio.crossOrigin = "anonymous";
     audio.src = audioUrl(job.id);
+    applyPlaySpeed(audio, playSpeedRef.current);
     const fallbackDuration = job.audio.durationSec || 0;
     const onTime = () => {
-      if (!listenStemRef.current) setCurrentTime(audio.currentTime);
+      if (!listenStemsRef.current.length) setCurrentTime(audio.currentTime);
     };
     const onMeta = () => setDuration(audio.duration || fallbackDuration);
     const onPlay = () => setPlaying(true);
     const onPause = () => {
-      if (!listenStemRef.current) setPlaying(false);
+      if (!listenStemsRef.current.length) setPlaying(false);
     };
     audio.addEventListener("timeupdate", onTime);
     audio.addEventListener("loadedmetadata", onMeta);
     audio.addEventListener("play", onPlay);
     audio.addEventListener("pause", onPause);
     audio.addEventListener("ended", onPause);
+    const unwireSpeed = wirePlaySpeed(audio, () => playSpeedRef.current);
     return () => {
+      unwireSpeed();
       audio.removeEventListener("timeupdate", onTime);
       audio.removeEventListener("loadedmetadata", onMeta);
       audio.removeEventListener("play", onPlay);
@@ -472,14 +482,18 @@ export default function App() {
   }, [ready, job?.id, restoring]);
 
   useEffect(() => {
+    if (audioRef.current) applyPlaySpeed(audioRef.current, playSpeed);
+  }, [playSpeed]);
+
+  useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.code !== "Space") return;
       const tag = (event.target as HTMLElement | null)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA") return;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "BUTTON") return;
       event.preventDefault();
-      const audio = audioRef.current;
-      if (!audio || !ready) return;
+      if (!ready) return;
       if (playing) pauseClock();
+      else if (listenStemsRef.current.length) stemsRef.current?.play();
       else startClock();
     };
     window.addEventListener("keydown", onKey);
@@ -512,12 +526,12 @@ export default function App() {
   const loudness = job?.analyses.loudness;
   const freq = job?.analyses.frequencyTimeline;
   const stemsReady = job?.analyses.stems?.status === "complete";
-  const view = graphView(graphStems, listenStem, Boolean(stemsReady), followPlayGraph);
+  const view = graphView(graphStems, listenStems, Boolean(stemsReady), followPlayGraph);
   const meterStem =
     view.mode === "mix"
       ? null
-      : view.mode === "stack" && listenStem && view.stems.includes(listenStem)
-        ? listenStem
+      : view.mode === "stack" && listenStems[0] && view.stems.includes(listenStems[0])
+        ? listenStems[0]
         : view.stems[0] ?? null;
   const stemFreq = meterStem ? freq?.payload?.stems?.[meterStem] : undefined;
   const freqView = stemFreq ?? freq?.payload;
@@ -729,13 +743,13 @@ export default function App() {
             currentTime={currentTime}
             playing={playing}
             beats={beats}
-            listenStem={listenStem}
+            listenStems={listenStems}
             zoom={zoom}
             pan={pan}
             onZoomPan={handleZoomPan}
             onSeek={seekTo}
             onNeedJob={() => {
-              if (listenStem && !freq?.payload?.stems?.[listenStem]) {
+              if (listenStems.some((name) => !freq?.payload?.stems?.[name])) {
                 void getJob(job.id).then(keepJob).catch(() => undefined);
               }
             }}
@@ -789,6 +803,7 @@ export default function App() {
               disabled={!ready}
               onClick={() => {
                 if (playing) pauseClock();
+                else if (listenStems.length) stemsRef.current?.play();
                 else startClock();
               }}
             >
@@ -797,8 +812,26 @@ export default function App() {
             <div className="time">
               {fmtTime(currentTime)} / {fmtTime(durationSec)}
             </div>
+            <div
+              className="speed"
+              role="group"
+              aria-label="Playback speed, pitch held"
+              title="Slow down or speed up without changing pitch"
+            >
+              {PLAY_SPEEDS.map((speed) => (
+                <button
+                  key={speed}
+                  type="button"
+                  className={playSpeed === speed ? "chip on" : "chip"}
+                  onClick={() => setPlaySpeed(speed)}
+                >
+                  {formatPlaySpeed(speed)}
+                </button>
+              ))}
+              <span className="speed-hint">pitch held</span>
+            </div>
             <div className="filename">
-              {listenStem ? `${listenStem} stem` : job.audio.filename}
+              {listenLabel(listenStems, job.audio.filename)}
             </div>
             <div className="meta">
               {job.audio.sampleRate ? `${job.audio.sampleRate} Hz` : ""}{" "}
@@ -808,7 +841,7 @@ export default function App() {
         </section>
       )}
 
-      <audio ref={audioRef} preload="metadata" />
+      <audio ref={audioRef} preload="metadata" crossOrigin="anonymous" />
 
       {job && (
         <div className="grid">
@@ -985,7 +1018,7 @@ export default function App() {
           currentTime={currentTime}
           durationSec={durationSec}
           playing={playing}
-          listenStem={listenStem}
+          listenStems={listenStems}
           audioRef={audioRef}
           onSeek={seekTo}
         />
@@ -1002,11 +1035,12 @@ export default function App() {
           playing={playing}
           currentTime={currentTime}
           durationSec={durationSec}
+          playSpeed={playSpeed}
           onJob={keepJob}
           onError={setError}
-          listenStem={listenStem}
+          listenStems={listenStems}
           graphStems={graphStems}
-          onPlayStem={handlePlayStem}
+          onPlayStems={handlePlayStems}
           onHearMix={handleHearMix}
           onStemClock={handleStemClock}
           onSeek={seekTo}
