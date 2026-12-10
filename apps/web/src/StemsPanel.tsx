@@ -1,5 +1,6 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { skipStems, startStemTab, startStems, stemUrl, type Health } from "./api";
+import { applyPlaySpeed, type PlaySpeed } from "./playbackSpeed";
 import StemTab from "./StemTab";
 import type { AnalysisJob, StemName } from "./types";
 import { STEM_NAMES, stemNamesOf } from "./types";
@@ -48,11 +49,12 @@ type Props = {
   playing: boolean;
   currentTime: number;
   durationSec: number;
-  listenStem: StemName | null;
+  playSpeed: PlaySpeed;
+  listenStems: StemName[];
   graphStems: StemName[];
   onJob: (job: AnalysisJob) => void;
   onError: (message: string | null) => void;
-  onPlayStem: (name: StemName) => void;
+  onPlayStems: (names: StemName[]) => void;
   onHearMix: () => void;
   onStemClock: (event: { playing?: boolean; time?: number }) => void;
   onSeek: (time: number) => void;
@@ -62,7 +64,7 @@ type Props = {
 };
 
 const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
-  { job, health, ready, playing, currentTime, durationSec, listenStem, graphStems, onJob, onError, onPlayStem, onHearMix, onStemClock, onSeek, onToggleGraph, onStackAll, onClearGraph },
+  { job, health, ready, playing, currentTime, durationSec, playSpeed, listenStems, graphStems, onJob, onError, onPlayStems, onHearMix, onStemClock, onSeek, onToggleGraph, onStackAll, onClearGraph },
   ref,
 ) {
   const stems = job.analyses.stems;
@@ -75,8 +77,8 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
   const [busy, setBusy] = useState(false);
   const [tabBusy, setTabBusy] = useState<StemName | null>(null);
   const audioRefs = useRef<Partial<Record<StemName, HTMLAudioElement | null>>>({});
-  const listenStemLocal = useRef<StemName | null>(null);
-  listenStemLocal.current = listenStem;
+  const listenStemsLocal = useRef<StemName[]>([]);
+  listenStemsLocal.current = listenStems;
 
   const items = instrumentation?.payload?.present ?? [];
   const panById = useMemo(() => {
@@ -95,7 +97,7 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
         el.volume = 1;
         continue;
       }
-      const hear = listenStem ? listenStem === name : audible(name, muted, solos);
+      const hear = listenStems.length ? listenStems.includes(name) : audible(name, muted, solos);
       el.volume = hear && !muted[name] ? 1 : 0;
     }
   };
@@ -109,9 +111,13 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
     () => ({
       play: () => {
         applyVolumes();
+        const stack = listenStemsLocal.current;
         for (const name of names) {
           const el = audioRefs.current[name];
-          if (el) void el.play().catch(() => undefined);
+          if (!el) continue;
+          applyPlaySpeed(el, playSpeed);
+          if (stack.includes(name)) void el.play().catch(() => undefined);
+          else el.pause();
         }
       },
       pause: () => {
@@ -126,53 +132,83 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
         }
       },
     }),
-    [muted, solos, names],
+    [muted, solos, names, playSpeed],
   );
 
-  const hearStem = (name: StemName) => {
-    onPlayStem(name);
-    listenStemLocal.current = name;
-    for (const other of names) {
-      if (other !== name) audioRefs.current[other]?.pause();
-    }
-    const el = audioRefs.current[name];
-    if (!el) {
-      onError(`Stem player for ${name} is not ready`);
+  const hearStems = (stack: StemName[]) => {
+    const unique = names.filter((name) => stack.includes(name) && !muted[name]);
+    if (!unique.length) {
+      onHearMix();
       return;
     }
-    el.muted = false;
-    el.volume = 1;
-    if (el.ended) el.currentTime = 0;
-    const started = el.play();
+    onPlayStems(unique);
+    listenStemsLocal.current = unique;
+    const resumeAt = Number.isFinite(currentTime) ? currentTime : 0;
     void (async () => {
       try {
-        await started;
         await unlockAudio();
-        if (el.paused) await el.play();
+        for (const name of names) {
+          const el = audioRefs.current[name];
+          if (!el) continue;
+          applyPlaySpeed(el, playSpeed);
+          if (!unique.includes(name)) {
+            el.pause();
+            continue;
+          }
+          el.muted = false;
+          el.volume = 1;
+          const length = el.duration || durationSec;
+          if (el.ended || (length && resumeAt >= length - 0.05)) el.currentTime = 0;
+          else if (Number.isFinite(resumeAt) && resumeAt > 0) {
+            try {
+              el.currentTime = resumeAt;
+            } catch {
+              /* not seekable yet */
+            }
+          }
+        }
+        await Promise.all(
+          unique.map((name) => {
+            const el = audioRefs.current[name];
+            return el ? el.play() : Promise.resolve();
+          }),
+        );
         onError(null);
       } catch (err) {
         onError(
-          `Could not play ${name}: ${err instanceof Error ? err.message : "the browser blocked playback"}. Use the stem player below.`,
+          `Could not play stacked stems: ${err instanceof Error ? err.message : "the browser blocked playback"}. Use a stem player below.`,
         );
       }
     })();
   };
 
+  useEffect(() => {
+    for (const name of names) {
+      const el = audioRefs.current[name];
+      if (el) applyPlaySpeed(el, playSpeed);
+    }
+  }, [playSpeed, names]);
+
   const toggleMute = (name: StemName) => {
     const nextMuted = !muted[name];
     setMuted((prev) => ({ ...prev, [name]: nextMuted }));
-    if (nextMuted && listenStem === name) onHearMix();
+    if (nextMuted && listenStems.includes(name)) {
+      const rest = listenStems.filter((item) => item !== name);
+      if (rest.length === 0) onHearMix();
+      else hearStems(rest);
+    }
   };
 
   const toggleSolo = (name: StemName) => {
     if (solos.includes(name)) {
       const next = solos.filter((item) => item !== name);
       setSolos(next);
-      if (next.length === 1) hearStem(next[0]);
-      else if (next.length === 0) onHearMix();
+      if (next.length === 0) onHearMix();
+      else hearStems(next);
     } else {
-      setSolos([...solos, name]);
-      hearStem(name);
+      const next = [...solos, name];
+      setSolos(next);
+      hearStems(next);
     }
   };
 
@@ -192,7 +228,31 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
   const playStem = (name: StemName) => {
     setSolos([name]);
     setMuted(muteMap(names));
-    hearStem(name);
+    hearStems([name]);
+  };
+
+  const playStack = () => {
+    const stack = graphStems.filter((name) => names.includes(name));
+    if (stack.length < 2) return;
+    setSolos(stack);
+    hearStems(stack);
+  };
+
+  const toggleStack = (name: StemName) => {
+    if (listenStems.includes(name)) {
+      const rest = listenStems.filter((item) => item !== name);
+      if (rest.length === 0) {
+        setSolos([]);
+        onHearMix();
+      } else {
+        setSolos(rest);
+        hearStems(rest);
+      }
+      return;
+    }
+    const next = [...listenStems, name];
+    setSolos(next);
+    hearStems(next);
   };
 
   const run = async (kind: "start" | "skip" | "six") => {
@@ -338,10 +398,17 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
                     </button>
                     <button
                       type="button"
-                      className={listenStem === name ? "chip on" : "chip"}
+                      className={listenStems.includes(name) ? "chip on" : "chip"}
                       onClick={() => playStem(name)}
                     >
-                      {listenStem === name && playing ? "Playing" : "Play"}
+                      {listenStems.includes(name) && playing ? "Playing" : "Play"}
+                    </button>
+                    <button
+                      type="button"
+                      className={listenStems.includes(name) && listenStems.length > 1 ? "chip on" : "chip"}
+                      onClick={() => toggleStack(name)}
+                    >
+                      {listenStems.includes(name) && listenStems.length > 1 ? "Stacked" : "Stack"}
                     </button>
                     <button
                       type="button"
@@ -372,22 +439,41 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
                       if (el) {
                         el.muted = false;
                         el.volume = 1;
+                        applyPlaySpeed(el, playSpeed);
+                      }
+                      const stack = listenStemsLocal.current;
+                      if (stack.length > 1 && stack.includes(name)) {
+                        onStemClock({ playing: true, time: el?.currentTime });
+                        return;
                       }
                       for (const other of names) {
                         if (other !== name) audioRefs.current[other]?.pause();
                       }
-                      listenStemLocal.current = name;
-                      onPlayStem(name);
+                      listenStemsLocal.current = [name];
+                      onPlayStems([name]);
                       onStemClock({ playing: true, time: el?.currentTime });
                     }}
                     onPause={() => {
-                      if (listenStemLocal.current === name) onStemClock({ playing: false });
+                      const stack = listenStemsLocal.current;
+                      if (!stack.includes(name)) return;
+                      const anyLive = stack.some((item) => {
+                        const node = audioRefs.current[item];
+                        return Boolean(node && !node.paused && !node.ended);
+                      });
+                      if (!anyLive) onStemClock({ playing: false });
                     }}
                     onEnded={() => {
-                      if (listenStemLocal.current === name) onStemClock({ playing: false });
+                      const stack = listenStemsLocal.current;
+                      if (!stack.includes(name)) return;
+                      const anyLive = stack.some((item) => {
+                        const node = audioRefs.current[item];
+                        return Boolean(node && !node.paused && !node.ended);
+                      });
+                      if (!anyLive) onStemClock({ playing: false });
                     }}
                     onTimeUpdate={(event) => {
-                      if (listenStemLocal.current === name) {
+                      const stack = listenStemsLocal.current;
+                      if (stack[0] === name) {
                         onStemClock({ time: (event.currentTarget as HTMLAudioElement).currentTime });
                       }
                     }}
@@ -407,22 +493,29 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
             })}
           </ul>
           <p className="hint">
-            {listenStem
-              ? `Hearing the ${listenStem} stem. Use the player on that row, or tap Full mix to hear the original.`
-              : stems.payload.disclaimer +
-                (instrumentation?.payload?.otherDisclaimer ? ` ${instrumentation.payload.otherDisclaimer}` : "") +
-                " Pan is where the stem’s energy sits, not a 3D mix. Calculate tab: vocals are sung note names; bass, guitar, and other stay on frets; piano is pitched notes. Sensitivity is per stem."}
+            {listenStems.length === 1
+              ? `Hearing the ${listenStems[0]} stem. Use the player on that row, or tap Full mix to hear the original.`
+              : listenStems.length > 1
+                ? `Hearing ${listenStems.join(" + ")} stacked. Stack another row, Solo more, or Play stack to change the mix; Full mix returns to the original.`
+                : stems.payload.disclaimer +
+                  (instrumentation?.payload?.otherDisclaimer ? ` ${instrumentation.payload.otherDisclaimer}` : "") +
+                  " Pan is where the stem’s energy sits, not a 3D mix. Calculate tab: vocals are sung note names; bass, guitar, and other stay on frets; piano is pitched notes. Sensitivity is per stem."}
             {" "}
-            Graph on two or more rows stacks those spectrograms as an ensemble.
+            Stack a second row to hear stems together. Graph on two or more rows stacks those spectrograms; Play stack hears that same ensemble.
           </p>
           {job.analyses.tabs?.payload?.disclaimer &&
             Object.values(job.analyses.tabs.payload.stems ?? {}).some((stem) => stem?.status === "complete") && (
               <p className="hint">{job.analyses.tabs.payload.disclaimer}</p>
             )}
           <div className="stem-actions">
-            {listenStem && (
+            {listenStems.length > 0 && (
               <button className="ghost" type="button" onClick={() => { setSolos([]); onHearMix(); }}>
                 Full mix
+              </button>
+            )}
+            {graphStems.length >= 2 && (
+              <button className="ghost" type="button" onClick={playStack}>
+                Play stack
               </button>
             )}
             {!sixStem && (

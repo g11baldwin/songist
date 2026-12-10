@@ -235,7 +235,7 @@ type Props = {
   currentTime: number;
   durationSec: number;
   playing: boolean;
-  listenStem: StemName | null;
+  listenStems: StemName[];
   audioRef: RefObject<HTMLAudioElement | null>;
   onSeek: (time: number) => void;
 };
@@ -245,7 +245,7 @@ export default function MixViewer({
   currentTime,
   durationSec,
   playing,
-  listenStem,
+  listenStems,
   audioRef,
   onSeek,
 }: Props) {
@@ -277,7 +277,7 @@ export default function MixViewer({
     ? phaseSeries[seriesIndex(phaseSeries, currentTime, durationSec)]
     : (stereo.phaseCorrelation ?? 0);
   const nowLevel = levelSeries.length ? levelSeries[seriesIndex(levelSeries, currentTime, durationSec)] : null;
-  const live = playing && !listenStem;
+  const live = playing && listenStems.length === 0;
   const seekRatio = (ratio: number) => {
     if (durationSec > 0) onSeek(ratio * durationSec);
   };
@@ -291,7 +291,11 @@ export default function MixViewer({
       <p className="hint">
         Play the mix and watch these follow the playhead. They describe what is already in the file — Songist does
         not change width, L/R, or phase.
-        {listenStem ? " Hearing a stem: the goniometer and lanes still describe the mix file." : ""}
+        {listenStems.length
+          ? listenStems.length > 1
+            ? " Hearing stacked stems: the goniometer and lanes still describe the mix file."
+            : " Hearing a stem: the goniometer and lanes still describe the mix file."
+          : ""}
         {!hasSeries ? " Re-analyze this file to fill width-over-time and stereo-by-band." : ""}
       </p>
 

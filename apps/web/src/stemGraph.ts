@@ -7,15 +7,16 @@ export type GraphView = {
 
 export function graphView(
   graphStems: StemName[],
-  listenStem: StemName | null,
+  listenStems: StemName[] | StemName | null,
   stemsReady: boolean,
   followPlay = true,
 ): GraphView {
   if (!stemsReady) return { mode: "mix", stems: [] };
-  const ensemble = graphStems;
-  if (ensemble.length >= 2) return { mode: "stack", stems: ensemble };
-  if (followPlay && listenStem) return { mode: "single", stems: [listenStem] };
-  if (ensemble.length === 1) return { mode: "single", stems: ensemble };
+  const hearing = Array.isArray(listenStems) ? listenStems : listenStems ? [listenStems] : [];
+  if (graphStems.length >= 2) return { mode: "stack", stems: graphStems };
+  if (followPlay && hearing.length >= 2) return { mode: "stack", stems: hearing };
+  if (followPlay && hearing.length === 1) return { mode: "single", stems: hearing };
+  if (graphStems.length === 1) return { mode: "single", stems: graphStems };
   return { mode: "mix", stems: [] };
 }
 

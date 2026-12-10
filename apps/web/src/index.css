@@ -770,6 +770,12 @@ input {
   color: var(--muted);
 }
 
+.transport .speed {
+  display: flex;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+
 .filename {
   margin-left: auto;
   color: var(--ink);
@@ -777,7 +783,7 @@ input {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 46%;
+  max-width: 38%;
 }
 
 .meta {

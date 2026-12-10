@@ -7,7 +7,7 @@
     "dev": "vite --host :: --port 5173",
     "build": "tsc -b && vite build",
     "preview": "vite preview --host 127.0.0.1 --port 5173",
-    "test": "node --experimental-strip-types src/lastJob.test.ts && node --experimental-strip-types src/jobLibrary.test.ts && node --experimental-strip-types src/mixLessons.test.ts && node --experimental-strip-types src/freqZoom.test.ts && node --experimental-strip-types src/compareLessons.test.ts && node --experimental-strip-types src/lyricsWait.test.ts"
+    "test": "node --experimental-strip-types src/lastJob.test.ts && node --experimental-strip-types src/jobLibrary.test.ts && node --experimental-strip-types src/mixLessons.test.ts && node --experimental-strip-types src/freqZoom.test.ts && node --experimental-strip-types src/compareLessons.test.ts && node --experimental-strip-types src/lyricsWait.test.ts && node --experimental-strip-types src/playbackSpeed.test.ts && node --experimental-strip-types src/stemGraph.test.ts"
   },
   "dependencies": {
     "react": "^19.1.0",
