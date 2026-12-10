@@ -43,6 +43,7 @@ from .library import list_jobs
 from .modules import frequency
 from .modules import coach as coach_mod
 from .modules import drum_pocket as drum_pocket_mod
+from .modules import mix_bounce as mix_bounce_mod
 from .modules.lyrics import lyrics_runtime
 from .modules.stems import known_stem, requested_stem_model, stems_runtime
 from .pipeline import fail_lyrics_unavailable, fail_stems_unavailable, skip_stems, start_lyrics, start_stem_tab
@@ -123,6 +124,11 @@ class CoachBody(BaseModel):
     messages: list[CoachTurn] = []
     genre: str | None = None
     references: list[dict[str, Any]] = []
+
+
+class BounceBody(BaseModel):
+    widthGain: float = 1.0
+    lrBalance: float = 0.0
 
 
 def _create_job_from_file(source: Path, filename: str) -> dict:
@@ -393,6 +399,63 @@ def start_stem_tab_endpoint(job_id: str, name: str) -> dict:
     next_doc = start_stem_tab(job_id, name)
     submit_tab(job_id, name)
     return next_doc
+
+
+def _bounce_pcm(job_id: str):
+    doc = read_document(job_id)
+    if doc is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+    channels = (doc.get("audio") or {}).get("channels")
+    if channels is not None and int(channels) < 2:
+        raise HTTPException(status_code=400, detail="Mono source — nothing to bounce")
+    path = mix_bounce_mod.bounce_wav_path(job_dir(job_id))
+    if path is None:
+        raise HTTPException(status_code=409, detail="Analysis audio is not ready")
+    try:
+        import soundfile as sf
+
+        samples, sr = sf.read(str(path), always_2d=True, dtype="float32")
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail="Could not read mix for bounce") from exc
+    if samples.ndim != 2 or samples.shape[1] < 2:
+        raise HTTPException(status_code=400, detail="Mono source — nothing to bounce")
+    return doc, samples, int(sr)
+
+
+def _bounce_name(doc: dict, width_gain: float, lr_balance: float) -> str:
+    original = Path((doc.get("audio") or {}).get("filename") or "mix").stem or "mix"
+    w = f"{mix_bounce_mod.clamp_width_gain(width_gain):.2f}".replace(".", "p")
+    b = mix_bounce_mod.clamp_lr_balance(lr_balance)
+    sign = "m" if b < 0 else "p"
+    lr = f"{sign}{abs(b):.2f}".replace(".", "p")
+    return f"{original}-bounce-w{w}-lr{lr}.wav"
+
+
+@app.post("/jobs/{job_id}/bounce/preview")
+def preview_bounce(job_id: str, body: BounceBody) -> dict:
+    _doc, samples, _sr = _bounce_pcm(job_id)
+    out, info = mix_bounce_mod.apply_stereo(samples, body.widthGain, body.lrBalance)
+    snap = mix_bounce_mod.snapshot(out)
+    return {
+        **snap,
+        "widthGain": info["widthGain"],
+        "appliedLrBalance": info["lrBalance"],
+        "peakScaled": info["peakScaled"],
+        "peak": info["peak"],
+    }
+
+
+@app.post("/jobs/{job_id}/bounce")
+def export_bounce(job_id: str, body: BounceBody):
+    doc, samples, sr = _bounce_pcm(job_id)
+    out, info = mix_bounce_mod.apply_stereo(samples, body.widthGain, body.lrBalance)
+    dest = job_dir(job_id) / "bounce.wav"
+    import soundfile as sf
+
+    sf.write(str(dest), out, sr, subtype="PCM_16")
+    filename = _bounce_name(doc, body.widthGain, body.lrBalance)
+    headers = {"X-Songist-Peak-Scaled": "1" if info["peakScaled"] else "0"}
+    return FileResponse(dest, media_type="audio/wav", filename=filename, headers=headers)
 
 
 @app.get("/jobs/{job_id}/drum-pocket")
