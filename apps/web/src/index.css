@@ -499,7 +499,7 @@ input {
 
 .score-now {
   display: grid;
-  grid-template-columns: minmax(72px, 88px) minmax(0, 1fr) auto;
+  grid-template-columns: minmax(88px, 120px) minmax(0, 1fr) auto;
   gap: 12px;
   align-items: center;
   padding: 10px 16px;

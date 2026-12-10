@@ -35,7 +35,7 @@ import type { AnalysisJob, Band, StemName } from "./types";
 import { stemNamesOf } from "./types";
 
 const CHORD_DISCLAIMER =
-  "Estimated from chroma. Relatives, inversions, and dense mixes will be wrong sometimes.";
+  "Estimated from chroma. Relatives, inversions, and dense mixes will be wrong sometimes. Sevenths (G7, Gm7) show when the 7th is clear in the spectrum; otherwise the triad is kept.";
 
 const ACCEPT = ".wav,.flac,.mp3,.m4a,.ogg,.aac,audio/wav,audio/flac,audio/mpeg,audio/mp4,audio/ogg,audio/aac";
 

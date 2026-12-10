@@ -97,7 +97,7 @@ export type LoudnessPayload = {
   crestDb?: number | null;
 };
 
-export type ChordQuality = "maj" | "min" | "dim" | "none";
+export type ChordQuality = "maj" | "min" | "dim" | "7" | "min7" | "maj7" | "none";
 
 export type ChordSegment = {
   startSec: number;

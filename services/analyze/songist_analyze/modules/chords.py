@@ -8,12 +8,22 @@ from ..config import HOP_LENGTH
 PITCH_CLASSES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 
 DISCLAIMER = (
-    "Estimated from chroma. Relatives, inversions, and dense mixes will be wrong sometimes."
+    "Estimated from chroma. Relatives, inversions, and dense mixes will be wrong sometimes. "
+    "Sevenths (G7, Gm7) show when the 7th is clear in the spectrum; otherwise the triad is kept."
 )
 
-# Root / third / fifth weights (Fujishima-style triad templates).
+# Root / third / fifth weights (Fujishima-style). Sevenths add m7 / M7.
 _MAJ = np.array([1.0, 0.0, 0.0, 0.0, 0.8, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0])
 _MIN = np.array([1.0, 0.0, 0.0, 0.8, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0])
+_DOM7 = np.array([1.0, 0.0, 0.0, 0.0, 0.8, 0.0, 0.0, 1.0, 0.0, 0.0, 0.8, 0.0])
+_MIN7 = np.array([1.0, 0.0, 0.0, 0.8, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.8, 0.0])
+_MAJ7 = np.array([1.0, 0.0, 0.0, 0.0, 0.8, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.8])
+
+# Seventh template must beat the matching triad by this cosine margin.
+MARGIN_7 = 0.035
+MARGIN_MAJ7 = 0.08
+# 7th chroma vs the third — weak 7ths stay triads rather than fake G7s.
+SEVENTH_VS_THIRD = 0.40
 
 # Diatonic scale degrees from the tonic: (semitone offset, quality).
 _DIATONIC = {
@@ -38,6 +48,12 @@ def _label(root: str, quality: str) -> str:
         return root
     if quality == "min":
         return f"{root}m"
+    if quality == "7":
+        return f"{root}7"
+    if quality == "min7":
+        return f"{root}m7"
+    if quality == "maj7":
+        return f"{root}maj7"
     return f"{root}{quality}"
 
 
@@ -53,6 +69,70 @@ def _templates() -> tuple[list[dict], np.ndarray]:
 
 TEMPLATES, TEMPLATE_MATRIX = _templates()
 N_STATES = len(TEMPLATES)
+QUALITY_TEMPLATES = {
+    "maj": _normalize(_MAJ),
+    "min": _normalize(_MIN),
+    "7": _normalize(_DOM7),
+    "min7": _normalize(_MIN7),
+    "maj7": _normalize(_MAJ7),
+}
+
+
+def _tonic_triad_pcs(tonic: str | None, scale: str | None) -> set[int]:
+    """Pitch classes of the estimated key's tonic triad (pedal / mix bleed)."""
+    if not tonic or tonic not in PITCH_CLASSES:
+        return set()
+    t = PITCH_CLASSES.index(tonic)
+    third = 3 if scale == "minor" else 4
+    return {t, (t + third) % 12, (t + 7) % 12}
+
+
+def upgrade_seventh(
+    chroma_vec: np.ndarray,
+    root: str,
+    triad_quality: str,
+    key_tonic: str | None = None,
+    key_scale: str | None = None,
+) -> str:
+    """Promote a triad to 7 / min7 / maj7 only when the extra tone is clear.
+
+    Root matching stays 24 major/minor templates. A seventh label requires the
+    seventh template to beat that triad, a 7th chroma bin comparable to the
+    third, and that the 7th is not already explained by the key's tonic triad
+    (otherwise every Am in G major looks like Am7 from the G pedal).
+    """
+    if triad_quality not in ("maj", "min") or root not in PITCH_CLASSES:
+        return triad_quality
+    root_i = PITCH_CLASSES.index(root)
+    rot = _normalize(np.roll(np.asarray(chroma_vec, dtype=np.float64), -root_i))
+    third_i = 4 if triad_quality == "maj" else 3
+    third_e = float(rot[third_i])
+    m7_e = float(rot[10])
+    maj7_e = float(rot[11])
+    pedal = _tonic_triad_pcs(key_tonic, key_scale)
+    m7_pc = (root_i + 10) % 12
+    maj7_pc = (root_i + 11) % 12
+    third_floor = SEVENTH_VS_THIRD * max(third_e, 1e-6)
+    if triad_quality == "maj":
+        d7 = float(QUALITY_TEMPLATES["7"] @ rot - QUALITY_TEMPLATES["maj"] @ rot)
+        dmaj7 = float(QUALITY_TEMPLATES["maj7"] @ rot - QUALITY_TEMPLATES["maj"] @ rot)
+        if d7 >= MARGIN_7 and m7_e >= third_floor and m7_e > maj7_e and m7_pc not in pedal:
+            return "7"
+        # Imaj7 in a major-key mix is usually the leading tone in the melody, not a maj7 voicing.
+        tonic_imaj7 = key_scale == "major" and key_tonic == root
+        if (
+            dmaj7 >= MARGIN_MAJ7
+            and maj7_e >= third_floor
+            and maj7_e > m7_e * 1.2
+            and maj7_pc not in pedal
+            and not tonic_imaj7
+        ):
+            return "maj7"
+        return "maj"
+    dm7 = float(QUALITY_TEMPLATES["min7"] @ rot - QUALITY_TEMPLATES["min"] @ rot)
+    if dm7 >= MARGIN_7 and m7_e >= third_floor and m7_e > maj7_e and m7_pc not in pedal:
+        return "min7"
+    return "min"
 
 
 def _diatonic_boost(tonic: str | None, scale: str | None) -> np.ndarray:
@@ -131,7 +211,16 @@ def hop_sec(sr: int) -> float:
     return HOP_LENGTH / float(sr)
 
 
-def _merge(path: np.ndarray, starts: np.ndarray, ends: np.ndarray, corr: np.ndarray, silent: np.ndarray) -> list[dict]:
+def _merge(
+    path: np.ndarray,
+    starts: np.ndarray,
+    ends: np.ndarray,
+    corr: np.ndarray,
+    silent: np.ndarray,
+    chroma_n: np.ndarray,
+    key_tonic: str | None = None,
+    key_scale: str | None = None,
+) -> list[dict]:
     segments: list[dict] = []
     if path.size == 0:
         return segments
@@ -141,7 +230,21 @@ def _merge(path: np.ndarray, starts: np.ndarray, ends: np.ndarray, corr: np.ndar
             labels.append({"root": None, "quality": "none", "label": "N.C.", "state": -1})
         else:
             entry = TEMPLATES[int(state)]
-            labels.append({**entry, "state": int(state)})
+            quality = upgrade_seventh(
+                chroma_n[:, i],
+                entry["root"],
+                entry["quality"],
+                key_tonic,
+                key_scale,
+            )
+            labels.append(
+                {
+                    "root": entry["root"],
+                    "quality": quality,
+                    "label": _label(entry["root"], quality),
+                    "state": int(state),
+                }
+            )
     i = 0
     while i < len(labels):
         j = i + 1
@@ -181,7 +284,7 @@ def analyze(
     key_scale: str | None = None,
 ) -> dict:
     duration = float(len(y_mono) / sr) if sr else 0.0
-    engine = {"name": "librosa.chroma_cqt+triads", "version": librosa.__version__}
+    engine = {"name": "librosa.chroma_cqt+triads+sevenths", "version": librosa.__version__}
     if duration <= 0 or y_mono.size == 0:
         return {
             "status": "failed",
@@ -206,7 +309,16 @@ def analyze(
     path = np.argmax(scored, axis=0)
     path = _smooth_path(path, 1 if beat_sync else 9)
     silent = _rms_per_span(y_mono, sr, starts, ends) < SILENCE_DB
-    segments = _merge(path, starts, ends, corr.T, silent)
+    segments = _merge(
+        path,
+        starts,
+        ends,
+        corr.T,
+        silent,
+        chroma_n,
+        key_tonic=key_tonic,
+        key_scale=key_scale,
+    )
 
     if not segments:
         segments = [

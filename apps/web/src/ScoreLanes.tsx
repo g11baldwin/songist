@@ -18,8 +18,10 @@ const PITCH_CLASSES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#
 function chordFill(root: string | null, quality: string): string {
   if (!root || quality === "none") return "rgba(241, 235, 224, 0.08)";
   const i = Math.max(0, PITCH_CLASSES.indexOf(root));
-  const hue = (i * 30 + (quality === "min" ? 14 : 0)) % 360;
-  const sat = quality === "dim" ? 22 : quality === "min" ? 34 : 44;
+  const minorish = quality === "min" || quality === "min7";
+  const hue = (i * 30 + (minorish ? 14 : 0)) % 360;
+  const sat =
+    quality === "dim" ? 22 : minorish ? 34 : quality === "7" ? 50 : quality === "maj7" ? 40 : 44;
   return `hsl(${hue} ${sat}% 32%)`;
 }
 
