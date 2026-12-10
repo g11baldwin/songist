@@ -758,6 +758,7 @@ input {
 .transport {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 14px;
   padding: 12px 16px;
   border-top: 1px solid var(--line);
@@ -772,6 +773,7 @@ input {
 
 .transport .speed {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
   flex: 0 0 auto;
 }
@@ -1226,9 +1228,12 @@ pre {
 
 .stem-row-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-left: auto;
-  flex: 0 0 auto;
+  flex: 1 1 220px;
+  min-width: 0;
+  justify-content: flex-end;
 }
 
 .stem-native {
