@@ -41,6 +41,8 @@ from .jobs import (
 )
 from .library import list_jobs
 from .modules import frequency
+from .modules import coach as coach_mod
+from .modules import drum_pocket as drum_pocket_mod
 from .modules.lyrics import lyrics_runtime
 from .modules.stems import known_stem, requested_stem_model, stems_runtime
 from .pipeline import fail_lyrics_unavailable, fail_stems_unavailable, skip_stems, start_lyrics, start_stem_tab
@@ -112,6 +114,17 @@ class StemStartBody(BaseModel):
     model: str | None = None
 
 
+class CoachTurn(BaseModel):
+    role: str
+    content: str
+
+
+class CoachBody(BaseModel):
+    messages: list[CoachTurn] = []
+    genre: str | None = None
+    references: list[dict[str, Any]] = []
+
+
 def _create_job_from_file(source: Path, filename: str) -> dict:
     job_id = "job_" + secrets.token_hex(6)
     dest_dir = job_dir(job_id)
@@ -137,6 +150,7 @@ def health() -> dict:
         "version": ENGINE_VERSION,
         "stems": runtime,
         "lyrics": lyrics,
+        "coach": coach_mod.coach_runtime(),
     }
 
 
@@ -379,6 +393,69 @@ def start_stem_tab_endpoint(job_id: str, name: str) -> dict:
     next_doc = start_stem_tab(job_id, name)
     submit_tab(job_id, name)
     return next_doc
+
+
+@app.get("/jobs/{job_id}/drum-pocket")
+def get_drum_pocket(job_id: str) -> dict:
+    doc = read_document(job_id)
+    if doc is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+    wav, want = drum_pocket_mod.timing_audio(job_dir(job_id))
+    existing = (doc.get("analyses") or {}).get("drumPocket") or {}
+    payload = existing.get("payload") or {}
+    if (
+        existing.get("status") == "complete"
+        and payload
+        and payload.get("source") == want
+        and payload.get("maxNudgeSec") == drum_pocket_mod.MAX_NUDGE_SEC
+    ):
+        return existing
+    if wav is None:
+        raise HTTPException(status_code=404, detail="Audio missing")
+    beats = ((doc.get("analyses") or {}).get("tempo") or {}).get("payload") or {}
+    beat_times = beats.get("beatTimesSec") or []
+    if not beat_times:
+        raise HTTPException(status_code=409, detail="Beat grid is missing — wait for tempo analysis")
+    try:
+        import soundfile as sf
+
+        samples, sr = sf.read(str(wav), always_2d=True, dtype="float32")
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail="Could not read audio for hit timing") from exc
+    result = drum_pocket_mod.analyze(samples, int(sr), list(beat_times), source=want)
+
+    def save(current: dict, module=result) -> None:
+        current["analyses"]["drumPocket"] = module
+
+    update_document(job_id, save)
+    return result
+
+
+@app.post("/jobs/{job_id}/coach")
+def post_coach(job_id: str, body: CoachBody) -> dict:
+    runtime = coach_mod.coach_runtime()
+    if not runtime["available"]:
+        raise HTTPException(status_code=503, detail=runtime["warning"] or "Coach is not configured")
+    doc = read_document(job_id)
+    if doc is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+    history = [{"role": turn.role, "content": turn.content} for turn in body.messages]
+    messages = coach_mod.build_messages(
+        coach_mod.metrics_from_doc(doc),
+        coach_mod.lyric_lines_from_doc(doc),
+        body.genre,
+        list(body.references or []),
+        history,
+    )
+    try:
+        reply = coach_mod.complete_chat(messages)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return {
+        "reply": reply,
+        "model": runtime.get("model"),
+        "usedLyricLines": len(coach_mod.lyric_lines_from_doc(doc)),
+    }
 
 
 @app.get("/jobs/{job_id}/stems/{name}.wav")

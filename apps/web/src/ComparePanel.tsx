@@ -8,7 +8,8 @@ import {
   renameCompareRef,
   setCompareOn,
 } from "./api";
-import type { CompareLibrary, JobSummary, SavedCompareRef } from "./api";
+import type { CompareLibrary, Health, JobSummary, SavedCompareRef } from "./api";
+import CoachPanel from "./CoachPanel";
 import { compareLessons } from "./compareLessons";
 import {
   COMPARE_GENRES,
@@ -26,6 +27,7 @@ const ACCEPT = ".wav,.flac,.mp3,.m4a,.ogg,.aac,audio/wav,audio/flac,audio/mpeg,a
 type Props = {
   job: AnalysisJob;
   libraryJobs: JobSummary[];
+  health?: Health | null;
   onError: (message: string | null) => void;
   onLibraryRefresh: () => Promise<void> | void;
 };
@@ -49,7 +51,7 @@ function columnFromSaved(row: SavedCompareRef): CompareSnapshot {
   };
 }
 
-export default function ComparePanel({ job, libraryJobs, onError, onLibraryRefresh }: Props) {
+export default function ComparePanel({ job, libraryJobs, health, onError, onLibraryRefresh }: Props) {
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [genre, setGenre] = useState<CompareGenre>("unspecified");
   const [saved, setSaved] = useState<CompareLibrary>({ version: 1, refs: [], onFor: {} });
@@ -436,6 +438,8 @@ export default function ComparePanel({ job, libraryJobs, onError, onLibraryRefre
           ))}
         </div>
       </div>
+
+      <CoachPanel job={job} genre={genre} refs={activeRefs} health={health} onError={onError} />
     </article>
   );
 }
