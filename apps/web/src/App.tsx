@@ -19,6 +19,7 @@ import {
   inboxPickAfterTracks,
   isCloudInbox,
   libraryPathLabel,
+  remoteUiMessage,
   shouldFetchInbox,
   visibleInboxTracks,
 } from "./inboxSelect";
@@ -186,7 +187,10 @@ export default function App() {
       (job?.analyses.lyrics?.status === "pending" && job.analyses.stems?.status === "complete"),
   );
   const durationSec = duration || job?.audio.durationSec || 0;
-  const inboxTracks = visibleInboxTracks(inbox);
+  const pageOrigin = typeof window !== "undefined" ? window.location.origin : "";
+  const localMacInbox = shouldFetchInbox(pageOrigin, health);
+  const remoteHint = remoteUiMessage(pageOrigin, health);
+  const inboxTracks = visibleInboxTracks(inbox, pageOrigin, health);
   const inboxFolder = inboxFolderLabel(inbox?.inboxLabel ?? inbox?.inboxPath);
 
   const startClock = () => {
@@ -268,7 +272,7 @@ export default function App() {
       }
     } finally {
       setBusy(false);
-      if (shouldFetchInbox(window.location.hostname, health)) {
+      if (shouldFetchInbox(window.location.origin, health)) {
         void listJobs()
           .then((next) => setLibrary({ ...next, jobs: uniqueJobSummaries(next.jobs ?? []) }))
           .catch(() => undefined);
@@ -285,9 +289,10 @@ export default function App() {
 
   const pickInbox = useCallback(
     async (filename: string) => {
+      if (!shouldFetchInbox(window.location.origin, health)) return;
       await beginJob(() => createJobFromInbox(filename));
     },
-    [beginJob],
+    [beginJob, health],
   );
 
   const openPast = useCallback(
@@ -302,7 +307,7 @@ export default function App() {
   );
 
   const refreshLibrary = useCallback(async () => {
-    if (!shouldFetchInbox(window.location.hostname, health)) {
+    if (!shouldFetchInbox(window.location.origin, health)) {
       setLibrary(null);
       return;
     }
@@ -362,7 +367,7 @@ export default function App() {
         try {
           const healthNow = await getHealth();
           if (!cancelled) setHealth(healthNow);
-          if (!shouldFetchInbox(window.location.hostname, healthNow)) {
+          if (!shouldFetchInbox(window.location.origin, healthNow)) {
             if (!cancelled) setLibrary(null);
             listed = { jobs: [] };
           } else {
@@ -411,8 +416,10 @@ export default function App() {
   }, [job]);
 
   useEffect(() => {
-    setInboxPick((current) => inboxPickAfterTracks(visibleInboxTracks(inbox), current));
-  }, [inbox]);
+    setInboxPick((current) =>
+      inboxPickAfterTracks(visibleInboxTracks(inbox, window.location.origin, health), current),
+    );
+  }, [inbox, health]);
 
   useEffect(() => {
     let cancelled = false;
@@ -424,7 +431,7 @@ export default function App() {
       } catch {
         /* health is optional until the API is up */
       }
-      if (shouldFetchInbox(window.location.hostname, healthNext)) {
+      if (shouldFetchInbox(window.location.origin, healthNext)) {
         try {
           const next = await getInbox();
           if (!cancelled) setInbox(isCloudInbox(next) ? null : next);
@@ -613,7 +620,7 @@ export default function App() {
           onClick={() => fileRef.current?.click()}
           disabled={busy || analyzing || restoring}
         >
-          Open file
+          Open from this Mac
         </button>
         <input
           ref={fileRef}
@@ -627,6 +634,12 @@ export default function App() {
           }}
         />
       </header>
+
+      {remoteHint && (
+        <p className="warn remote-mac-hint" role="status">
+          {remoteHint}
+        </p>
+      )}
 
       {!(restoring && !job) && (
         <div
@@ -644,11 +657,12 @@ export default function App() {
           }}
           onClick={() => fileRef.current?.click()}
         >
-          <h2>Drop a mix from this computer</h2>
+          <h2>Drop a mix from this Mac</h2>
           <p>wav · flac · mp3 · m4a · ogg · aac · up to 8 minutes · click or drag-and-drop</p>
         </div>
       )}
 
+      {localMacInbox && (
       <section className="inbox library">
         <header>
           <h3>Past analyses on this computer</h3>
@@ -723,21 +737,22 @@ export default function App() {
         {(library?.jobs ?? []).length > 0 && (
           <p className="hint">
             Remove deletes that analysis folder on this computer, after you confirm. Cancel leaves
-            the row. The list still shows the newest five, then scrolls.
+            the row.             The list still shows the newest five, then scrolls.
           </p>
         )}
       </section>
+      )}
 
-      {inboxTracks.length > 0 && (
+      {localMacInbox && inboxTracks.length > 0 && (
         <section className="inbox">
           <header>
             <h3>Files ready to analyze</h3>
             {inbox && <span className="path">{inboxFolder}</span>}
           </header>
           <p className="hint">
-            These are audio files in <code>{inboxFolder}</code> on this computer, not past jobs.
-            Analyze copies them into the jobs folder here. Open file also picks a mix from this
-            machine.
+            These are audio files in <code>{inboxFolder}</code> on this Mac, not past jobs.
+            Analyze copies them into the jobs folder here. Open from this Mac also picks a mix from
+            this machine.
           </p>
           <ul>
             {inboxTracks.map((track) => (

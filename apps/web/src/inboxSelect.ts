@@ -1,5 +1,11 @@
 const CLOUD_VM_HOME = "/home/ubuntu";
 
+export const LOCAL_APP_URL = "http://127.0.0.1:5173";
+
+/** Shown on Try Live / preview / a cloud API. That UI cannot list Mac folders. */
+export const REMOTE_UI_MESSAGE =
+  "This UI is not your Mac (Try Live, a preview, or a cloud API). It cannot show Mac files. On your Mac, run uvicorn locally and open http://127.0.0.1:5173.";
+
 export type InboxLike = {
   thisComputer?: boolean;
   dropPath?: string | null;
@@ -14,23 +20,43 @@ export function isLocalAppHost(hostname: string): boolean {
   return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]" || hostname === "::1";
 }
 
+/** Origin (or hostname) is loopback http(s), e.g. http://127.0.0.1:5173. */
+export function isLocalOrigin(originOrHost: string): boolean {
+  const raw = originOrHost.trim();
+  if (!raw) return false;
+  try {
+    const url = raw.includes("://") ? new URL(raw) : new URL(`http://${raw}`);
+    return isLocalAppHost(url.hostname);
+  } catch {
+    return isLocalAppHost(raw);
+  }
+}
+
 /** Cloud-VM API. Mac UI must not list or fetch these tracks. */
 export function isCloudInbox(inbox: InboxLike | null | undefined): boolean {
   if (!inbox) return false;
-  if (inbox.thisComputer === false) return true;
+  if (inbox.thisComputer !== true) return true;
   const blob = [inbox.dataPath, inbox.inboxPath, inbox.dropPath, inbox.inboxLabel]
     .filter((part) => part)
     .join(" ");
   return blob.includes(CLOUD_VM_HOME) || blob.includes("/agent/") || blob.includes("/cursor/stores");
 }
 
+/** Files ready only when this is a local origin AND the API is this computer. */
 export function shouldFetchInbox(
-  hostname: string,
+  origin: string,
   health?: { thisComputer?: boolean } | null,
 ): boolean {
-  if (!isLocalAppHost(hostname)) return false;
-  if (health && health.thisComputer === false) return false;
-  return true;
+  return isLocalOrigin(origin) && health?.thisComputer === true;
+}
+
+export function remoteUiMessage(
+  origin: string,
+  health?: { thisComputer?: boolean } | null,
+): string | null {
+  if (shouldFetchInbox(origin, health)) return null;
+  if (isLocalOrigin(origin) && health == null) return null;
+  return REMOTE_UI_MESSAGE;
 }
 
 /** Jobs folder label. Never an ubuntu /agent /cursor path. */
@@ -50,7 +76,10 @@ export function libraryPathLabel(path: string | null | undefined): string {
 
 export function visibleInboxTracks(
   inbox: InboxLike | null | undefined,
+  origin?: string,
+  health?: { thisComputer?: boolean } | null,
 ): Array<{ filename: string; bytes: number; mtime: number }> {
+  if (origin != null && !shouldFetchInbox(origin, health)) return [];
   if (!inbox || isCloudInbox(inbox)) return [];
   return inbox.tracks ?? [];
 }

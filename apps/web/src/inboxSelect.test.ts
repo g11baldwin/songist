@@ -4,7 +4,10 @@ import {
   inboxPickAfterTracks,
   isCloudInbox,
   isLocalAppHost,
+  isLocalOrigin,
   libraryPathLabel,
+  REMOTE_UI_MESSAGE,
+  remoteUiMessage,
   shouldFetchInbox,
   visibleInboxTracks,
 } from "./inboxSelect.ts";
@@ -54,27 +57,66 @@ assertEqual(isLocalAppHost("::1"), true, "ipv6 loopback is local");
 assertEqual(isLocalAppHost("preview.cursor.com"), false, "tunneled preview is not local");
 assertEqual(isLocalAppHost("songist.try-live.example"), false, "try-live host is not local");
 
+assertEqual(isLocalOrigin("http://127.0.0.1:5173"), true, "local vite origin");
+assertEqual(isLocalOrigin("http://localhost:5173"), true, "localhost origin");
+assertEqual(isLocalOrigin("https://preview.cursor.com"), false, "preview origin is not local");
+
 assertEqual(
-  shouldFetchInbox("127.0.0.1", { thisComputer: true }),
+  shouldFetchInbox("http://127.0.0.1:5173", { thisComputer: true }),
   true,
   "Mac localhost + local API may fetch inbox",
 );
 assertEqual(
-  shouldFetchInbox("127.0.0.1", { thisComputer: false }),
+  shouldFetchInbox("http://127.0.0.1:5173", { thisComputer: false }),
   false,
   "Mac localhost must not fetch a cloud-VM inbox",
 );
 assertEqual(
-  shouldFetchInbox("preview.cursor.com", { thisComputer: true }),
+  shouldFetchInbox("http://127.0.0.1:5173", {}),
+  false,
+  "missing thisComputer is not a Mac API",
+);
+assertEqual(
+  shouldFetchInbox("https://preview.cursor.com", { thisComputer: true }),
   false,
   "non-localhost UI must not fetch inbox",
 );
-assertEqual(shouldFetchInbox("127.0.0.1", null), true, "localhost can try inbox before health");
+assertEqual(
+  shouldFetchInbox("http://127.0.0.1:5173", null),
+  false,
+  "do not fetch inbox before health.thisComputer is true",
+);
+
+assertEqual(
+  remoteUiMessage("https://preview.cursor.com", { thisComputer: true }),
+  REMOTE_UI_MESSAGE,
+  "Try Live / preview tells Gary to use local uvicorn",
+);
+assertEqual(
+  remoteUiMessage("http://127.0.0.1:5173", { thisComputer: false }),
+  REMOTE_UI_MESSAGE,
+  "localhost UI against a cloud API is not the Mac",
+);
+assertEqual(
+  remoteUiMessage("http://127.0.0.1:5173", { thisComputer: true }),
+  null,
+  "local Mac app has no remote hint",
+);
+assertEqual(
+  remoteUiMessage("http://127.0.0.1:5173", null),
+  null,
+  "no flash of remote hint while health loads on localhost",
+);
 
 assertEqual(
   isCloudInbox({ thisComputer: false, tracks: [{ filename: "Lost_5-short.wav", bytes: 1, mtime: 0 }] }),
   true,
   "cloud flag hides inbox even if tracks arrived",
+);
+assertEqual(
+  isCloudInbox({ tracks: [{ filename: "Lost_5-short.wav", bytes: 1, mtime: 0 }] }),
+  true,
+  "inbox without thisComputer is treated as cloud",
 );
 assertEqual(
   isCloudInbox({
@@ -103,12 +145,40 @@ const cloudTracks = visibleInboxTracks({
 });
 assertEqual(cloudTracks.length, 0, "cloud VM files never list in the UI");
 assertEqual(
-  visibleInboxTracks({
-    thisComputer: true,
-    tracks: [{ filename: "mix.wav", bytes: 1, mtime: 0 }],
-  }).length,
+  visibleInboxTracks(
+    {
+      thisComputer: true,
+      tracks: [{ filename: "mix.wav", bytes: 1, mtime: 0 }],
+    },
+    "http://127.0.0.1:5173",
+    { thisComputer: true },
+  ).length,
   1,
   "local Mac folder still lists",
+);
+assertEqual(
+  visibleInboxTracks(
+    {
+      thisComputer: true,
+      tracks: [{ filename: "Lost_5-short.wav", bytes: 1, mtime: 0 }],
+    },
+    "https://preview.cursor.com",
+    { thisComputer: true },
+  ).length,
+  0,
+  "preview origin never lists Files ready",
+);
+assertEqual(
+  visibleInboxTracks(
+    {
+      thisComputer: false,
+      tracks: [{ filename: "Lost_5-short.wav", bytes: 1, mtime: 0 }],
+    },
+    "http://127.0.0.1:5173",
+    { thisComputer: false },
+  ).length,
+  0,
+  "cloud API never lists Files ready on localhost",
 );
 
 assertEqual(

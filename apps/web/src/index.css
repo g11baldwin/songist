@@ -871,6 +871,16 @@ input {
   color: #d8b07a;
 }
 
+.remote-mac-hint {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--brass) 45%, var(--line));
+  border-radius: 12px;
+  background: var(--brass-soft);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
 .bands {
   display: flex;
   align-items: flex-end;
