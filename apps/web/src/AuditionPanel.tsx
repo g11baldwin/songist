@@ -125,7 +125,7 @@ export default function AuditionPanel({ job, bpm }: Props) {
         if (!cancelled) setPocket(next);
       })
       .catch((err) => {
-        if (!cancelled) setPocketError(err instanceof Error ? err.message : "Could not measure drum pocket");
+        if (!cancelled) setPocketError(err instanceof Error ? err.message : "Could not measure drum timing vs the meter");
       });
     return () => {
       cancelled = true;
@@ -150,7 +150,7 @@ export default function AuditionPanel({ job, bpm }: Props) {
     const AC =
       window.AudioContext ||
       (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AC) throw new Error("This browser cannot audition tightness");
+    if (!AC) throw new Error("This browser cannot audition hit timing");
     const ctx = pocketCtxRef.current ?? new AC();
     pocketCtxRef.current = ctx;
     if (ctx.state === "suspended") await ctx.resume();
@@ -208,9 +208,9 @@ export default function AuditionPanel({ job, bpm }: Props) {
       </div>
       <p className="hint">
         Temporary reverb and delay on a copy of the playback — the mix file and Mix viewer numbers
-        do not change. On a drums stem, tightness nudges hits toward or away from the beat grid
-        (it can smear fills). Phrasing and vibrato stay parked. Try Live has no speakers; A/B this
-        on a machine with sound.
+        do not change. Drum timing vs the meter moves when hits land relative to the beat grid, not
+        how tight the heads are (pitch stays put). Fills can smear. Phrasing and vibrato stay parked.
+        Try Live has no speakers; A/B this on a machine with sound.
       </p>
       <div className="audition-row">
         <label>
@@ -257,7 +257,7 @@ export default function AuditionPanel({ job, bpm }: Props) {
       {drumsReady && (
         <div className="audition-pocket">
           <label>
-            Drums vs grid · {formatTightness(tightness)}
+            Hit timing vs the meter · {formatTightness(tightness)}
             <input
               type="range"
               min={-100}
@@ -271,8 +271,8 @@ export default function AuditionPanel({ job, bpm }: Props) {
             {pocketError
               ? pocketError
               : pocket?.payload
-                ? `Mean |offset| ${pocket.payload.meanAbsOffsetMs.toFixed(0)} ms on ${pocket.payload.onsets.length} onsets. ${pocket.payload.disclaimer} Play with the slider off-center for a dry drums listen; reverb/delay stay on the wet player.`
-                : "Measuring drum onsets vs the beat grid…"}
+                ? `Hits sit ${pocket.payload.meanAbsOffsetMs.toFixed(0)} ms off the meter on average (${pocket.payload.onsets.length} onsets). ${pocket.payload.disclaimer} Off-center plays a dry drums listen; reverb/delay stay on the wet player.`
+                : "Measuring when drum hits land vs the song’s meter…"}
           </p>
         </div>
       )}

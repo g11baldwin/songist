@@ -19,9 +19,9 @@ export function clampTightness(value: number): number {
 }
 
 export function formatTightness(value: number): string {
-  if (Math.abs(value) < 0.05) return "Original";
-  if (value > 0) return `Tighter ${Math.round(value * 100)}%`;
-  return `Looser ${Math.round(Math.abs(value) * 100)}%`;
+  if (Math.abs(value) < 0.05) return "As recorded";
+  if (value > 0) return `Closer to the meter ${Math.round(value * 100)}%`;
+  return `Farther from the meter ${Math.round(Math.abs(value) * 100)}%`;
 }
 
 export function shiftSec(onset: DrumOnset, tightness: number): number {

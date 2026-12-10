@@ -8,8 +8,8 @@ import numpy as np
 MODULE_VERSION = "0.1.0"
 MAX_NUDGE_SEC = 0.08
 DISCLAIMER = (
-    "Onsets on the drums stem vs the beat grid. Tightening is a small time nudge, not a drum replace. "
-    "Fills and flams smear. Leakage from other stems can look like extra hits."
+    "This is hit timing vs the song’s meter, not drumhead tension — pitch does not change. "
+    "A small time nudge, not a drum replace. Fills and flams smear. Leakage from other stems can look like extra hits."
 )
 
 

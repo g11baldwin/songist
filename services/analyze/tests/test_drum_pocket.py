@@ -22,6 +22,8 @@ def test_onsets_report_offset_from_grid() -> None:
     offsets = [hit["offsetMs"] for hit in result["payload"]["onsets"]]
     assert any(off > 5 for off in offsets)
     assert result["payload"]["meanAbsOffsetMs"] > 0
+    assert "meter" in result["payload"]["disclaimer"].lower()
+    assert "pitch" in result["payload"]["disclaimer"].lower()
     assert "smear" in result["payload"]["disclaimer"].lower()
 
 

@@ -15,9 +15,9 @@ function assertClose(got: number, expected: number, label: string, eps = 1e-6): 
 
 const late: DrumOnset = { timeSec: 1.02, nearestBeatSec: 1.0, offsetMs: 20 };
 
-assertEqual(formatTightness(0), "Original", "original label");
-assertEqual(formatTightness(1), "Tighter 100%", "tight label");
-assertEqual(formatTightness(-0.5), "Looser 50%", "loose label");
+assertEqual(formatTightness(0), "As recorded", "original label");
+assertEqual(formatTightness(1), "Closer to the meter 100%", "on-meter label");
+assertEqual(formatTightness(-0.5), "Farther from the meter 50%", "off-meter label");
 
 assertClose(shiftSec(late, 1), -0.02, "tighter pulls toward the beat");
 assertClose(shiftSec(late, -1), 0.02, "looser pushes farther from the beat");
