@@ -1697,6 +1697,150 @@ pre {
   margin-top: 6px;
 }
 
+.mix-callout {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-2);
+}
+
+.mix-callout strong {
+  display: inline-block;
+  margin-right: 8px;
+}
+
+.mix-callout-ch {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--brass);
+}
+
+.mix-callout .hint {
+  margin: 6px 0 0;
+}
+
+.mix-chapters {
+  margin-top: 16px;
+}
+
+.mix-chapter-track {
+  position: relative;
+  height: 28px;
+  margin-top: 8px;
+  background: #0d0e12;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.mix-chapter {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: var(--ink);
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.mix-chapter.quiet {
+  background: rgba(143, 186, 122, 0.22);
+}
+
+.mix-chapter.body {
+  background: rgba(212, 164, 90, 0.18);
+}
+
+.mix-chapter.lift {
+  background: rgba(224, 122, 108, 0.28);
+}
+
+.mix-chapter.on {
+  box-shadow: inset 0 0 0 1px var(--brass);
+}
+
+.mix-heat {
+  margin-top: 14px;
+}
+
+.mix-heat-row {
+  display: grid;
+  grid-template-columns: 72px 1fr;
+  gap: 8px;
+  align-items: center;
+  margin-top: 4px;
+}
+
+.mix-heat-cells {
+  display: flex;
+  height: 10px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: #0d0e12;
+}
+
+.mix-heat-cell {
+  flex: 1 1 0;
+  min-width: 1px;
+  height: 100%;
+}
+
+.mix-hats {
+  margin: 10px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mix-hats div {
+  margin: 0;
+}
+
+.mix-hats dt {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--brass);
+}
+
+.mix-hats dd {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.mix-stems-image {
+  margin-top: 16px;
+}
+
+.mix-stems-image ul {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+
+.mix-stems-image li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+
+.mix-stems-image li span {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+}
+
 .compare-panel,
 .audition-panel {
   margin-top: 16px;

@@ -1,4 +1,4 @@
-import { lessonInputFrom, mixAttributes, seriesIndex } from "./mixLessons.ts";
+import { hatsFor, lessonInputFrom, mixAttributes, nowCallout, seriesIndex } from "./mixLessons.ts";
 import type { Band, LoudnessPayload, StereoPayload } from "./types.ts";
 
 function assertEqual<T>(got: T, expected: T, label: string): void {
@@ -95,5 +95,15 @@ const oldStereo: StereoPayload = {
 const oldAttrs = mixAttributes(lessonInputFrom(oldStereo, { integratedLufs: -14, truePeakDbtp: -1 }, null));
 assert(oldAttrs.some((a) => a.id === "foundation" && a.kind === "strength"), "old jobs still get lessons");
 assert(!oldAttrs.some((a) => a.id === "width-bands"), "no band series on old schema");
+
+const hats = hatsFor(byId.foundation);
+assert(hats.write.includes("center"), "write hat mentions center");
+assert(hats.engineer.length > 20, "engineer hat");
+assert(hats.produce.length > 20, "produce hat");
+
+const lift = nowCallout({ nowWidth: 0.03, meanWidth: 0.02, nowLevel: -8, meanLevel: -14, nowPhase: 0.9 });
+assert(lift?.title.includes("lift"), "level lift callout");
+const sides = nowCallout({ nowWidth: 0.12, meanWidth: 0.03, nowLevel: -14, meanLevel: -14, nowPhase: 0.9 });
+assert(sides?.title.includes("Sides"), "width callout");
 
 console.log("mixLessons tests ok");

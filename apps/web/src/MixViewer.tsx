@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, type RefObject } from "react";
-import { lessonInputFrom, mixAttributes, seriesIndex } from "./mixLessons";
+import { chapterAtTime, chapterLabel, mixChapters } from "./mixChapters";
+import { hatsFor, lessonInputFrom, mixAttributes, nowCallout, seriesIndex } from "./mixLessons";
 import type { MixAttribute } from "./mixLessons";
 import type { AnalysisJob, StemName } from "./types";
 
@@ -301,6 +302,26 @@ export default function MixViewer({
     : (stereo.phaseCorrelation ?? 0);
   const nowLevel = levelSeries.length ? levelSeries[seriesIndex(levelSeries, currentTime, durationSec)] : null;
   const live = playing && listenStems.length === 0;
+  const chapters = mixChapters(
+    levelSeries.length ? levelSeries : null,
+    widthSeries.length ? widthSeries : null,
+    durationSec,
+  );
+  const chapterNow = chapterAtTime(chapters, currentTime);
+  const meanWidth = widthSeries.length
+    ? widthSeries.reduce((sum, v) => sum + v, 0) / widthSeries.length
+    : stereo.width;
+  const meanLevel = levelSeries.length
+    ? levelSeries.reduce((sum, v) => sum + v, 0) / levelSeries.length
+    : null;
+  const callout = nowCallout({
+    nowWidth,
+    meanWidth,
+    nowLevel,
+    meanLevel,
+    nowPhase,
+  });
+  const stems = job.analyses.instrumentation?.payload?.present ?? [];
   const seekRatio = (ratio: number) => {
     if (durationSec > 0) onSeek(ratio * durationSec);
   };
@@ -309,11 +330,12 @@ export default function MixViewer({
     <article className="card mix-viewer">
       <div className="mix-head">
         <h3>Mix viewer</h3>
-        <p className="mix-kicker">Analysis only · not faders</p>
+        <p className="mix-kicker">Hear it · see why · learn it</p>
       </div>
       <p className="hint">
-        Play the mix and watch these follow the playhead. They describe what is already in the file — Songist does
-        not change width, L/R, or phase.
+        Play the mix. Lanes, chapters, and the band map follow the playhead so you can hear what is strong and
+        steal the idea for writing, engineering, or production. These are readings of the uploaded file — Mix
+        bounce is the place to try width and L/R and export a copy.
         {listenStems.length
           ? listenStems.length > 1
             ? " Hearing stacked stems: the goniometer and lanes still describe the mix file."
@@ -365,6 +387,16 @@ export default function MixViewer({
         </div>
       </div>
 
+      {callout && (
+        <div className="mix-callout">
+          <strong>{callout.title}</strong>
+          {chapterNow ? (
+            <span className="mix-callout-ch">{chapterLabel(chapterNow.kind)}</span>
+          ) : null}
+          <p className="hint">{callout.detail}</p>
+        </div>
+      )}
+
       {hasSeries && (
         <div className="mix-lanes">
           <MixLane
@@ -413,6 +445,39 @@ export default function MixViewer({
         </div>
       )}
 
+      {new Set(chapters.map((ch) => ch.kind)).size > 1 && (
+        <div className="mix-chapters">
+          <div className="meter-label">
+            <span>Mix story · quieter / body / lift</span>
+            <span>From level, not verse/chorus labels</span>
+          </div>
+          <div className="mix-chapter-track" role="list">
+            {chapters.map((ch, index) => {
+              const left = durationSec > 0 ? (ch.startSec / durationSec) * 100 : 0;
+              const width = durationSec > 0 ? ((ch.endSec - ch.startSec) / durationSec) * 100 : 0;
+              const active = chapterNow === ch;
+              return (
+                <button
+                  key={`${ch.kind}-${index}`}
+                  type="button"
+                  role="listitem"
+                  className={`mix-chapter ${ch.kind}${active ? " on" : ""}`}
+                  style={{ left: `${left}%`, width: `${Math.max(width, 1.2)}%` }}
+                  onClick={() => onSeek(ch.startSec)}
+                  title={`${chapterLabel(ch.kind)} · ${Math.round(ch.meanWidth * 100)}% side`}
+                >
+                  {width > 8 ? chapterLabel(ch.kind) : ""}
+                </button>
+              );
+            })}
+          </div>
+          <p className="hint">
+            Click a stretch to seek. A lift is louder than the median; a quieter stretch sits down. Width is
+            noted, not assumed to open on every chorus.
+          </p>
+        </div>
+      )}
+
       {!!stereo.bands?.length && (
         <div className="mix-bands">
           <div className="meter-label">
@@ -443,6 +508,32 @@ export default function MixViewer({
             Same width number as the stereo card, split by frequency. Bars use a 0–50% side scale so a typical mix
             is readable. Click the lanes above to scrub; the band fills follow.
           </p>
+          {stereo.bands.some((band) => (band.widthOverTime?.length ?? 0) > 4) && (
+            <div className="mix-heat">
+              <div className="meter-label">
+                <span>Width over time by band</span>
+                <span>Brighter = more side</span>
+              </div>
+              {stereo.bands.map((band) => {
+                const series = band.widthOverTime ?? [band.width];
+                return (
+                  <div className="mix-heat-row" key={`heat-${band.name}`}>
+                    <span className="mix-band-name">{band.name}</span>
+                    <div className="mix-heat-cells">
+                      {series.map((value, idx) => (
+                        <span
+                          key={idx}
+                          className="mix-heat-cell"
+                          style={{ background: `rgba(212, 164, 90, ${Math.min(0.95, 0.08 + (value / 0.5) * 0.9)})` }}
+                          title={`${Math.round(value * 100)}% side`}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
@@ -453,17 +544,60 @@ export default function MixViewer({
             <span>Readings, not a grade</span>
           </div>
           <div className="mix-attr-grid">
-            {attributes.map((attr) => (
-              <article key={attr.id} className={`mix-attr ${attr.kind}`}>
-                <header>
-                  <h4>{attr.title}</h4>
-                  <span>{kindLabel(attr.kind)}</span>
-                </header>
-                <p className="mix-attr-verdict">{attr.verdict}</p>
-                <p className="hint">{attr.detail}</p>
-              </article>
-            ))}
+            {attributes.map((attr) => {
+              const hats = hatsFor(attr);
+              return (
+                <article key={attr.id} className={`mix-attr ${attr.kind}`}>
+                  <header>
+                    <h4>{attr.title}</h4>
+                    <span>{kindLabel(attr.kind)}</span>
+                  </header>
+                  <p className="mix-attr-verdict">{attr.verdict}</p>
+                  <p className="hint">{attr.detail}</p>
+                  <dl className="mix-hats">
+                    <div>
+                      <dt>Write</dt>
+                      <dd>{hats.write}</dd>
+                    </div>
+                    <div>
+                      <dt>Engineer</dt>
+                      <dd>{hats.engineer}</dd>
+                    </div>
+                    <div>
+                      <dt>Produce</dt>
+                      <dd>{hats.produce}</dd>
+                    </div>
+                  </dl>
+                </article>
+              );
+            })}
           </div>
+        </div>
+      )}
+
+      {stems.some((item) => item.width != null) && (
+        <div className="mix-stems-image">
+          <div className="meter-label">
+            <span>What each stem does to the image</span>
+            <span>Same width number as the mix</span>
+          </div>
+          <ul>
+            {stems.map((item) => (
+              <li key={item.id}>
+                <strong>{item.id}</strong>
+                <span>
+                  pan {item.pan >= 0 ? "+" : "−"}
+                  {Math.abs(item.pan).toFixed(2)}
+                  {item.width != null ? ` · ${Math.round(item.width * 100)}% side` : ""}
+                  {` · ${Math.round(item.energyRatio * 100)}% energy`}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <p className="hint">
+            Pan is L/R loudness of that stem. Width is mid/side of that stem, not “where the guitar is.”
+            Re-run stems on older jobs to fill width. Mix bounce still does not rewrite these readings.
+          </p>
         </div>
       )}
     </article>

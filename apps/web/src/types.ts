@@ -128,6 +128,7 @@ export type InstrumentationItem = {
   present: boolean;
   confidence: number;
   pan: number;
+  width?: number;
   energyRatio: number;
   rmsDb: number;
   labels?: OtherLabel[];

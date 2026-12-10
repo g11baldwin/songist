@@ -286,3 +286,121 @@ export function mixAttributes(input: MixLessonInput): MixAttribute[] {
 
   return out;
 }
+
+export type MixHats = {
+  write: string;
+  engineer: string;
+  produce: string;
+};
+
+export function hatsFor(attr: MixAttribute): MixHats {
+  const id = attr.id;
+  const watch = attr.kind === "watch";
+  if (id === "foundation") {
+    return {
+      write: watch
+        ? "Keep the hook in one place the listener can point to — usually the center — even if the bed is wide."
+        : "Write the sung line and the kick as center characters. Sides can decorate; they should not carry the song.",
+      engineer: watch
+        ? "Check the vocal and kick in mono. If they dip, the sides are doing work the mid should own."
+        : "Small width is punch on a phone. Do not chase a full meter.",
+      produce: watch
+        ? "A wide bed can be the point. Decide that on purpose, then still leave a center for the story."
+        : "Arrangement: doubles, pads, and verb on the sides; lead and groove in the middle.",
+    };
+  }
+  if (id === "width-bands") {
+    return {
+      write: "Leave low-end motion (bass notes, kick pattern) in the middle of the song, not as a stereo idea.",
+      engineer: watch
+        ? "Mono the bass/kick before you widen hats and verb."
+        : "Classic move: near-mono sub/bass, side in presence and air.",
+      produce: "Size lives in cymbals, doubles, and room — not in the foundation.",
+    };
+  }
+  if (id === "mono") {
+    return {
+      write: "If the chorus only works in stereo headphones, the lyric is living on the sides.",
+      engineer: watch
+        ? "Fold to mono. If the vocal thins, pull the effect off the lead."
+        : "High phase survives a phone, a club, and a Bluetooth speaker.",
+      produce: "Decorrelation is a chorus/room choice, not a default.",
+    };
+  }
+  if (id === "stage") {
+    return {
+      write: "A featured hard-pan is a character. A whole mix leaning is a mistake you can copy by accident.",
+      engineer: watch
+        ? "Check bus balance. This meter is whole-mix loudness, not where the guitar is."
+        : "Even L/R lets panned parts feel like placement, not a lean.",
+      produce: "Place parts; do not let the bed drift.",
+    };
+  }
+  if (id === "loudness") {
+    return {
+      write: "A sparse verse will read quieter at the same fader. Density is an arrangement choice.",
+      engineer: watch
+        ? "More density, less hit. Do not copy a smashed crest unless that is the record."
+        : "Crest is punch. Leave gap for drums and consonants.",
+      produce: "Loudness is arrangement plus compression, not only a limiter.",
+    };
+  }
+  return {
+    write: watch
+      ? "Leave space in the midrange for the vocal instead of stacking more parts."
+      : "Copy the balance of parts, not an EQ curve.",
+    engineer: watch
+      ? "High-pass clutter, not the vocal. Presence is a pointer, not a blanket."
+      : "Vocal range clear, bottom supporting, air as seasoning.",
+    produce: "Tone is how many things speak at once as much as it is EQ.",
+  };
+}
+
+export type NowCallout = {
+  title: string;
+  detail: string;
+};
+
+export function nowCallout(input: {
+  nowWidth: number;
+  meanWidth: number;
+  nowLevel: number | null;
+  meanLevel: number | null;
+  nowPhase: number;
+}): NowCallout | null {
+  const { nowWidth, meanWidth, nowLevel, meanLevel, nowPhase } = input;
+  if (nowLevel != null && meanLevel != null && nowLevel >= meanLevel + 3) {
+    return {
+      title: "This is a lift",
+      detail: `Now is ${Math.round(nowLevel - meanLevel)} dB above the body of the mix. Records often get louder here — and sometimes a little wider. Notice what the arrangement added, not only the fader.`,
+    };
+  }
+  if (nowLevel != null && meanLevel != null && nowLevel <= meanLevel - 4) {
+    return {
+      title: "Quieter than the body",
+      detail: "This stretch sits down. Songwriting takeaway: space before a lift. Engineering takeaway: do not squash the quiet so the lift has nowhere to go.",
+    };
+  }
+  if (nowWidth > meanWidth + 0.04) {
+    return {
+      title: "Sides open here",
+      detail: `Width is ${Math.round(nowWidth * 100)}% side vs ${Math.round(meanWidth * 100)}% on the whole mix. Typical place: chorus doubles, hats, verb. Check that the vocal still reads in the mid.`,
+    };
+  }
+  if (nowWidth + 0.04 < meanWidth) {
+    return {
+      title: "More centered than the rest",
+      detail: "The image pulls in. Useful on a verse or a breakdown so the next lift has somewhere to go.",
+    };
+  }
+  if (nowPhase < 0.3) {
+    return {
+      title: "Speakers disagree right now",
+      detail: "Phase is weak at the playhead. Fold to mono: if the hook dips, the sides are carrying too much of this moment.",
+    };
+  }
+  return {
+    title: "This moment matches the whole mix",
+    detail: "Width and level sit near the average. That is often the body of the song — the thing a listener would hum.",
+  };
+}
