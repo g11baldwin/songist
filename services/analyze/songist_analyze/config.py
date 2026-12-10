@@ -27,6 +27,26 @@ def inbox_dir() -> Path:
     return Path.home() / "Songist-Uploads"
 
 
+def is_cloud_agent(*, home: Path | None = None) -> bool:
+    """True when this API is a Cursor cloud VM, not Gary's Mac (or another local machine).
+
+    SONGIST_THIS_COMPUTER=1 forces local inbox (developer override).
+    SONGIST_THIS_COMPUTER=0 forces cloud (no inbox listing).
+    """
+    forced = os.environ.get("SONGIST_THIS_COMPUTER", "").strip().lower()
+    if forced in {"1", "true", "yes", "local"}:
+        return False
+    if forced in {"0", "false", "no", "cloud"}:
+        return True
+    home_posix = Path(home or Path.home()).expanduser().as_posix()
+    if home_posix == "/home/ubuntu" or home_posix.startswith("/home/ubuntu/"):
+        return True
+    data = DATA_DIR.as_posix()
+    if "/agent/repos" in data or data.startswith("/cursor/stores"):
+        return True
+    return False
+
+
 def project_uploads() -> Path | None:
     """Optional extra drop folder. Missing paths are ignored so a Mac install does not mkdir /cursor."""
     raw = os.environ.get("SONGIST_PROJECT_UPLOADS", "").strip()

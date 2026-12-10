@@ -3,7 +3,7 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
-from .config import ALLOWED_EXTENSIONS, DATA_DIR, FIXTURES_DIR, inbox_dir, project_uploads
+from .config import ALLOWED_EXTENSIONS, DATA_DIR, FIXTURES_DIR, inbox_dir, is_cloud_agent, project_uploads
 
 # Cloud-agent home. Never print this in UI copy; Gary's Mac does not have it.
 CLOUD_VM_HOME = "/home/ubuntu"
@@ -71,6 +71,8 @@ def sync_inbox() -> None:
 
 
 def list_tracks() -> list[dict]:
+    if is_cloud_agent():
+        return []
     sync_inbox()
     tracks = []
     for path in sorted(inbox_dir().iterdir(), key=lambda p: p.name.lower()):
@@ -88,9 +90,19 @@ def list_tracks() -> list[dict]:
 
 
 def inbox_payload() -> dict:
+    if is_cloud_agent():
+        return {
+            "thisComputer": False,
+            "dropPath": None,
+            "inboxPath": None,
+            "inboxLabel": None,
+            "dataPath": None,
+            "tracks": [],
+        }
     box = inbox_dir()
     label = folder_label(box)
     return {
+        "thisComputer": True,
         "dropPath": label,
         "inboxPath": label,
         "inboxLabel": label,
@@ -100,6 +112,8 @@ def inbox_payload() -> dict:
 
 
 def resolve_track(filename: str) -> Path:
+    if is_cloud_agent():
+        raise FileNotFoundError("Inbox is not available on a cloud VM")
     name = _safe_name(filename)
     if Path(name).suffix.lower() not in ALLOWED_EXTENSIONS:
         raise FileNotFoundError(name)

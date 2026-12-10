@@ -13,7 +13,15 @@ import {
 } from "./api";
 import type { Health, Inbox, JobLibrary } from "./api";
 import { uniqueJobSummaries } from "./jobLibrary";
-import { analyzeInboxLabel, inboxFolderLabel, inboxPickAfterTracks } from "./inboxSelect";
+import {
+  analyzeInboxLabel,
+  inboxFolderLabel,
+  inboxPickAfterTracks,
+  isCloudInbox,
+  libraryPathLabel,
+  shouldFetchInbox,
+  visibleInboxTracks,
+} from "./inboxSelect";
 import LyricsPanel, { LyricsSheet } from "./LyricsPanel";
 import ScoreLanes from "./ScoreLanes";
 import StemsPanel from "./StemsPanel";
@@ -178,6 +186,7 @@ export default function App() {
       (job?.analyses.lyrics?.status === "pending" && job.analyses.stems?.status === "complete"),
   );
   const durationSec = duration || job?.audio.durationSec || 0;
+  const inboxTracks = visibleInboxTracks(inbox);
   const inboxFolder = inboxFolderLabel(inbox?.inboxLabel ?? inbox?.inboxPath);
 
   const startClock = () => {
@@ -259,11 +268,13 @@ export default function App() {
       }
     } finally {
       setBusy(false);
-      void listJobs()
-        .then((next) => setLibrary({ ...next, jobs: uniqueJobSummaries(next.jobs ?? []) }))
-        .catch(() => undefined);
+      if (shouldFetchInbox(window.location.hostname, health)) {
+        void listJobs()
+          .then((next) => setLibrary({ ...next, jobs: uniqueJobSummaries(next.jobs ?? []) }))
+          .catch(() => undefined);
+      }
     }
-  }, [keepJob, dropMissingJob]);
+  }, [keepJob, dropMissingJob, health]);
 
   const upload = useCallback(
     async (file: File) => {
@@ -291,9 +302,13 @@ export default function App() {
   );
 
   const refreshLibrary = useCallback(async () => {
+    if (!shouldFetchInbox(window.location.hostname, health)) {
+      setLibrary(null);
+      return;
+    }
     const next = await listJobs();
     setLibrary({ ...next, jobs: uniqueJobSummaries(next.jobs ?? []) });
-  }, []);
+  }, [health]);
 
   const removePast = useCallback(
     async (id: string) => {
@@ -345,9 +360,16 @@ export default function App() {
       try {
         let listed: JobLibrary | null = null;
         try {
-          const next = await listJobs();
-          listed = { ...next, jobs: uniqueJobSummaries(next.jobs ?? []) };
-          if (!cancelled) setLibrary(listed);
+          const healthNow = await getHealth();
+          if (!cancelled) setHealth(healthNow);
+          if (!shouldFetchInbox(window.location.hostname, healthNow)) {
+            if (!cancelled) setLibrary(null);
+            listed = { jobs: [] };
+          } else {
+            const next = await listJobs();
+            listed = { ...next, jobs: uniqueJobSummaries(next.jobs ?? []) };
+            if (!cancelled) setLibrary(listed);
+          }
         } catch {
           listed = null;
         }
@@ -389,29 +411,35 @@ export default function App() {
   }, [job]);
 
   useEffect(() => {
-    setInboxPick((current) => inboxPickAfterTracks(inbox?.tracks ?? [], current));
+    setInboxPick((current) => inboxPickAfterTracks(visibleInboxTracks(inbox), current));
   }, [inbox]);
 
   useEffect(() => {
     let cancelled = false;
     const tick = async () => {
+      let healthNext: Health | null = null;
       try {
-        const next = await getInbox();
-        if (!cancelled) setInbox(next);
-      } catch {
-        /* inbox is optional until the API is up */
-      }
-      try {
-        const next = await listJobs();
-        if (!cancelled) setLibrary({ ...next, jobs: uniqueJobSummaries(next.jobs ?? []) });
-      } catch {
-        /* library is optional until the API is up */
-      }
-      try {
-        const next = await getHealth();
-        if (!cancelled) setHealth(next);
+        healthNext = await getHealth();
+        if (!cancelled) setHealth(healthNext);
       } catch {
         /* health is optional until the API is up */
+      }
+      if (shouldFetchInbox(window.location.hostname, healthNext)) {
+        try {
+          const next = await getInbox();
+          if (!cancelled) setInbox(isCloudInbox(next) ? null : next);
+        } catch {
+          /* inbox is optional until the API is up */
+        }
+        try {
+          const next = await listJobs();
+          if (!cancelled) setLibrary({ ...next, jobs: uniqueJobSummaries(next.jobs ?? []) });
+        } catch {
+          /* library is optional until the API is up */
+        }
+      } else if (!cancelled) {
+        setInbox(null);
+        setLibrary(null);
       }
     };
     void tick();
@@ -624,12 +652,12 @@ export default function App() {
       <section className="inbox library">
         <header>
           <h3>Past analyses on this computer</h3>
-          {library && <span className="path">{library.dataPath}</span>}
+          {library?.dataPath && <span className="path">{libraryPathLabel(library.dataPath)}</span>}
         </header>
         {(library?.jobs ?? []).length === 0 ? (
           <p className="hint">
             None on this machine yet. Songist used to keep only the last job in the browser. Analyses
-            live in <code>{library?.dataPath ?? inbox?.dataPath ?? "services/analyze/data/jobs"}</code>{" "}
+            live in <code>{libraryPathLabel(library?.dataPath ?? inbox?.dataPath)}</code>{" "}
             on the computer that ran the API. Songs you opened on Try Live or another computer stayed
             there — they do not follow you here.
           </p>
@@ -700,7 +728,7 @@ export default function App() {
         )}
       </section>
 
-      {(inbox?.tracks ?? []).length > 0 && (
+      {inboxTracks.length > 0 && (
         <section className="inbox">
           <header>
             <h3>Files ready to analyze</h3>
@@ -712,7 +740,7 @@ export default function App() {
             machine.
           </p>
           <ul>
-            {(inbox?.tracks ?? []).map((track) => (
+            {inboxTracks.map((track) => (
               <li
                 key={track.filename}
                 className={inboxPick === track.filename ? "selected" : ""}

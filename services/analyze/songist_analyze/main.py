@@ -26,6 +26,7 @@ from .config import (
     DATA_DIR,
     ENGINE_VERSION,
     MAX_UPLOAD_BYTES,
+    is_cloud_agent,
 )
 from .decode import extension_ok
 from .inbox import inbox_payload, resolve_track, sync_inbox
@@ -148,6 +149,7 @@ def health() -> dict:
         "ok": True,
         "engine": "songist-analyze",
         "version": ENGINE_VERSION,
+        "thisComputer": not is_cloud_agent(),
         "stems": runtime,
         "lyrics": lyrics,
         "coach": coach_mod.coach_runtime(),
@@ -161,6 +163,11 @@ def get_inbox() -> dict:
 
 @app.post("/jobs/from-inbox")
 def create_job_from_inbox(body: InboxJobRequest) -> dict:
+    if is_cloud_agent():
+        raise HTTPException(
+            status_code=409,
+            detail="Inbox is only on the computer running this app. Use Open file on your Mac.",
+        )
     try:
         source = resolve_track(body.filename)
     except FileNotFoundError:
@@ -172,7 +179,14 @@ def create_job_from_inbox(body: InboxJobRequest) -> dict:
 
 @app.get("/jobs")
 def get_jobs() -> dict:
+    if is_cloud_agent():
+        return {
+            "thisComputer": False,
+            "dataPath": None,
+            "jobs": list_jobs(),
+        }
     return {
+        "thisComputer": True,
         "dataPath": str(DATA_DIR),
         "jobs": list_jobs(),
     }

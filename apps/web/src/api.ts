@@ -40,7 +40,8 @@ export type JobSummary = {
 };
 
 export type JobLibrary = {
-  dataPath: string;
+  dataPath?: string | null;
+  thisComputer?: boolean;
   jobs: JobSummary[];
 };
 
@@ -115,10 +116,11 @@ export type InboxTrack = {
 };
 
 export type Inbox = {
-  dropPath: string;
-  inboxPath: string;
-  inboxLabel?: string;
-  dataPath?: string;
+  thisComputer?: boolean;
+  dropPath: string | null;
+  inboxPath: string | null;
+  inboxLabel?: string | null;
+  dataPath?: string | null;
   tracks: InboxTrack[];
 };
 
@@ -126,6 +128,7 @@ export type Health = {
   ok: boolean;
   engine: string;
   version: string;
+  thisComputer?: boolean;
   stems: {
     available: boolean;
     device: string;
