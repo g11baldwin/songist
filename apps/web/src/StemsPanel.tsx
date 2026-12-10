@@ -1,6 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { skipStems, startStemTab, startStems, stemUrl, type Health } from "./api";
-import { sixStemError, sixStemOutcome } from "./sixStem";
 import StemTab from "./StemTab";
 import type { AnalysisJob, StemName } from "./types";
 import { STEM_NAMES, stemNamesOf } from "./types";
@@ -203,13 +202,6 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
       const next =
         kind === "skip" ? await skipStems(job.id) : await startStems(job.id, kind === "six" ? "htdemucs_6s" : "htdemucs");
       onJob(next);
-      if (kind === "six") {
-        const outcome = sixStemOutcome(next.analyses.stems);
-        if (outcome === "failed") return;
-        if (outcome !== "started") {
-          throw new Error(sixStemError(next));
-        }
-      }
     } catch (err) {
       onError(err instanceof Error ? err.message : "Stem request failed");
     } finally {

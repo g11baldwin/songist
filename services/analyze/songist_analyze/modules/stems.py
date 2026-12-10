@@ -47,6 +47,10 @@ def normalize_stem_model(model: str | None) -> str:
     if model == STEMS_MODEL_6:
         return STEMS_MODEL_6
     raise ValueError(f"Unknown stem model: {model}")
+
+
+def requested_stem_model(query_model: str | None = None, body_model: str | None = None) -> str:
+    return normalize_stem_model(body_model or query_model)
 _skip_ids: set[str] = set()
 _skip_lock = threading.Lock()
 

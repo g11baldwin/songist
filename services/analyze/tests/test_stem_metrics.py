@@ -6,6 +6,7 @@ from songist_analyze.modules.stems import (
     instrumentation_from_stems,
     normalize_stem_model,
     pan_from_samples,
+    requested_stem_model,
     vocals_from_instrumentation,
 )
 
@@ -78,4 +79,10 @@ def test_normalize_stem_model() -> None:
         raise AssertionError("expected ValueError")
     except ValueError:
         pass
+
+
+def test_requested_stem_model_prefers_json_body() -> None:
+    assert requested_stem_model("htdemucs", "htdemucs_6s") == "htdemucs_6s"
+    assert requested_stem_model("htdemucs_6s", None) == "htdemucs_6s"
+    assert requested_stem_model(None, None) == "htdemucs"
 
