@@ -1,6 +1,6 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { skipStems, startStemTab, startStems, stemUrl, type Health } from "./api";
-import { applyPlaySpeed, type PlaySpeed } from "./playbackSpeed";
+import { applyPlaySpeed, wirePlaySpeed, type PlaySpeed } from "./playbackSpeed";
 import StemTab from "./StemTab";
 import type { AnalysisJob, StemName } from "./types";
 import { STEM_NAMES, stemNamesOf } from "./types";
@@ -79,6 +79,8 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
   const audioRefs = useRef<Partial<Record<StemName, HTMLAudioElement | null>>>({});
   const listenStemsLocal = useRef<StemName[]>([]);
   listenStemsLocal.current = listenStems;
+  const playSpeedRef = useRef(playSpeed);
+  playSpeedRef.current = playSpeed;
 
   const items = instrumentation?.payload?.present ?? [];
   const panById = useMemo(() => {
@@ -188,6 +190,16 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
       if (el) applyPlaySpeed(el, playSpeed);
     }
   }, [playSpeed, names]);
+
+  useEffect(() => {
+    const stops = names.map((name) => {
+      const el = audioRefs.current[name];
+      return el ? wirePlaySpeed(el, () => playSpeedRef.current) : () => undefined;
+    });
+    return () => {
+      for (const stop of stops) stop();
+    };
+  }, [names, job.id, stems?.status]);
 
   const toggleMute = (name: StemName) => {
     const nextMuted = !muted[name];
@@ -430,6 +442,7 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
                     className="stem-native"
                     controls
                     preload="auto"
+                    crossOrigin="anonymous"
                     src={stemUrl(job.id, name)}
                     ref={(el) => {
                       audioRefs.current[name] = el;

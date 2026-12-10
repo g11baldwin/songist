@@ -33,7 +33,7 @@ import {
   shouldDropStaleRestore,
   syncJobUrl,
 } from "./lastJob";
-import { applyPlaySpeed, formatPlaySpeed, listenLabel, PLAY_SPEEDS, type PlaySpeed } from "./playbackSpeed";
+import { applyPlaySpeed, formatPlaySpeed, listenLabel, PLAY_SPEEDS, wirePlaySpeed, type PlaySpeed } from "./playbackSpeed";
 import { graphView, toggleGraphStem } from "./stemGraph";
 import type { AnalysisJob, Band, StemName } from "./types";
 import { stemNamesOf } from "./types";
@@ -127,6 +127,8 @@ export default function App() {
   const [library, setLibrary] = useState<JobLibrary | null>(null);
   const [listenStems, setListenStems] = useState<StemName[]>([]);
   const [playSpeed, setPlaySpeed] = useState<PlaySpeed>(1);
+  const playSpeedRef = useRef<PlaySpeed>(1);
+  playSpeedRef.current = playSpeed;
   const [graphStems, setGraphStems] = useState<StemName[]>([]);
   const [followPlayGraph, setFollowPlayGraph] = useState(true);
   const [chordDetail, setChordDetail] = useState<ChordDetail>("less");
@@ -451,8 +453,9 @@ export default function App() {
     const audio = audioRef.current;
     if (!audio || !ready || !job || restoring) return;
     audio.muted = false;
+    audio.crossOrigin = "anonymous";
     audio.src = audioUrl(job.id);
-    applyPlaySpeed(audio, playSpeed);
+    applyPlaySpeed(audio, playSpeedRef.current);
     const fallbackDuration = job.audio.durationSec || 0;
     const onTime = () => {
       if (!listenStemsRef.current.length) setCurrentTime(audio.currentTime);
@@ -467,7 +470,9 @@ export default function App() {
     audio.addEventListener("play", onPlay);
     audio.addEventListener("pause", onPause);
     audio.addEventListener("ended", onPause);
+    const unwireSpeed = wirePlaySpeed(audio, () => playSpeedRef.current);
     return () => {
+      unwireSpeed();
       audio.removeEventListener("timeupdate", onTime);
       audio.removeEventListener("loadedmetadata", onMeta);
       audio.removeEventListener("play", onPlay);
@@ -807,7 +812,12 @@ export default function App() {
             <div className="time">
               {fmtTime(currentTime)} / {fmtTime(durationSec)}
             </div>
-            <div className="speed" role="group" aria-label="Playback speed">
+            <div
+              className="speed"
+              role="group"
+              aria-label="Playback speed, pitch held"
+              title="Slow down or speed up without changing pitch"
+            >
               {PLAY_SPEEDS.map((speed) => (
                 <button
                   key={speed}
@@ -818,6 +828,7 @@ export default function App() {
                   {formatPlaySpeed(speed)}
                 </button>
               ))}
+              <span className="speed-hint">pitch held</span>
             </div>
             <div className="filename">
               {listenLabel(listenStems, job.audio.filename)}
@@ -830,7 +841,7 @@ export default function App() {
         </section>
       )}
 
-      <audio ref={audioRef} preload="metadata" />
+      <audio ref={audioRef} preload="metadata" crossOrigin="anonymous" />
 
       {job && (
         <div className="grid">

@@ -774,8 +774,17 @@ input {
 .transport .speed {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 4px;
   flex: 0 0 auto;
+}
+
+.speed-hint {
+  margin-left: 4px;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--faint);
+  white-space: nowrap;
 }
 
 .filename {

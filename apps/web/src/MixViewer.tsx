@@ -11,6 +11,23 @@ type MixTap = {
 
 const mixTaps = new WeakMap<HTMLAudioElement, MixTap | null>();
 
+type CaptureAudio = HTMLAudioElement & {
+  captureStream?: () => MediaStream;
+  mozCaptureStream?: () => MediaStream;
+  webkitCaptureStream?: () => MediaStream;
+};
+
+function captureAudioStream(audio: HTMLAudioElement): MediaStream | null {
+  const node = audio as CaptureAudio;
+  const capture = node.captureStream ?? node.mozCaptureStream ?? node.webkitCaptureStream;
+  if (!capture) return null;
+  try {
+    return capture.call(node);
+  } catch {
+    return null;
+  }
+}
+
 function tapMixAudio(audio: HTMLAudioElement): MixTap | null {
   if (mixTaps.has(audio)) return mixTaps.get(audio) ?? null;
   const AC =
@@ -20,9 +37,16 @@ function tapMixAudio(audio: HTMLAudioElement): MixTap | null {
     mixTaps.set(audio, null);
     return null;
   }
+  // captureStream listens without rerouting speakers. createMediaElementSource
+  // silences the element and can drop pitch preservation on playbackRate.
+  const stream = captureAudioStream(audio);
+  if (!stream) {
+    mixTaps.set(audio, null);
+    return null;
+  }
   try {
     const ctx = new AC();
-    const source = ctx.createMediaElementSource(audio);
+    const source = ctx.createMediaStreamSource(stream);
     const splitter = ctx.createChannelSplitter(2);
     const analyserL = ctx.createAnalyser();
     const analyserR = ctx.createAnalyser();
@@ -33,7 +57,6 @@ function tapMixAudio(audio: HTMLAudioElement): MixTap | null {
     source.connect(splitter);
     splitter.connect(analyserL, 0);
     splitter.connect(analyserR, 1);
-    source.connect(ctx.destination);
     const tap = { ctx, analyserL, analyserR };
     mixTaps.set(audio, tap);
     return tap;

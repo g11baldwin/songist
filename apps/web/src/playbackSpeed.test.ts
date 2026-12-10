@@ -1,4 +1,4 @@
-import { applyPlaySpeed, clampPlaySpeed, formatPlaySpeed, listenLabel, PLAY_SPEEDS } from "./playbackSpeed.ts";
+import { applyPlaySpeed, clampPlaySpeed, formatPlaySpeed, listenLabel, PLAY_SPEEDS, wirePlaySpeed } from "./playbackSpeed.ts";
 
 function assertEqual<T>(got: T, expected: T, label: string): void {
   if (got !== expected) {
@@ -25,12 +25,45 @@ assertEqual(listenLabel([], "mix.wav"), "mix.wav", "mix");
 assertEqual(listenLabel(["vocals"], "mix.wav"), "vocals stem", "single");
 assertEqual(listenLabel(["vocals", "drums"], "mix.wav"), "vocals + drums", "stack");
 
-const fake = { playbackRate: 1, preservesPitch: false, webkitPreservesPitch: false } as unknown as HTMLMediaElement & {
+const fake = {
+  playbackRate: 1,
+  defaultPlaybackRate: 1,
+  preservesPitch: false,
+  webkitPreservesPitch: false,
+  mozPreservesPitch: false,
+} as unknown as HTMLMediaElement & {
   webkitPreservesPitch?: boolean;
+  mozPreservesPitch?: boolean;
 };
-applyPlaySpeed(fake, 1.5);
-assertEqual(fake.playbackRate, 1.5, "rate");
-assertEqual(fake.preservesPitch, true, "preserve pitch");
+applyPlaySpeed(fake, 0.5);
+assertEqual(fake.preservesPitch, true, "preserve pitch before rate");
 assertEqual(fake.webkitPreservesPitch, true, "webkit preserve pitch");
+assertEqual(fake.mozPreservesPitch, true, "moz preserve pitch");
+assertEqual(fake.defaultPlaybackRate, 0.5, "default rate");
+assertEqual(fake.playbackRate, 0.5, "rate");
+applyPlaySpeed(fake, 1.5);
+assertEqual(fake.playbackRate, 1.5, "faster rate");
+assertEqual(fake.preservesPitch, true, "pitch still held at 1.5");
+
+const listeners: Record<string, () => void> = {};
+const wired = {
+  ...fake,
+  playbackRate: 1,
+  defaultPlaybackRate: 1,
+  addEventListener(name: string, fn: () => void) {
+    listeners[name] = fn;
+  },
+  removeEventListener(name: string) {
+    delete listeners[name];
+  },
+} as unknown as HTMLMediaElement;
+let speed: (typeof PLAY_SPEEDS)[number] = 0.75;
+const stop = wirePlaySpeed(wired, () => speed);
+assertEqual(wired.playbackRate, 0.75, "wire applies immediately");
+speed = 2;
+listeners.play?.();
+assertEqual(wired.playbackRate, 2, "wire reapplies on play");
+assertEqual((wired as HTMLMediaElement & { preservesPitch?: boolean }).preservesPitch, true, "wire keeps pitch");
+stop();
 
 console.log("playbackSpeed tests ok");
