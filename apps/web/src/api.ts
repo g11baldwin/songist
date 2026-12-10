@@ -80,8 +80,12 @@ export function stemUrl(id: string, name: string): string {
 }
 
 export async function startStems(id: string, model: "htdemucs" | "htdemucs_6s" = "htdemucs"): Promise<AnalysisJob> {
-  const query = model === "htdemucs" ? "" : `?model=${encodeURIComponent(model)}`;
-  const res = await fetch(`/api/jobs/${id}/stems/start${query}`, { method: "POST" });
+  const query = `?model=${encodeURIComponent(model)}`;
+  const res = await fetch(`/api/jobs/${id}/stems/start${query}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ model }),
+  });
   if (!res.ok) throw new Error(await readError(res));
   return res.json();
 }
@@ -127,6 +131,7 @@ export type Health = {
     model: string;
     cpuSlow: boolean;
     warning: string | null;
+    warning6?: string | null;
   };
   lyrics?: {
     available: boolean;

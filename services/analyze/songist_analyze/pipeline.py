@@ -162,6 +162,24 @@ def run_job(job_id: str, original_path: Path) -> None:
         submit_stems(job_id)
 
 
+def fail_stems_unavailable(job_id: str, message: str, requested_model: str | None = None) -> dict:
+    bundle = stems_mod.failed_stems_modules(message)
+    if requested_model:
+        bundle["stems"]["requestedModel"] = requested_model
+
+    def mutator(doc: dict) -> None:
+        _apply_stem_bundle(doc, bundle)
+
+    return update_document(job_id, mutator)
+
+
+def fail_lyrics_unavailable(job_id: str, message: str) -> dict:
+    def mutator(doc: dict) -> None:
+        _apply_lyrics(doc, lyrics_mod.failed_lyrics_module(message))
+
+    return update_document(job_id, mutator)
+
+
 def skip_stems(job_id: str, reason: str = "Skipped by user") -> dict:
     stems_mod.request_skip(job_id)
 
@@ -258,7 +276,7 @@ def run_stems_job(job_id: str) -> None:
     runtime = stems_mod.stems_runtime()
     if not runtime["available"]:
         bundle = stems_mod.failed_stems_modules(
-            "Demucs is not installed. pip install -r requirements-stems.txt"
+            runtime["warning"] or "Demucs is not installed. pip install -r requirements-stems.txt"
         )
         update_document(job_id, lambda current: _apply_stem_bundle(current, bundle))
         return

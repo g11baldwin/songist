@@ -18,6 +18,7 @@ from ..config import (
     STEM_NAMES,
     STEM_NAMES_6,
     STEM_PRESENT_THRESHOLD,
+    STEMS_MISSING_WARNING,
     STEMS_MODEL,
     STEMS_MODEL_6,
     STEMS_MODULE_VERSION,
@@ -46,6 +47,10 @@ def normalize_stem_model(model: str | None) -> str:
     if model == STEMS_MODEL_6:
         return STEMS_MODEL_6
     raise ValueError(f"Unknown stem model: {model}")
+
+
+def requested_stem_model(query_model: str | None = None, body_model: str | None = None) -> str:
+    return normalize_stem_model(body_model or query_model)
 _skip_ids: set[str] = set()
 _skip_lock = threading.Lock()
 
@@ -201,6 +206,45 @@ def skip_requested(job_id: str) -> bool:
         return job_id in _skip_ids
 
 
+def describe_stems_runtime(
+    *,
+    demucs_ok: bool,
+    torch_ok: bool,
+    cuda: bool,
+    demucs_version: str | None,
+) -> dict[str, Any]:
+    available = bool(demucs_ok and torch_ok)
+    device = "cuda" if torch_ok and cuda else "cpu"
+    cpu_slow = available and device != "cuda"
+    if not available:
+        warning = STEMS_MISSING_WARNING
+        warning6 = STEMS_MISSING_WARNING
+    elif cpu_slow:
+        warning = CPU_STEMS_WARNING
+        warning6 = CPU_STEMS_6_WARNING
+    else:
+        warning = None
+        warning6 = None
+    return {
+        "available": available,
+        "device": device,
+        "model": STEMS_MODEL,
+        "models": [STEMS_MODEL, STEMS_MODEL_6],
+        "cpuSlow": cpu_slow,
+        "demucsVersion": demucs_version if demucs_ok else None,
+        "warning": warning,
+        "warning6": warning6,
+    }
+
+
+def _runtime_fields(runtime: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "available": runtime["available"],
+        "cpuSlow": runtime["cpuSlow"],
+        "warning": runtime["warning"],
+    }
+
+
 def stems_runtime() -> dict[str, Any]:
     global _runtime
     with _runtime_lock:
@@ -208,7 +252,7 @@ def stems_runtime() -> dict[str, Any]:
             return dict(_runtime)
         demucs_ok = False
         torch_ok = False
-        device = "cpu"
+        cuda = False
         demucs_version = None
         try:
             import demucs  # type: ignore
@@ -221,20 +265,15 @@ def stems_runtime() -> dict[str, Any]:
             import torch
 
             torch_ok = True
-            device = "cuda" if torch.cuda.is_available() else "cpu"
+            cuda = bool(torch.cuda.is_available())
         except Exception:
             torch_ok = False
-        cpu_slow = device != "cuda"
-        _runtime = {
-            "available": bool(demucs_ok and torch_ok),
-            "device": device,
-            "model": STEMS_MODEL,
-            "models": [STEMS_MODEL, STEMS_MODEL_6],
-            "cpuSlow": cpu_slow,
-            "demucsVersion": demucs_version,
-            "warning": CPU_STEMS_WARNING if cpu_slow else None,
-            "warning6": CPU_STEMS_6_WARNING if cpu_slow else None,
-        }
+        _runtime = describe_stems_runtime(
+            demucs_ok=demucs_ok,
+            torch_ok=torch_ok,
+            cuda=cuda,
+            demucs_version=demucs_version,
+        )
         return dict(_runtime)
 
 
@@ -250,8 +289,7 @@ def pending_stems_modules() -> dict[str, dict[str, Any]]:
         "confidence": None,
         "engine": engine,
         "payload": None,
-        "cpuSlow": runtime["cpuSlow"],
-        "warning": runtime["warning"],
+        **_runtime_fields(runtime),
     }
     return {
         "stems": dict(pending),
@@ -281,8 +319,7 @@ def skipped_stems_modules(reason: str = "Skipped by user") -> dict[str, dict[str
             "device": runtime["device"],
         },
         "payload": None,
-        "cpuSlow": runtime["cpuSlow"],
-        "warning": runtime["warning"],
+        **_runtime_fields(runtime),
         "error": reason,
     }
     return {
@@ -315,8 +352,7 @@ def failed_stems_modules(message: str) -> dict[str, dict[str, Any]]:
             "device": runtime["device"],
         },
         "payload": None,
-        "cpuSlow": runtime["cpuSlow"],
-        "warning": runtime["warning"],
+        **_runtime_fields(runtime),
         "error": message,
     }
     return {
@@ -441,7 +477,7 @@ def complete_stems_module(
             "version": runtime.get("demucsVersion") or STEMS_MODULE_VERSION,
             "device": runtime["device"],
         },
-        "cpuSlow": runtime["cpuSlow"],
+        **_runtime_fields(runtime),
         "warning": runtime.get("warning6") if six else runtime["warning"],
         "payload": {
             "names": list(names),

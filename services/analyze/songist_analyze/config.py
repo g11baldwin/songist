@@ -63,6 +63,12 @@ STEM_NAMES_6 = ("vocals", "drums", "bass", "guitar", "piano", "other")
 ALL_STEM_NAMES = ("vocals", "drums", "bass", "guitar", "piano", "other")
 STEMS_MODEL = "htdemucs"
 STEMS_MODEL_6 = "htdemucs_6s"
+STEMS_MISSING_WARNING = (
+    "Demucs is not installed, so 4-stem and 6-stem cannot run, and the lyric "
+    "timeline stays empty until a vocal stem exists. In services/analyze: "
+    "pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu "
+    "then pip install -r requirements-stems.txt, then restart the analyze API."
+)
 CPU_STEMS_WARNING = (
     "No CUDA GPU on this machine. Hybrid Demucs on CPU often takes 5–20 minutes "
     "for a real mix — not interactive. You can skip stems and keep the fast analysis."

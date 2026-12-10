@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { startLyrics } from "./api";
+import { startLyrics, type Health } from "./api";
+import { lyricsWaitCopy } from "./lyricsWait";
 import type { AnalysisJob, LyricLine } from "./types";
 
 export function lineAtTime(lines: LyricLine[], time: number): LyricLine | null {
@@ -13,11 +14,12 @@ export function lineAtTime(lines: LyricLine[], time: number): LyricLine | null {
 
 type Props = {
   job: AnalysisJob;
+  health?: Health | null;
   onJob: (job: AnalysisJob) => void;
   onError: (message: string | null) => void;
 };
 
-export default function LyricsPanel({ job, onJob, onError }: Props) {
+export default function LyricsPanel({ job, health, onJob, onError }: Props) {
   const lyrics = job.analyses.lyrics;
   const vocals = job.analyses.vocals;
   const stems = job.analyses.stems;
@@ -44,20 +46,7 @@ export default function LyricsPanel({ job, onJob, onError }: Props) {
 
   return (
     <div className="lyric-meta">
-      <p className="lyric-disclaimer">
-        {lyrics?.payload?.disclaimer ??
-          (lyrics?.status === "skipped"
-            ? lyrics.error ?? "No singing on this mix."
-            : lyrics?.status === "failed"
-              ? lyrics.error ?? "Lyrics failed."
-              : lyrics?.status === "running"
-                ? "Transcribing the vocal stem…"
-                : singing
-                  ? "Sung words from the vocal stem, not a licensed lyric sheet."
-                  : stemsDone
-                    ? "No singing detected on the vocal stem."
-                    : "Lyrics wait until the vocal stem is separated.")}
-      </p>
+      <p className="lyric-disclaimer">{lyricsWaitCopy(job, health)}</p>
       {canCapture && (
         <button type="button" className="chip" disabled={busy} onClick={() => void capture()}>
           {busy ? "Starting…" : "Capture lyrics"}

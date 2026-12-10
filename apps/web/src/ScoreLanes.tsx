@@ -35,12 +35,17 @@ function chordAtTime(segments: ChordSegment[], time: number): ChordSegment | nul
   return segments[segments.length - 1];
 }
 
-function lyricHint(status: ModuleStatus | undefined, current: LyricLine | null): string {
+function lyricHint(
+  status: ModuleStatus | undefined,
+  current: LyricLine | null,
+  stemsMissing?: boolean,
+): string {
   if (status === "running") return "Transcribing sung words…";
   if (status === "skipped") return "No singing on this mix";
   if (status === "failed") return "Lyrics failed";
   if (current?.text) return current.text;
   if (status === "complete") return "—";
+  if (stemsMissing) return "Install Demucs to fill this lyric lane";
   return "Lyrics after the vocal stem";
 }
 
@@ -48,6 +53,7 @@ type Props = {
   chords: ChordSegment[];
   lyrics: LyricLine[];
   lyricsStatus?: ModuleStatus;
+  stemsMissing?: boolean;
   ready: boolean;
   durationSec: number;
   currentTime: number;
@@ -61,6 +67,7 @@ export default function ScoreLanes({
   chords,
   lyrics,
   lyricsStatus,
+  stemsMissing,
   ready,
   durationSec,
   currentTime,
@@ -94,7 +101,7 @@ export default function ScoreLanes({
   });
   const currentChord = chordAtTime(chords, currentTime);
   const currentLyric = lineAtTime(lyrics, currentTime);
-  const nowLyric = lyricHint(lyricsStatus, currentLyric);
+  const nowLyric = lyricHint(lyricsStatus, currentLyric, stemsMissing);
 
   useEffect(() => {
     const el = bodyRef.current;

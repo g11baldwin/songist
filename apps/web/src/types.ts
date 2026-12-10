@@ -198,6 +198,8 @@ export type Module<T> = {
   error?: string;
   cpuSlow?: boolean;
   warning?: string;
+  available?: boolean;
+  requestedModel?: "htdemucs" | "htdemucs_6s";
 };
 
 export type AnalysisJob = {

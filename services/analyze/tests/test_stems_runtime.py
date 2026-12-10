@@ -1,0 +1,70 @@
+from __future__ import annotations
+
+from songist_analyze.config import CPU_STEMS_WARNING, STEMS_MISSING_WARNING
+from songist_analyze.jobs import new_document, write_document
+from songist_analyze.modules.stems import describe_stems_runtime
+from songist_analyze.pipeline import fail_lyrics_unavailable, fail_stems_unavailable
+from songist_analyze import jobs as jobs_mod
+
+
+def test_describe_missing_demucs_is_not_cpu_slow() -> None:
+    runtime = describe_stems_runtime(
+        demucs_ok=False,
+        torch_ok=False,
+        cuda=False,
+        demucs_version=None,
+    )
+    assert runtime["available"] is False
+    assert runtime["cpuSlow"] is False
+    assert runtime["device"] == "cpu"
+    assert runtime["warning"] == STEMS_MISSING_WARNING
+    assert runtime["warning6"] == STEMS_MISSING_WARNING
+    assert CPU_STEMS_WARNING not in (runtime["warning"] or "")
+
+
+def test_describe_cpu_torch_is_slow_not_missing() -> None:
+    runtime = describe_stems_runtime(
+        demucs_ok=True,
+        torch_ok=True,
+        cuda=False,
+        demucs_version="4.0.1",
+    )
+    assert runtime["available"] is True
+    assert runtime["cpuSlow"] is True
+    assert runtime["warning"] == CPU_STEMS_WARNING
+    assert runtime["demucsVersion"] == "4.0.1"
+
+
+def test_describe_cuda_has_no_warning() -> None:
+    runtime = describe_stems_runtime(
+        demucs_ok=True,
+        torch_ok=True,
+        cuda=True,
+        demucs_version="4.0.1",
+    )
+    assert runtime["available"] is True
+    assert runtime["cpuSlow"] is False
+    assert runtime["device"] == "cuda"
+    assert runtime["warning"] is None
+    assert runtime["warning6"] is None
+
+
+def test_fail_stems_unavailable_stamps_failed(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(jobs_mod, "DATA_DIR", tmp_path)
+    doc = new_document("job_stems", "mix.wav")
+    write_document("job_stems", doc)
+    out = fail_stems_unavailable("job_stems", STEMS_MISSING_WARNING, "htdemucs_6s")
+    assert out["analyses"]["stems"]["status"] == "failed"
+    assert out["analyses"]["stems"]["error"] == STEMS_MISSING_WARNING
+    assert out["analyses"]["stems"]["requestedModel"] == "htdemucs_6s"
+    assert out["analyses"]["instrumentation"]["status"] == "failed"
+    assert out["analyses"]["vocals"]["status"] == "failed"
+
+
+def test_fail_lyrics_unavailable_stamps_failed(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(jobs_mod, "DATA_DIR", tmp_path)
+    doc = new_document("job_lyrics", "mix.wav")
+    write_document("job_lyrics", doc)
+    out = fail_lyrics_unavailable("job_lyrics", "openai-whisper is not installed")
+    assert out["analyses"]["lyrics"]["status"] == "failed"
+    assert "whisper" in (out["analyses"]["lyrics"]["error"] or "").lower()
