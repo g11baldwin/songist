@@ -1,8 +1,14 @@
 import {
   clampPan,
+  edgeScrollVelocity,
   fmtWindow,
   laneBox,
+  nowPivot,
+  panToPlaceTime,
+  playheadOffscreen,
+  playheadPctClamped,
   playheadPctInWindow,
+  stepEdgeScroll,
   timeAtRatio,
   visibleRange,
   windowTicks,
@@ -51,6 +57,41 @@ assertEqual(laneBox(10, 12, 12, 12), null, "zero span window");
 assertClose(playheadPctInWindow(30, 20, 40) ?? -1, 50, "playhead mid-window");
 assertEqual(playheadPctInWindow(10, 20, 40), null, "playhead before window");
 assertEqual(playheadPctInWindow(50, 20, 40), null, "playhead after window");
+assertClose(playheadPctClamped(10, 20, 40) ?? -1, 0, "off-left clamps to 0");
+assertClose(playheadPctClamped(50, 20, 40) ?? -1, 100, "off-right clamps to 100");
+assertClose(playheadPctClamped(30, 20, 40) ?? -1, 50, "inside still mid");
+assertEqual(playheadOffscreen(10, 20, 40), "before", "before");
+assertEqual(playheadOffscreen(50, 20, 40), "after", "after");
+assertEqual(playheadOffscreen(30, 20, 40), null, "inside not offscreen");
+assertClose(nowPivot(30, 20, 40) ?? -1, 0.5, "now mid-window is pivot 0.5");
+assertClose(nowPivot(0, 0, 80) ?? -1, 0, "now at song start is left pivot");
+assertEqual(nowPivot(10, 20, 40), null, "off-screen now has no pivot");
+
+const keepNow = zoomAround(1, 0, 4, nowPivot(0, 0, 80) ?? 0.5, 128);
+assertClose(keepNow.zoom, 4, "zoom in around now");
+assertClose(keepNow.pan, 0, "now at 0 stays at left of window");
+
+assertEqual(edgeScrollVelocity(0.5), 0, "center does not scroll");
+assertEqual(edgeScrollVelocity(0.2) === 0, true, "outside 8% margin is still");
+assertEqual(edgeScrollVelocity(0) < 0, true, "left edge scrolls earlier");
+assertEqual(edgeScrollVelocity(1) > 0, true, "right edge scrolls later");
+assertEqual(Math.abs(edgeScrollVelocity(0)) > Math.abs(edgeScrollVelocity(0.04)), true, "harder into the edge is faster");
+
+const placed = panToPlaceTime(4, 40, 80, 1);
+assertClose(placed, 0.25, "place t=40 at right edge of 20s window");
+const placedLeft = panToPlaceTime(4, 40, 80, 0);
+assertClose(placedLeft, 0.5, "place t=40 at left edge");
+
+const leftStep = stepEdgeScroll(4, 0.25, 80, 0, 0.2);
+assertEqual(leftStep.scrolled, true, "left hold moves pan");
+assertEqual(leftStep.pan < 0.25, true, "left hold pans earlier");
+assertEqual(leftStep.timeSec < 20, true, "left hold seeks earlier than window start 20");
+const midStep = stepEdgeScroll(4, 0.25, 80, 0.5, 0.2);
+assertEqual(midStep.scrolled, false, "mid pointer does not pan");
+assertClose(midStep.timeSec, 30, "mid pointer seeks mid-window");
+const startClamp = stepEdgeScroll(4, 0, 80, 0, 1);
+assertClose(startClamp.pan, 0, "cannot pan before 0");
+assertClose(startClamp.timeSec, 0, "seeks song start");
 
 assertClose(timeAtRatio(0, 4, 0.25, 80), 20, "click left edge of zoomed lane");
 assertClose(timeAtRatio(0.5, 4, 0.25, 80), 30, "click middle of zoomed lane");

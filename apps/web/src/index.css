@@ -588,6 +588,44 @@ input {
 .score-playhead {
   top: 18px;
   z-index: 3;
+  width: 16px;
+  margin-left: -8px;
+  background: transparent;
+  box-shadow: none;
+  pointer-events: auto;
+  cursor: ew-resize;
+}
+
+.score-playhead::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--brass);
+  box-shadow: 0 0 12px rgba(212, 164, 90, 0.7);
+  pointer-events: none;
+}
+
+.score-playhead.offscreen::before {
+  opacity: 0.45;
+}
+
+.score-playhead.offscreen::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 50%;
+  width: 0;
+  height: 0;
+  margin-left: -5px;
+  border-top: 6px solid var(--brass);
+  border-left: 5px solid transparent;
+  border-right: 5px solid transparent;
+  opacity: 0.85;
+  pointer-events: none;
 }
 
 .chord-lane {

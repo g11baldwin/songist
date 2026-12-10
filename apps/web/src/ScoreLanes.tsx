@@ -4,12 +4,15 @@ import {
   fmtWindow,
   laneBox,
   maxZoomFor,
-  playheadPctInWindow,
+  panToPlaceTime,
+  playheadOffscreen,
+  playheadPctClamped,
   timeAtRatio,
   visibleRange,
   windowTicks,
   zoomAround,
 } from "./freqZoom";
+import { useEdgeScrub } from "./useEdgeScrub";
 import { lineAtTime } from "./LyricsPanel";
 import type { ChordSegment, LyricLine, ModuleStatus } from "./types";
 
@@ -72,6 +75,7 @@ export default function ScoreLanes({
   const durationRef = useRef(durationSec);
   const onZoomPanRef = useRef(onZoomPan);
   const drag = useRef<{ x: number; pan: number; moved: boolean } | null>(null);
+  const scrubbing = useRef(false);
   zoomRef.current = zoom;
   panRef.current = pan;
   durationRef.current = durationSec;
@@ -79,7 +83,15 @@ export default function ScoreLanes({
 
   const view = visibleRange(zoom, pan, durationSec);
   const ticks = windowTicks(view.start, view.end);
-  const playheadPct = playheadPctInWindow(currentTime, view.start, view.end);
+  const playheadPct = playheadPctClamped(currentTime, view.start, view.end);
+  const offscreen = playheadOffscreen(currentTime, view.start, view.end);
+  const edgeScrub = useEdgeScrub({
+    zoom,
+    pan,
+    durationSec,
+    onSeek,
+    onPan: (next) => onZoomPan({ zoom, pan: next }),
+  });
   const currentChord = chordAtTime(chords, currentTime);
   const currentLyric = lineAtTime(lyrics, currentTime);
   const nowLyric = lyricHint(lyricsStatus, currentLyric);
@@ -111,13 +123,19 @@ export default function ScoreLanes({
     onSeek(timeAtRatio(ratio, zoom, pan, durationSec));
   };
 
+  const ratioFromEvent = (clientX: number, el: HTMLElement) => {
+    const rect = el.getBoundingClientRect();
+    return (clientX - rect.left) / Math.max(1, rect.width);
+  };
+
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (scrubbing.current) return;
     (event.currentTarget as HTMLDivElement).setPointerCapture(event.pointerId);
     drag.current = { x: event.clientX, pan, moved: false };
   };
 
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
-    if (!drag.current) return;
+    if (scrubbing.current || !drag.current) return;
     const dx = event.clientX - drag.current.x;
     if (Math.abs(dx) > 3) drag.current.moved = true;
     onZoomPan({
@@ -127,10 +145,43 @@ export default function ScoreLanes({
   };
 
   const onPointerUp = (event: PointerEvent<HTMLDivElement>) => {
+    if (scrubbing.current) return;
     const info = drag.current;
     drag.current = null;
     if (!info || info.moved) return;
     seekFromEvent(event.clientX, event.currentTarget);
+  };
+
+  const onPlayheadDown = (event: PointerEvent<HTMLDivElement>) => {
+    event.stopPropagation();
+    event.preventDefault();
+    (event.currentTarget as HTMLDivElement).setPointerCapture(event.pointerId);
+    scrubbing.current = true;
+    drag.current = null;
+    if (offscreen && durationSec) {
+      const edge = offscreen === "before" ? 0 : 1;
+      const placed = panToPlaceTime(zoom, currentTime, durationSec, edge);
+      onZoomPan({ zoom, pan: placed });
+      edgeScrub.start(edge, { pan: placed });
+      return;
+    }
+    const body = bodyRef.current;
+    const ratio = body ? ratioFromEvent(event.clientX, body) : 0.5;
+    edgeScrub.start(ratio);
+    onSeek(timeAtRatio(ratio, zoom, pan, durationSec));
+  };
+
+  const onPlayheadMove = (event: PointerEvent<HTMLDivElement>) => {
+    if (!scrubbing.current) return;
+    const body = bodyRef.current;
+    if (!body) return;
+    edgeScrub.move(ratioFromEvent(event.clientX, body));
+  };
+
+  const onPlayheadUp = (event: PointerEvent<HTMLDivElement>) => {
+    event.stopPropagation();
+    scrubbing.current = false;
+    edgeScrub.stop();
   };
 
   return (
@@ -214,7 +265,21 @@ export default function ScoreLanes({
             })}
         </div>
         {playheadPct != null && (
-          <div className="playhead score-playhead" style={{ left: `${playheadPct}%` }} />
+          <div
+            className={`playhead score-playhead${offscreen ? " offscreen" : ""}`}
+            style={{ left: `${playheadPct}%` }}
+            title={
+              offscreen
+                ? offscreen === "before"
+                  ? "Now is earlier — drag or hold at this edge to scroll"
+                  : "Now is later — drag or hold at this edge to scroll"
+                : "Drag now · hold at an edge to scroll"
+            }
+            onPointerDown={onPlayheadDown}
+            onPointerMove={onPlayheadMove}
+            onPointerUp={onPlayheadUp}
+            onPointerCancel={onPlayheadUp}
+          />
         )}
       </div>
     </div>

@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { panToPlaceTime } from "./freqZoom";
+import { useEdgeScrub } from "./useEdgeScrub";
 
 type Layer = {
   db: number[][];
@@ -222,6 +224,23 @@ export default function FreqSurface({
   const [frame, setFrame] = useState(0);
   const probeRef = useRef(onProbe);
   probeRef.current = onProbe;
+  const edgeScrub = useEdgeScrub({
+    zoom,
+    pan,
+    durationSec,
+    onSeek,
+    onPan,
+  });
+
+  const axisRatio = (mx: number, my: number) => {
+    const axis = timeAxis.current;
+    if (!axis) return 0.5;
+    const abx = axis.b.x - axis.a.x;
+    const aby = axis.b.y - axis.a.y;
+    const len = abx * abx + aby * aby;
+    if (len < 1e-6) return 0.5;
+    return ((mx - axis.a.x) * abx + (my - axis.a.y) * aby) / len;
+  };
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -484,11 +503,50 @@ export default function FreqSurface({
       };
     } else {
       const edge = nowT < 0 ? 0 : 1;
+      const a = project(0, edge, 0, yaw, pitch, cx, cy, scale);
+      const b = project(1, edge, 0, yaw, pitch, cx, cy, scale);
+      const c = project(1, edge, 1, yaw, pitch, cx, cy, scale);
+      const d = project(0, edge, 1, yaw, pitch, cx, cy, scale);
+      ctx.setLineDash([5, 4]);
+      ctx.strokeStyle = "rgba(232, 195, 106, 0.55)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.lineTo(c.x, c.y);
+      ctx.lineTo(d.x, d.y);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.setLineDash([]);
+      const top = project(0.5, edge, 1, yaw, pitch, cx, cy, scale);
+      const handle = {
+        x: Math.min(w - 10, Math.max(10, top.x)),
+        y: Math.min(h - 10, Math.max(10, top.y)),
+        d: top.d,
+      };
+      ctx.beginPath();
+      ctx.arc(handle.x, handle.y, 7, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(232, 195, 106, 0.7)";
+      ctx.fill();
+      ctx.strokeStyle = "#1a140c";
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
       const p = project(1, edge, 0.55, yaw, pitch, cx, cy, scale);
       ctx.fillStyle = "#e8c36a";
       ctx.textAlign = "left";
-      ctx.fillText(nowT < 0 ? "now is before this window" : "now is after this window", p.x + 8, p.y);
-      nowGrab.current = { segs: [], handle: null, label: null };
+      const label = nowT < 0 ? "now is earlier — hold to scroll" : "now is later — hold to scroll";
+      const lx = Math.min(w - 220, Math.max(8, p.x + 8));
+      const ly = Math.min(h - 10, Math.max(16, p.y));
+      ctx.fillText(label, lx, ly);
+      nowGrab.current = {
+        segs: [
+          [c, d],
+          [c, b],
+          [d, a],
+        ],
+        handle,
+        label: { x: lx, y: ly - 12, w: 210, h: 18 },
+      };
     }
 
     if (probe) {
@@ -560,17 +618,6 @@ export default function FreqSurface({
     return false;
   };
 
-  const timeFromScrub = (mx: number, my: number, info: { scrubTime: number; scrubMx: number; scrubMy: number }) => {
-    const axis = timeAxis.current;
-    if (!axis) return info.scrubTime;
-    const abx = axis.b.x - axis.a.x;
-    const aby = axis.b.y - axis.a.y;
-    const len = abx * abx + aby * aby;
-    if (len < 1e-6) return info.scrubTime;
-    const du = ((mx - info.scrubMx) * abx + (my - info.scrubMy) * aby) / len;
-    return info.scrubTime + du * axis.span;
-  };
-
   return (
     <canvas
       ref={canvasRef}
@@ -582,12 +629,18 @@ export default function FreqSurface({
         const mx = event.clientX - rect.left;
         const my = event.clientY - rect.top;
         const scrub = nearNow(mx, my);
+        const playT = durationSec > 0 ? (currentTime - viewStartSec) / Math.max(0.001, viewEndSec - viewStartSec) : 0.5;
+        let startPan = pan;
+        if (scrub && (playT < 0 || playT > 1) && durationSec > 0) {
+          startPan = panToPlaceTime(zoom, currentTime, durationSec, playT < 0 ? 0 : 1);
+          onPan(startPan);
+        }
         drag.current = {
           x: event.clientX,
           y: event.clientY,
           yaw,
           pitch,
-          pan,
+          pan: startPan,
           scrub,
           scrubTime: currentTime,
           scrubMx: mx,
@@ -595,6 +648,9 @@ export default function FreqSurface({
           orbit: scrub ? false : dragMode === "rotate" ? !invert : invert,
           moved: false,
         };
+        if (scrub) {
+          edgeScrub.start(Math.min(1, Math.max(0, axisRatio(mx, my))), { pan: startPan });
+        }
       }}
       onPointerMove={(event) => {
         const info = drag.current;
@@ -610,7 +666,9 @@ export default function FreqSurface({
         const dy = event.clientY - info.y;
         if (Math.abs(dx) > 3 || Math.abs(dy) > 3) info.moved = true;
         if (info.scrub) {
-          onSeek(timeFromScrub(event.clientX - rect.left, event.clientY - rect.top, info));
+          const mx = event.clientX - rect.left;
+          const my = event.clientY - rect.top;
+          edgeScrub.move(axisRatio(mx, my));
           return;
         }
         if (info.orbit) {
@@ -624,6 +682,7 @@ export default function FreqSurface({
       onPointerUp={(event) => {
         const info = drag.current;
         drag.current = null;
+        edgeScrub.stop();
         if (!info || info.moved || info.scrub) return;
         const rect = event.currentTarget.getBoundingClientRect();
         const next = pick(event.clientX, event.clientY, rect, 80);
@@ -631,6 +690,10 @@ export default function FreqSurface({
           onPin(next);
           onSeek(next.timeSec);
         }
+      }}
+      onPointerCancel={() => {
+        drag.current = null;
+        edgeScrub.stop();
       }}
       onPointerLeave={() => {
         if (!drag.current) probeRef.current(null);
