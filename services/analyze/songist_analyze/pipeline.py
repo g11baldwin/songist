@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-from .config import ANALYSIS_SAMPLE_RATE
+from .config import ANALYSIS_SAMPLE_RATE, STEMS_MISSING_WARNING
 from .decode import DecodeError, decode_to_pcm, ensure_duration, probe, sha256_file
 from .jobs import job_dir, read_document, set_module_engine_status, update_document
 from .modules import chords, frequency, key, loudness, stereo, tempo
@@ -276,7 +276,7 @@ def run_stems_job(job_id: str) -> None:
     runtime = stems_mod.stems_runtime()
     if not runtime["available"]:
         bundle = stems_mod.failed_stems_modules(
-            runtime["warning"] or "Demucs is not installed. pip install -r requirements-stems.txt"
+            runtime["warning"] or STEMS_MISSING_WARNING
         )
         update_document(job_id, lambda current: _apply_stem_bundle(current, bundle))
         return

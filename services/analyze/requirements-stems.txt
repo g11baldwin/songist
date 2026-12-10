@@ -1,7 +1,11 @@
 # Hybrid Demucs (htdemucs / htdemucs_6s). Heavy: PyTorch plus model weights on first run.
-# Prefer a CUDA GPU. On CPU, install the CPU torch wheel first:
-#   pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
-#   pip install -r requirements-stems.txt
+# Install into services/analyze/.venv, not system Python. Prefer a CUDA GPU.
+# macOS (PyPI — do not use the Linux CPU index):
+#   .venv/bin/pip install torch torchaudio
+#   .venv/bin/pip install -r requirements-stems.txt
+# Linux CPU:
+#   .venv/bin/pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+#   .venv/bin/pip install -r requirements-stems.txt
 demucs>=4.0.1,<5
 torch>=2.1.0
 torchaudio>=2.1.0

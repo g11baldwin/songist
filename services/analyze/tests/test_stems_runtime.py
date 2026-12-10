@@ -20,6 +20,9 @@ def test_describe_missing_demucs_is_not_cpu_slow() -> None:
     assert runtime["warning"] == STEMS_MISSING_WARNING
     assert runtime["warning6"] == STEMS_MISSING_WARNING
     assert CPU_STEMS_WARNING not in (runtime["warning"] or "")
+    assert ".venv/bin/pip" in STEMS_MISSING_WARNING
+    assert "refresh the browser" in STEMS_MISSING_WARNING
+    assert STEMS_MISSING_WARNING.startswith("Demucs is not installed")
 
 
 def test_describe_cpu_torch_is_slow_not_missing() -> None:
