@@ -142,6 +142,12 @@ export type Health = {
     weightsReady?: boolean;
     warning: string | null;
   };
+  coach?: {
+    available: boolean;
+    provider?: string;
+    model?: string | null;
+    warning: string | null;
+  };
 };
 
 export async function getInbox(): Promise<Inbox> {
@@ -215,6 +221,47 @@ export async function renameCompareRef(id: string, name: string): Promise<SavedC
 export async function deleteCompareRef(id: string): Promise<void> {
   const res = await fetch(`/api/compare-library/refs/${encodeURIComponent(id)}`, { method: "DELETE" });
   if (!res.ok) throw new Error(await readError(res));
+}
+
+export type DrumPocketResult = {
+  status: string;
+  payload: {
+    onsets: { timeSec: number; nearestBeatSec: number; offsetMs: number }[];
+    meanAbsOffsetMs: number;
+    beatCount: number;
+    maxNudgeSec?: number;
+    disclaimer: string;
+  } | null;
+  error?: string;
+};
+
+export async function getDrumPocket(id: string): Promise<DrumPocketResult> {
+  const res = await fetch(`/api/jobs/${encodeURIComponent(id)}/drum-pocket`, { cache: "no-store" });
+  if (!res.ok) throw new Error(await readError(res));
+  return res.json();
+}
+
+export type CoachReply = {
+  reply: string;
+  model?: string | null;
+  usedLyricLines?: number;
+};
+
+export async function askCoach(
+  id: string,
+  body: {
+    messages: { role: "user" | "assistant"; content: string }[];
+    genre?: string | null;
+    references?: CompareSnapshot[];
+  },
+): Promise<CoachReply> {
+  const res = await fetch(`/api/jobs/${encodeURIComponent(id)}/coach`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(await readError(res));
+  return res.json();
 }
 
 export async function setCompareOn(jobId: string, refIds: string[]): Promise<CompareLibrary> {

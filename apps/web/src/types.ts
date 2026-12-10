@@ -159,6 +159,20 @@ export type LyricsPayload = {
   lines: LyricLine[];
 };
 
+export type DrumOnset = {
+  timeSec: number;
+  nearestBeatSec: number;
+  offsetMs: number;
+};
+
+export type DrumPocketPayload = {
+  onsets: DrumOnset[];
+  meanAbsOffsetMs: number;
+  beatCount: number;
+  maxNudgeSec?: number;
+  disclaimer: string;
+};
+
 export type TabString = {
   label: string;
   openMidi: number;
@@ -234,6 +248,7 @@ export type AnalysisJob = {
     vocals: Module<VocalsPayload> | null;
     tabs: Module<TabsPayload> | null;
     lyrics: Module<LyricsPayload> | null;
+    drumPocket?: Module<DrumPocketPayload> | null;
   };
 };
 

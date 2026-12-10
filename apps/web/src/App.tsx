@@ -1057,6 +1057,7 @@ export default function App() {
         <ComparePanel
           job={job}
           libraryJobs={library?.jobs ?? []}
+          health={health}
           onError={setError}
           onLibraryRefresh={refreshLibrary}
         />

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { audioUrl, stemUrl } from "./api";
+import { audioUrl, getDrumPocket, stemUrl, type DrumPocketResult } from "./api";
+import { formatTightness, nudgeChannel, planGrains } from "./drumTightness";
 import type { AnalysisJob, StemName } from "./types";
 import { stemNamesOf } from "./types";
 
@@ -75,8 +76,14 @@ export default function AuditionPanel({ job, bpm }: Props) {
   const [delayMs, setDelayMs] = useState(90);
   const [bypass, setBypass] = useState(false);
   const [playing, setPlaying] = useState(false);
+  const [tightness, setTightness] = useState(0);
+  const [pocket, setPocket] = useState<DrumPocketResult | null>(null);
+  const [pocketError, setPocketError] = useState<string | null>(null);
+  const pocketSrcRef = useRef<AudioBufferSourceNode | null>(null);
+  const pocketCtxRef = useRef<AudioContext | null>(null);
   const stemsReady = job.analyses.stems?.status === "complete";
   const names = stemsReady ? stemNamesOf(job) : [];
+  const drumsReady = stemsReady && names.includes("drums");
   const src = useMemo(() => {
     if (source === "mix") return audioUrl(job.id);
     return stemUrl(job.id, source);
@@ -104,11 +111,69 @@ export default function AuditionPanel({ job, bpm }: Props) {
     const audio = audioRef.current;
     if (!audio) return;
     audio.pause();
+    pocketSrcRef.current?.stop();
+    pocketSrcRef.current = null;
     setPlaying(false);
   }, [src]);
 
+  useEffect(() => {
+    if (!drumsReady) return;
+    let cancelled = false;
+    setPocketError(null);
+    void getDrumPocket(job.id)
+      .then((next) => {
+        if (!cancelled) setPocket(next);
+      })
+      .catch((err) => {
+        if (!cancelled) setPocketError(err instanceof Error ? err.message : "Could not measure drum pocket");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [job.id, drumsReady]);
+
   const beatMs = bpm && bpm > 40 ? 60000 / bpm : null;
   const dotted8 = beatMs ? Math.round(beatMs * 0.75) : null;
+
+  const stopPocket = () => {
+    try {
+      pocketSrcRef.current?.stop();
+    } catch {
+      /* already stopped */
+    }
+    pocketSrcRef.current = null;
+  };
+
+  const playTightDrums = async () => {
+    const onsets = pocket?.payload?.onsets ?? [];
+    if (!onsets.length) throw new Error("No drum onsets to nudge");
+    const AC =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AC) throw new Error("This browser cannot audition tightness");
+    const ctx = pocketCtxRef.current ?? new AC();
+    pocketCtxRef.current = ctx;
+    if (ctx.state === "suspended") await ctx.resume();
+    const res = await fetch(stemUrl(job.id, "drums"));
+    if (!res.ok) throw new Error("Could not load drums stem");
+    const decoded = await ctx.decodeAudioData(await res.arrayBuffer());
+    const grains = planGrains(onsets, decoded.duration, tightness);
+    const out = ctx.createBuffer(decoded.numberOfChannels, decoded.length, decoded.sampleRate);
+    for (let c = 0; c < decoded.numberOfChannels; c++) {
+      out.getChannelData(c).set(nudgeChannel(decoded.getChannelData(c), decoded.sampleRate, grains));
+    }
+    const sourceNode = ctx.createBufferSource();
+    sourceNode.buffer = out;
+    sourceNode.connect(ctx.destination);
+    sourceNode.onended = () => {
+      if (pocketSrcRef.current === sourceNode) {
+        pocketSrcRef.current = null;
+        setPlaying(false);
+      }
+    };
+    sourceNode.start();
+    pocketSrcRef.current = sourceNode;
+  };
 
   const toggle = async () => {
     const audio = audioRef.current;
@@ -116,10 +181,17 @@ export default function AuditionPanel({ job, bpm }: Props) {
     if (!audio) return;
     if (playing) {
       audio.pause();
+      stopPocket();
       setPlaying(false);
       return;
     }
+    const usePocket = Math.abs(tightness) >= 0.05 && (pocket?.payload?.onsets.length ?? 0) > 0;
     try {
+      if (usePocket) {
+        await playTightDrums();
+        setPlaying(true);
+        return;
+      }
       await g?.ctx.resume();
       await audio.play();
       setPlaying(true);
@@ -136,8 +208,9 @@ export default function AuditionPanel({ job, bpm }: Props) {
       </div>
       <p className="hint">
         Temporary reverb and delay on a copy of the playback — the mix file and Mix viewer numbers
-        do not change. Phrasing, vibrato, and drum tightness vs the grid are later; those are easy
-        to fake badly. Try Live has no speakers; A/B this on a machine with sound.
+        do not change. On a drums stem, tightness nudges hits toward or away from the beat grid
+        (it can smear fills). Phrasing and vibrato stay parked. Try Live has no speakers; A/B this
+        on a machine with sound.
       </p>
       <div className="audition-row">
         <label>
@@ -181,6 +254,28 @@ export default function AuditionPanel({ job, bpm }: Props) {
           />
         </label>
       </div>
+      {drumsReady && (
+        <div className="audition-pocket">
+          <label>
+            Drums vs grid · {formatTightness(tightness)}
+            <input
+              type="range"
+              min={-100}
+              max={100}
+              value={Math.round(tightness * 100)}
+              disabled={!pocket?.payload?.onsets.length}
+              onChange={(event) => setTightness(Number(event.target.value) / 100)}
+            />
+          </label>
+          <p className="hint">
+            {pocketError
+              ? pocketError
+              : pocket?.payload
+                ? `Mean |offset| ${pocket.payload.meanAbsOffsetMs.toFixed(0)} ms on ${pocket.payload.onsets.length} onsets. ${pocket.payload.disclaimer} Play with the slider off-center for a dry drums listen; reverb/delay stay on the wet player.`
+                : "Measuring drum onsets vs the beat grid…"}
+          </p>
+        </div>
+      )}
       {dotted8 != null && (
         <p className="hint">
           Tempo {bpm?.toFixed(1)} BPM · dotted 8th ≈ {dotted8} ms
