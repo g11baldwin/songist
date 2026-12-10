@@ -531,11 +531,17 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
                 Play stack
               </button>
             )}
-            {!sixStem && (
-              <button className="ghost" type="button" disabled={busy || !ready} onClick={() => void run("six")}>
-                {cpuSlow ? "6 stems · guitar + piano (slower)" : "6 stems · guitar + piano"}
-              </button>
-            )}
+            <button
+              className="ghost"
+              type="button"
+              disabled={busy || !ready}
+              onClick={() => void run("start")}
+            >
+              {cpuSlow ? "Re-separate stems (slow on CPU)" : "Re-separate stems"}
+            </button>
+            <button className="ghost" type="button" disabled={busy || !ready} onClick={() => void run("six")}>
+              {cpuSlow ? "6 stems · guitar + piano (slower)" : "6 stems · guitar + piano"}
+            </button>
             {graphStems.length < names.length && (
               <button className="ghost" type="button" onClick={onStackAll}>
                 Stack all

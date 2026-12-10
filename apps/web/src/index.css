@@ -158,6 +158,25 @@ input {
   gap: 12px;
   padding: 10px 0;
   border-top: 1px solid var(--line);
+  cursor: pointer;
+  border-radius: 8px;
+}
+
+.inbox li.selected {
+  background: var(--brass-soft);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brass) 35%, transparent);
+  padding-left: 8px;
+  padding-right: 8px;
+  margin-left: -8px;
+  margin-right: -8px;
+}
+
+.inbox li .upload.analyze-name {
+  max-width: min(42vw, 280px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 0 1 auto;
 }
 
 .inbox li div {
@@ -850,6 +869,16 @@ input {
 
 .warn {
   color: #d8b07a;
+}
+
+.remote-mac-hint {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--brass) 45%, var(--line));
+  border-radius: 12px;
+  background: var(--brass-soft);
+  font-size: 13px;
+  line-height: 1.45;
 }
 
 .bands {
