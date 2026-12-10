@@ -1887,6 +1887,42 @@ pre {
   width: 100%;
 }
 
+.mix-bounce {
+  margin-top: 12px;
+}
+
+.mix-bounce-sliders {
+  grid-template-columns: 1fr 1fr;
+}
+
+.mix-bounce-readout {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.mix-bounce-readout > div {
+  background: #0d0e12;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+
+.mix-bounce-readout strong {
+  display: block;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.mix-bounce-error {
+  color: #e07a6c;
+}
+
+.mix-bounce audio {
+  display: none;
+}
+
 .coach-panel {
   margin-top: 20px;
   padding-top: 16px;
@@ -1981,6 +2017,9 @@ button.linkish {
     grid-template-columns: 1fr;
   }
   .audition-sliders {
+    grid-template-columns: 1fr;
+  }
+  .mix-bounce-readout {
     grid-template-columns: 1fr;
   }
 }

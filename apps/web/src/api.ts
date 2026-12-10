@@ -79,6 +79,60 @@ export function stemUrl(id: string, name: string): string {
   return `/api/jobs/${id}/stems/${name}.wav`;
 }
 
+export type BouncePreview = {
+  width: number | null;
+  lrBalance: number | null;
+  phaseCorrelation: number | null;
+  widthGain: number;
+  appliedLrBalance: number;
+  peakScaled: boolean;
+  peak: number;
+};
+
+export type BounceSettings = {
+  widthGain: number;
+  lrBalance: number;
+};
+
+function filenameFromDisposition(header: string | null, fallback: string): string {
+  if (!header) return fallback;
+  const star = /filename\*=UTF-8''([^;]+)/i.exec(header);
+  if (star) {
+    try {
+      return decodeURIComponent(star[1]);
+    } catch {
+      return star[1];
+    }
+  }
+  const plain = /filename="?([^";]+)"?/i.exec(header);
+  return plain ? plain[1] : fallback;
+}
+
+export async function previewMixBounce(id: string, body: BounceSettings): Promise<BouncePreview> {
+  const res = await fetch(`/api/jobs/${encodeURIComponent(id)}/bounce/preview`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(await readError(res));
+  return res.json();
+}
+
+export async function downloadMixBounce(
+  id: string,
+  body: BounceSettings,
+): Promise<{ blob: Blob; filename: string }> {
+  const res = await fetch(`/api/jobs/${encodeURIComponent(id)}/bounce`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(await readError(res));
+  const blob = await res.blob();
+  const filename = filenameFromDisposition(res.headers.get("content-disposition"), "bounce.wav");
+  return { blob, filename };
+}
+
 export async function startStems(id: string, model: "htdemucs" | "htdemucs_6s" = "htdemucs"): Promise<AnalysisJob> {
   const query = `?model=${encodeURIComponent(model)}`;
   const res = await fetch(`/api/jobs/${id}/stems/start${query}`, {

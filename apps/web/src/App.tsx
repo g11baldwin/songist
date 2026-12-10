@@ -21,6 +21,7 @@ import { minChordDurationSec, simplifyChords } from "./chordDetail";
 import type { ChordDetail } from "./chordDetail";
 import FreqView from "./FreqView";
 import MixViewer from "./MixViewer";
+import MixBounce from "./MixBounce";
 import ComparePanel from "./ComparePanel";
 import AuditionPanel from "./AuditionPanel";
 import { clampPan } from "./freqZoom";
@@ -1003,9 +1004,10 @@ export default function App() {
                 </p>
               </div>
               <p className="hint">
-                These three numbers describe the uploaded mix. They are not faders — Songist does
-                not rewrite or export a new stereo file from them. After stems, you can pan rows
-                for listening; that does not change this card or the file.
+                These three numbers describe the uploaded mix. They are not faders. Mix bounce
+                (below) lets you try width and L/R and export a copy; this card and Mix viewer stay
+                on the file you opened. After stems, you can pan rows for listening; that does not
+                change this card either.
               </p>
             </>
           )}
@@ -1023,6 +1025,8 @@ export default function App() {
           onSeek={seekTo}
         />
       )}
+
+      {job && ready && <MixBounce job={job} onPlayStart={pauseClock} />}
 
       {job && <LyricsSheet job={job} currentTime={currentTime} />}
 
