@@ -3,6 +3,7 @@ import {
   edgeScrollVelocity,
   fmtWindow,
   laneBox,
+  nowPivot,
   panToPlaceTime,
   playheadOffscreen,
   playheadPctClamped,
@@ -62,6 +63,13 @@ assertClose(playheadPctClamped(30, 20, 40) ?? -1, 50, "inside still mid");
 assertEqual(playheadOffscreen(10, 20, 40), "before", "before");
 assertEqual(playheadOffscreen(50, 20, 40), "after", "after");
 assertEqual(playheadOffscreen(30, 20, 40), null, "inside not offscreen");
+assertClose(nowPivot(30, 20, 40) ?? -1, 0.5, "now mid-window is pivot 0.5");
+assertClose(nowPivot(0, 0, 80) ?? -1, 0, "now at song start is left pivot");
+assertEqual(nowPivot(10, 20, 40), null, "off-screen now has no pivot");
+
+const keepNow = zoomAround(1, 0, 4, nowPivot(0, 0, 80) ?? 0.5, 128);
+assertClose(keepNow.zoom, 4, "zoom in around now");
+assertClose(keepNow.pan, 0, "now at 0 stays at left of window");
 
 assertEqual(edgeScrollVelocity(0.5), 0, "center does not scroll");
 assertEqual(edgeScrollVelocity(0.2) === 0, true, "outside 8% margin is still");

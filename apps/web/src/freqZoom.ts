@@ -94,9 +94,21 @@ export function playheadOffscreen(
   return null;
 }
 
+/** 0–1 position of now in the window, or null if now is off-screen. */
+export function nowPivot(
+  timeSec: number,
+  viewStart: number,
+  viewEnd: number,
+): number | null {
+  const span = viewEnd - viewStart;
+  if (!(span > 0)) return null;
+  if (timeSec < viewStart || timeSec > viewEnd) return null;
+  return (timeSec - viewStart) / span;
+}
+
 /** Fraction of the visible window treated as a hold-to-scroll edge. */
 export const EDGE_SCROLL_MARGIN = 0.08;
-const EDGE_SCROLL_MAX_WINDOWS_PER_SEC = 1.7;
+const EDGE_SCROLL_MAX_WINDOWS_PER_SEC = 1.0;
 
 /** Signed window-spans per second. Negative = earlier. Zero away from the edges. */
 export function edgeScrollVelocity(pointerRatio: number, margin = EDGE_SCROLL_MARGIN): number {

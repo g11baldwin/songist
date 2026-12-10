@@ -3,7 +3,7 @@ import { surfaceUrl } from "./api";
 import FreqSurface from "./FreqSurface";
 import type { FreqProbe } from "./FreqSurface";
 import { STEM_COLOR } from "./StemsPanel";
-import { clampPan, fmtWindow, maxZoomFor, MIN_ZOOM, visibleRange, zoomAround } from "./freqZoom";
+import { clampPan, fmtWindow, maxZoomFor, MIN_ZOOM, nowPivot, visibleRange, zoomAround } from "./freqZoom";
 import type { GraphView } from "./stemGraph";
 import type { FrequencyPayload, StemFrequencyPayload, StemName } from "./types";
 
@@ -197,8 +197,10 @@ export default function FreqView({
     };
   }, [mode, ready, durationSec, zoom, pan, jobId, view]);
 
-  const applyZoom = (factor: number, pivot = 0.5) => {
-    onZoomPan(zoomAround(zoom, pan, factor, pivot, capZoom));
+  const applyZoom = (factor: number, pivot?: number) => {
+    const view = visibleRange(zoom, pan, durationSec);
+    const around = pivot ?? nowPivot(currentTime, view.start, view.end) ?? 0.5;
+    onZoomPan(zoomAround(zoom, pan, factor, around, capZoom));
   };
 
   useEffect(() => {
