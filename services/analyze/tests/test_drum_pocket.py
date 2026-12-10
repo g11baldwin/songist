@@ -23,6 +23,7 @@ def test_onsets_report_offset_from_grid() -> None:
     assert any(off > 5 for off in offsets)
     assert result["payload"]["meanAbsOffsetMs"] > 0
     assert result["payload"]["source"] == "drums"
+    assert result["payload"]["maxNudgeSec"] == 0.25
     assert "meter" in result["payload"]["disclaimer"].lower()
     assert "pitch" in result["payload"]["disclaimer"].lower()
     assert "smear" in result["payload"]["disclaimer"].lower()
@@ -35,6 +36,7 @@ def test_mix_source_disclaimer() -> None:
     assert result["payload"]["source"] == "mix"
     assert "full mix" in result["payload"]["disclaimer"].lower()
     assert "demucs" in result["payload"]["disclaimer"].lower()
+    assert "250" in result["payload"]["disclaimer"]
 
 
 def test_timing_audio_prefers_drums(tmp_path) -> None:

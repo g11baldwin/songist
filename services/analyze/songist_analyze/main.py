@@ -402,10 +402,12 @@ def get_drum_pocket(job_id: str) -> dict:
         raise HTTPException(status_code=404, detail="Job not found")
     wav, want = drum_pocket_mod.timing_audio(job_dir(job_id))
     existing = (doc.get("analyses") or {}).get("drumPocket") or {}
+    payload = existing.get("payload") or {}
     if (
         existing.get("status") == "complete"
-        and existing.get("payload")
-        and (existing.get("payload") or {}).get("source") == want
+        and payload
+        and payload.get("source") == want
+        and payload.get("maxNudgeSec") == drum_pocket_mod.MAX_NUDGE_SEC
     ):
         return existing
     if wav is None:

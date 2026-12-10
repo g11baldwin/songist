@@ -1,4 +1,6 @@
-export const MAX_NUDGE_SEC = 0.08;
+/** Full-scale travel vs the grid. 80 ms was too small to hear on a mix. */
+export const MAX_NUDGE_SEC = 0.25;
+export const GRAIN_FADE_SEC = 0.012;
 
 export type DrumOnset = {
   timeSec: number;
@@ -24,10 +26,16 @@ export function formatTightness(value: number): string {
   return `Farther from the meter ${Math.round(Math.abs(value) * 100)}%`;
 }
 
-export function shiftSec(onset: DrumOnset, tightness: number): number {
-  const raw = onset.nearestBeatSec - onset.timeSec;
-  const capped = Math.max(-MAX_NUDGE_SEC, Math.min(MAX_NUDGE_SEC, raw));
-  return clampTightness(tightness) * capped;
+export function shiftSec(onset: DrumOnset, tightness: number, maxNudgeSec = MAX_NUDGE_SEC): number {
+  const amount = clampTightness(tightness);
+  const toward = onset.nearestBeatSec - onset.timeSec;
+  const max = Math.max(0, maxNudgeSec);
+  if (amount >= 0) {
+    const capped = Math.max(-max, Math.min(max, toward));
+    return amount * capped;
+  }
+  const sign = toward === 0 ? 1 : Math.sign(toward);
+  return amount * sign * max;
 }
 
 export function planGrains(onsets: DrumOnset[], durationSec: number, tightness: number): Grain[] {
@@ -48,7 +56,7 @@ export function planGrains(onsets: DrumOnset[], durationSec: number, tightness: 
 
 export function nudgeChannel(samples: Float32Array, sampleRate: number, grains: Grain[]): Float32Array {
   const out = new Float32Array(samples.length);
-  const fade = Math.max(1, Math.round(0.004 * sampleRate));
+  const fade = Math.max(1, Math.round(GRAIN_FADE_SEC * sampleRate));
   for (const grain of grains) {
     const srcStart = Math.max(0, Math.floor(grain.srcStartSec * sampleRate));
     const srcEnd = Math.min(samples.length, Math.floor(grain.srcEndSec * sampleRate));

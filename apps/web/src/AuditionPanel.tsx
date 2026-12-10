@@ -210,9 +210,9 @@ export default function AuditionPanel({ job, bpm }: Props) {
         Temporary reverb and delay on a copy of the playback — the mix file and Mix viewer numbers
         do not change. Hit timing vs the meter moves when hits land relative to the beat grid, not
         how tight the heads are (pitch stays put). Without a drums stem it uses transients in the
-        full mix, so a nudge moves vocals too — Demucs is not required to try the slider. Fills can
-        smear. Phrasing and vibrato stay parked. Try Live has no speakers; A/B this on a machine
-        with sound.
+        full mix, so a nudge moves vocals too — Demucs is not required to try the slider. Full scale
+        is up to 250 ms toward or away from the grid (timing, not pitch). Fills can smear. Phrasing
+        and vibrato stay parked. Try Live has no speakers; A/B this on a machine with sound.
       </p>
       <div className="audition-row">
         <label>

@@ -6,15 +6,17 @@ from typing import Any
 import librosa
 import numpy as np
 
-MODULE_VERSION = "0.1.0"
-MAX_NUDGE_SEC = 0.08
+MODULE_VERSION = "0.2.0"
+MAX_NUDGE_SEC = 0.25
 DRUMS_DISCLAIMER = (
     "Hit timing vs the song’s meter on the drums stem, not drumhead tension — pitch does not change. "
-    "A small time nudge, not a drum replace. Fills and flams smear. Leakage from other stems can look like extra hits."
+    "A time nudge up to 250 ms toward or away from the beat grid, not a drum replace. "
+    "Fills and flams smear more at full scale. Leakage from other stems can look like extra hits."
 )
 MIX_DISCLAIMER = (
     "No drums stem, so this uses transients in the full mix vs the meter — not a separated drum track. "
-    "Nudging moves the whole mix (vocals included). Pitch does not change. Separate stems with Demucs for drums-only timing."
+    "Nudging moves the whole mix (vocals included) up to 250 ms. Pitch does not change. "
+    "Separate stems with Demucs for drums-only timing."
 )
 DISCLAIMER = DRUMS_DISCLAIMER
 
