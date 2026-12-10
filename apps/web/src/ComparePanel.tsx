@@ -1,10 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createJob, getJob } from "./api";
-import type { JobSummary } from "./api";
+import {
+  createJob,
+  deleteCompareRef,
+  getCompareLibrary,
+  getJob,
+  pinCompareRef,
+  renameCompareRef,
+  setCompareOn,
+} from "./api";
+import type { CompareLibrary, JobSummary, SavedCompareRef } from "./api";
 import { compareLessons } from "./compareLessons";
 import {
   COMPARE_GENRES,
   GENRE_ENVELOPES,
+  displayName,
   keyLabel,
   snapshotFromJob,
   type CompareGenre,
@@ -31,45 +40,168 @@ function pct(value: number | null | undefined): string {
   return `${Math.round(value * 100)}%`;
 }
 
+function columnFromSaved(row: SavedCompareRef): CompareSnapshot {
+  return {
+    ...row.snapshot,
+    jobId: row.id,
+    name: row.name,
+    filename: row.snapshot.filename || row.name,
+  };
+}
+
 export default function ComparePanel({ job, libraryJobs, onError, onLibraryRefresh }: Props) {
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [genre, setGenre] = useState<CompareGenre>("unspecified");
-  const [refIds, setRefIds] = useState<string[]>([]);
-  const [refs, setRefs] = useState<CompareSnapshot[]>([]);
+  const [saved, setSaved] = useState<CompareLibrary>({ version: 1, refs: [], onFor: {} });
+  const [onIds, setOnIds] = useState<string[]>([]);
+  const [draftNames, setDraftNames] = useState<Record<string, string>>({});
   const [loadingId, setLoadingId] = useState<string | null>(null);
   const yours = useMemo(() => snapshotFromJob(job), [job]);
-  const lessons = useMemo(() => compareLessons(yours, refs, genre), [yours, refs, genre]);
-  const others = libraryJobs.filter((row) => row.id !== job.id);
+  const activeRefs = useMemo(
+    () => saved.refs.filter((row) => onIds.includes(row.id) && row.sourceJobId !== job.id).map(columnFromSaved),
+    [saved.refs, onIds, job.id],
+  );
+  const lessons = useMemo(() => compareLessons(yours, activeRefs, genre), [yours, activeRefs, genre]);
+  const pinnedSourceIds = useMemo(
+    () => new Set(saved.refs.map((row) => row.sourceJobId).filter((id): id is string => Boolean(id))),
+    [saved.refs],
+  );
+  const others = libraryJobs.filter((row) => row.id !== job.id && !pinnedSourceIds.has(row.id));
+  const alreadyPinned = saved.refs.some((row) => row.sourceJobId === job.id);
 
-  const loadRef = useCallback(
-    async (id: string) => {
-      setLoadingId(id);
-      onError(null);
-      try {
-        const next = await getJob(id);
-        const snap = snapshotFromJob(next);
-        setRefs((current) => {
-          const rest = current.filter((row) => row.jobId !== snap.jobId);
-          return [...rest, snap];
-        });
-        setRefIds((current) => (current.includes(id) ? current : [...current, id]));
-      } catch (err) {
-        onError(err instanceof Error ? err.message : "Could not load that reference");
-      } finally {
-        setLoadingId(null);
-      }
+  const applyLibrary = useCallback(
+    (next: CompareLibrary, jobId: string) => {
+      setSaved(next);
+      const allowed = new Set(
+        next.refs.filter((row) => row.sourceJobId !== jobId).map((row) => row.id),
+      );
+      setOnIds((next.onFor[jobId] ?? []).filter((id) => allowed.has(id)));
     },
-    [onError],
+    [],
+  );
+
+  const refreshSaved = useCallback(
+    async (jobId: string) => {
+      const next = await getCompareLibrary();
+      applyLibrary(next, jobId);
+      return next;
+    },
+    [applyLibrary],
   );
 
   useEffect(() => {
-    setRefs((current) => current.filter((row) => row.jobId !== job.id));
-    setRefIds((current) => current.filter((id) => id !== job.id));
-  }, [job.id]);
+    let cancelled = false;
+    onError(null);
+    void getCompareLibrary()
+      .then((next) => {
+        if (!cancelled) applyLibrary(next, job.id);
+      })
+      .catch((err) => {
+        if (!cancelled) onError(err instanceof Error ? err.message : "Could not load saved references");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [job.id, applyLibrary, onError]);
 
-  const removeRef = (id: string) => {
-    setRefIds((current) => current.filter((row) => row !== id));
-    setRefs((current) => current.filter((row) => row.jobId !== id));
+  const persistOn = async (ids: string[]) => {
+    const next = await setCompareOn(job.id, ids);
+    applyLibrary(next, job.id);
+  };
+
+  const toggleSaved = async (id: string) => {
+    const row = saved.refs.find((item) => item.id === id);
+    if (!row || row.sourceJobId === job.id) return;
+    const next = onIds.includes(id) ? onIds.filter((item) => item !== id) : [...onIds, id];
+    setOnIds(next);
+    setLoadingId(id);
+    onError(null);
+    try {
+      await persistOn(next);
+    } catch (err) {
+      onError(err instanceof Error ? err.message : "Could not update saved references");
+      await refreshSaved(job.id).catch(() => undefined);
+    } finally {
+      setLoadingId(null);
+    }
+  };
+
+  const pinSnapshot = async (analysis: AnalysisJob, turnOn: boolean, name?: string) => {
+    const snap = snapshotFromJob(analysis);
+    const row = await pinCompareRef({
+      snapshot: snap,
+      name: name ?? displayName(snap),
+      sourceJobId: analysis.id,
+    });
+    const next = await getCompareLibrary();
+    applyLibrary(next, job.id);
+    if (turnOn && analysis.id !== job.id) {
+      const ids = next.onFor[job.id] ?? [];
+      if (!ids.includes(row.id)) {
+        await persistOn([...ids, row.id]);
+      }
+    }
+    return row;
+  };
+
+  const pinCurrent = async () => {
+    setLoadingId("pin-current");
+    onError(null);
+    try {
+      await pinSnapshot(job, false);
+    } catch (err) {
+      onError(err instanceof Error ? err.message : "Could not save this mix as a reference");
+    } finally {
+      setLoadingId(null);
+    }
+  };
+
+  const pinPast = async (id: string) => {
+    setLoadingId(id);
+    onError(null);
+    try {
+      const next = await getJob(id);
+      await pinSnapshot(next, true);
+    } catch (err) {
+      onError(err instanceof Error ? err.message : "Could not save that reference");
+    } finally {
+      setLoadingId(null);
+    }
+  };
+
+  const commitRename = async (id: string) => {
+    const draft = draftNames[id];
+    if (draft == null) return;
+    const current = saved.refs.find((row) => row.id === id);
+    setDraftNames((prev) => {
+      const rest = { ...prev };
+      delete rest[id];
+      return rest;
+    });
+    if (!current || draft.trim() === current.name) return;
+    setLoadingId(id);
+    onError(null);
+    try {
+      await renameCompareRef(id, draft);
+      await refreshSaved(job.id);
+    } catch (err) {
+      onError(err instanceof Error ? err.message : "Could not rename that reference");
+    } finally {
+      setLoadingId(null);
+    }
+  };
+
+  const unpin = async (id: string) => {
+    setLoadingId(id);
+    onError(null);
+    try {
+      await deleteCompareRef(id);
+      await refreshSaved(job.id);
+    } catch (err) {
+      onError(err instanceof Error ? err.message : "Could not remove that reference");
+    } finally {
+      setLoadingId(null);
+    }
   };
 
   const uploadReference = async (file: File) => {
@@ -86,9 +218,7 @@ export default function ComparePanel({ job, libraryJobs, onError, onLibraryRefre
         onError(next.error || "Reference analysis did not finish");
         return;
       }
-      const snap = snapshotFromJob(next);
-      setRefs((current) => [...current.filter((row) => row.jobId !== snap.jobId), snap]);
-      setRefIds((current) => (current.includes(next.id) ? current : [...current, next.id]));
+      await pinSnapshot(next, true);
       await onLibraryRefresh();
     } catch (err) {
       onError(err instanceof Error ? err.message : "Could not analyze that reference");
@@ -97,7 +227,7 @@ export default function ComparePanel({ job, libraryJobs, onError, onLibraryRefre
     }
   };
 
-  const columns = [yours, ...refs];
+  const columns = [yours, ...activeRefs];
   const envelope = GENRE_ENVELOPES[genre];
 
   return (
@@ -107,10 +237,10 @@ export default function ComparePanel({ job, libraryJobs, onError, onLibraryRefre
         <p className="mix-kicker">Assistance · not a hit-score</p>
       </div>
       <p className="hint">
-        Songist does not include Billboard or Spotify recordings. Compare this mix to a widely heard
-        record you have as a file, or to another song you already analyzed. Genre chips are typical
-        commercial ranges — they do not name a chart hit. Story value and vocal “star quality” are
-        not numbers we can measure yet.
+        Songist does not include Billboard or Spotify recordings. Save a widely heard record you have
+        as a file — this computer keeps the numbers (tempo, key, loudness, stereo, chords), not a
+        second copy of the audio, in the local data folder. Genre chips are typical commercial
+        ranges — they do not name a chart hit.
       </p>
 
       <div className="compare-toolbar">
@@ -125,21 +255,18 @@ export default function ComparePanel({ job, libraryJobs, onError, onLibraryRefre
           </select>
         </label>
         <div className="compare-refs">
-          {others.slice(0, 8).map((row) => {
-            const on = refIds.includes(row.id);
-            return (
-              <button
-                key={row.id}
-                type="button"
-                className={on ? "chip on" : "chip"}
-                disabled={loadingId != null}
-                onClick={() => (on ? removeRef(row.id) : void loadRef(row.id))}
-              >
-                {on ? "Reference · " : "Add · "}
-                {row.filename}
-              </button>
-            );
-          })}
+          <button
+            type="button"
+            className="chip"
+            disabled={loadingId != null}
+            onClick={() => void pinCurrent()}
+          >
+            {loadingId === "pin-current"
+              ? "Saving…"
+              : alreadyPinned
+                ? "Update saved numbers"
+                : "Save this mix as a reference"}
+          </button>
           <button type="button" className="chip" disabled={loadingId != null} onClick={() => fileRef.current?.click()}>
             {loadingId === "upload" ? "Analyzing reference…" : "Open a reference mix"}
           </button>
@@ -157,13 +284,86 @@ export default function ComparePanel({ job, libraryJobs, onError, onLibraryRefre
         </div>
       </div>
 
+      <div className="compare-saved">
+        <h4>Saved on this computer</h4>
+        {saved.refs.length === 0 ? (
+          <p className="hint">
+            Nothing pinned yet. Open a commercial mix you have, or save this song so later mixes can
+            compare against it.
+          </p>
+        ) : (
+          <ul className="compare-saved-list">
+            {saved.refs.map((row) => {
+              const self = row.sourceJobId === job.id;
+              const on = onIds.includes(row.id) && !self;
+              return (
+                <li key={row.id} className="compare-saved-row">
+                  <button
+                    type="button"
+                    className={on ? "chip on" : "chip"}
+                    disabled={loadingId != null || self}
+                    onClick={() => void toggleSaved(row.id)}
+                    title={self ? "Saved for other songs — you cannot compare a mix to itself" : undefined}
+                  >
+                    {self ? "This mix" : on ? "On" : "Off"}
+                  </button>
+                  <input
+                    className="compare-rename"
+                    value={draftNames[row.id] ?? row.name}
+                    disabled={loadingId != null}
+                    aria-label={`Name for ${row.name}`}
+                    onChange={(event) =>
+                      setDraftNames((prev) => ({ ...prev, [row.id]: event.target.value }))
+                    }
+                    onBlur={() => void commitRename(row.id)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.currentTarget.blur();
+                      }
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="linkish"
+                    disabled={loadingId != null}
+                    onClick={() => void unpin(row.id)}
+                  >
+                    Remove
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {saved.path ? <p className="hint compare-path">Numbers live in <code>{saved.path}</code></p> : null}
+      </div>
+
+      {others.length > 0 ? (
+        <div className="compare-past">
+          <h4>Other analyses</h4>
+          <div className="compare-refs">
+            {others.slice(0, 8).map((row) => (
+              <button
+                key={row.id}
+                type="button"
+                className="chip"
+                disabled={loadingId != null}
+                onClick={() => void pinPast(row.id)}
+              >
+                Save · {row.filename}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
       <div className="compare-table-wrap">
         <table className="compare-table">
           <thead>
             <tr>
               <th>Point</th>
               {columns.map((col) => (
-                <th key={col.jobId}>{col.jobId === yours.jobId ? "Yours" : col.filename}</th>
+                <th key={col.jobId}>{col.jobId === yours.jobId ? "Yours" : displayName(col)}</th>
               ))}
               <th>Typical {genre === "unspecified" ? "commercial" : genre}</th>
             </tr>

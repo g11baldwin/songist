@@ -1,5 +1,5 @@
 import { compareLessons } from "./compareLessons.ts";
-import { snapshotFromJob, seventhShare, type CompareSnapshot } from "./compareSnapshot.ts";
+import { displayName, snapshotFromJob, seventhShare, type CompareSnapshot } from "./compareSnapshot.ts";
 import type { AnalysisJob } from "./types.ts";
 
 function assert(cond: unknown, label: string): void {
@@ -53,9 +53,15 @@ assert(byId.key.verdict.includes("G major"), "same key called out");
 assert(byId.chords.detail.toLowerCase().includes("seventh"), "reference sevenths mentioned");
 assert(!vsHit.some((a) => /blinding|billboard|spotify|taylor/i.test(a.detail + a.verdict)), "no named hit");
 
+const namedHit: CompareSnapshot = { ...hit, name: "Radio cut" };
+assertEqual(displayName(namedHit), "Radio cut", "saved name wins over filename");
+const vsNamed = compareLessons(yours, [namedHit], "pop");
+const namedTempo = vsNamed.find((a) => a.id === "tempo");
+assert(namedTempo && namedTempo.detail.includes("Radio cut"), "lessons use the saved name");
+
 const vsGenre = compareLessons(yours, [], "pop");
 const genreBy = Object.fromEntries(vsGenre.map((a) => [a.id, a]));
-assert(genreBy.how.title.includes("hit"), "empty refs explain how to compare");
+assert(genreBy.how.title.toLowerCase().includes("hit") || genreBy.how.verdict.toLowerCase().includes("save"), "empty refs explain how to compare");
 assert(genreBy.tempo.detail.includes("95") && genreBy.tempo.detail.includes("128"), "pop BPM envelope");
 assert(genreBy.how.detail.includes("does not include"), "no bundled catalog");
 

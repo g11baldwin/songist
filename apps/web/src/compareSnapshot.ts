@@ -34,6 +34,7 @@ export const GENRE_ENVELOPES: Record<CompareGenre, GenreEnvelope> = {
 export type CompareSnapshot = {
   jobId: string;
   filename: string;
+  name?: string | null;
   durationSec: number | null;
   bpm: number | null;
   key: string | null;
@@ -87,6 +88,13 @@ export function snapshotFromJob(job: AnalysisJob): CompareSnapshot {
     lyricLines: lines ? lines.filter((line) => line.text.trim()).length : null,
     vocalPresent: vocals ? vocals.present : null,
   };
+}
+
+export function displayName(snap: CompareSnapshot): string {
+  const named = snap.name?.trim();
+  if (named) return named;
+  const slash = Math.max(snap.filename.lastIndexOf("/"), snap.filename.lastIndexOf("\\"));
+  return snap.filename.slice(slash + 1) || snap.filename || "Reference";
 }
 
 export function keyLabel(snap: CompareSnapshot): string {
