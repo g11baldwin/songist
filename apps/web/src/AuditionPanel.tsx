@@ -254,6 +254,12 @@ export default function AuditionPanel({ job, bpm }: Props) {
           />
         </label>
       </div>
+      {!drumsReady && (
+        <p className="hint">
+          Hit timing vs the meter — when drum hits land on the beat grid, not how tight the heads
+          are — shows here after a drums stem exists. Separate stems on the Stems card first.
+        </p>
+      )}
       {drumsReady && (
         <div className="audition-pocket">
           <label>
