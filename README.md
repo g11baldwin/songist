@@ -15,10 +15,19 @@ If the header still says **Open file on this VM**, you are on `main` or an old V
 ```bash
 git clone https://github.com/g11baldwin/songist.git
 cd songist
-git checkout cursor/open-files-any-machine-abdd
+git checkout cursor/compare-and-audition-131e
 ```
 
 Install `ffmpeg` (macOS: `brew install ffmpeg`). Python 3.11+ and Node 18+ are enough.
+
+Run the `cd` lines from the **repo root** (`songist/`). If the shell is already in `services/analyze`, `cd services/analyze` will print `no such file or directory` — skip it. If uvicorn says **address already in use** on port 8000, an old API is still running (that is the process you want to replace after a branch change):
+
+```bash
+lsof -nP -iTCP:8000 -sTCP:LISTEN
+kill <PID>
+```
+
+Same idea for Vite on 5173. Then start both terminals again.
 
 Terminal 1 — analysis API:
 
@@ -38,7 +47,7 @@ pip install -r requirements-stems.txt
 .venv/bin/python -m uvicorn songist_analyze.main:app --host 127.0.0.1 --port 8000
 ```
 
-Terminal 2 — web UI:
+Terminal 2 — web UI (from the repo root, in a second terminal):
 
 ```bash
 cd apps/web
