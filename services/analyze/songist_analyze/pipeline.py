@@ -162,8 +162,10 @@ def run_job(job_id: str, original_path: Path) -> None:
         submit_stems(job_id)
 
 
-def fail_stems_unavailable(job_id: str, message: str) -> dict:
+def fail_stems_unavailable(job_id: str, message: str, requested_model: str | None = None) -> dict:
     bundle = stems_mod.failed_stems_modules(message)
+    if requested_model:
+        bundle["stems"]["requestedModel"] = requested_model
 
     def mutator(doc: dict) -> None:
         _apply_stem_bundle(doc, bundle)

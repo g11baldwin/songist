@@ -279,6 +279,7 @@ def start_stems(job_id: str, model: str = "htdemucs") -> dict:
         return fail_stems_unavailable(
             job_id,
             runtime["warning"] or "Demucs is not installed. pip install -r requirements-stems.txt",
+            requested,
         )
 
     def stamp(current: dict) -> None:

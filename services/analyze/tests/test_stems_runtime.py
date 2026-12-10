@@ -53,9 +53,10 @@ def test_fail_stems_unavailable_stamps_failed(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(jobs_mod, "DATA_DIR", tmp_path)
     doc = new_document("job_stems", "mix.wav")
     write_document("job_stems", doc)
-    out = fail_stems_unavailable("job_stems", STEMS_MISSING_WARNING)
+    out = fail_stems_unavailable("job_stems", STEMS_MISSING_WARNING, "htdemucs_6s")
     assert out["analyses"]["stems"]["status"] == "failed"
     assert out["analyses"]["stems"]["error"] == STEMS_MISSING_WARNING
+    assert out["analyses"]["stems"]["requestedModel"] == "htdemucs_6s"
     assert out["analyses"]["instrumentation"]["status"] == "failed"
     assert out["analyses"]["vocals"]["status"] == "failed"
 
