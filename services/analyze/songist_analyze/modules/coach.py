@@ -2,11 +2,17 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import urllib.error
 import urllib.request
 from typing import Any, Callable
 
-MODULE_VERSION = "0.1.0"
+MODULE_VERSION = "0.2.0"
+ANTHROPIC_VERSION = "2023-06-01"
+DEFAULT_OPENAI_BASE = "https://api.openai.com/v1"
+DEFAULT_ANTHROPIC_BASE = "https://api.anthropic.com/v1"
+DEFAULT_OPENAI_MODEL = "gpt-4o-mini"
+DEFAULT_ANTHROPIC_MODEL = "claude-sonnet-4-5"
 
 SYSTEM_PROMPT = """You are Songist Coach, a songwriting and arrangement assistant.
 
@@ -30,27 +36,60 @@ Keep replies short. Be honest about uncertainty.
 
 
 def llm_api_key() -> str:
-    return (os.environ.get("SONGIST_LLM_API_KEY") or os.environ.get("OPENAI_API_KEY") or "").strip()
+    return (
+        os.environ.get("SONGIST_LLM_API_KEY")
+        or os.environ.get("ANTHROPIC_API_KEY")
+        or os.environ.get("OPENAI_API_KEY")
+        or ""
+    ).strip()
+
+
+def llm_provider() -> str:
+    explicit = (os.environ.get("SONGIST_LLM_PROVIDER") or "").strip().lower()
+    if explicit in {"anthropic", "claude"}:
+        return "anthropic"
+    if explicit in {"openai", "openai-compatible"}:
+        return "openai"
+    base = (os.environ.get("SONGIST_LLM_BASE_URL") or "").lower()
+    if "anthropic.com" in base:
+        return "anthropic"
+    if llm_api_key().startswith("sk-ant-"):
+        return "anthropic"
+    return "openai"
 
 
 def llm_base_url() -> str:
-    return (os.environ.get("SONGIST_LLM_BASE_URL") or "https://api.openai.com/v1").rstrip("/")
+    override = (os.environ.get("SONGIST_LLM_BASE_URL") or "").strip().rstrip("/")
+    if override:
+        return override
+    if llm_provider() == "anthropic":
+        return DEFAULT_ANTHROPIC_BASE
+    return DEFAULT_OPENAI_BASE
 
 
 def llm_model() -> str:
-    return (os.environ.get("SONGIST_LLM_MODEL") or "gpt-4o-mini").strip()
+    override = (os.environ.get("SONGIST_LLM_MODEL") or "").strip()
+    if override:
+        return override
+    if llm_provider() == "anthropic":
+        return DEFAULT_ANTHROPIC_MODEL
+    return DEFAULT_OPENAI_MODEL
 
 
 def coach_runtime() -> dict[str, Any]:
     key = llm_api_key()
     available = bool(key)
+    provider = "anthropic" if llm_provider() == "anthropic" else "openai-compatible"
     return {
         "available": available,
-        "provider": "openai-compatible",
+        "provider": provider if available else None,
         "model": llm_model() if available else None,
         "warning": None
         if available
-        else "Set SONGIST_LLM_API_KEY (or OPENAI_API_KEY) on the analyze API to enable Coach.",
+        else (
+            "Set SONGIST_LLM_API_KEY (or ANTHROPIC_API_KEY / OPENAI_API_KEY) on the analyze API, "
+            "then restart uvicorn."
+        ),
     }
 
 
@@ -176,6 +215,10 @@ def build_messages(
 FetchFn = Callable[[str, dict[str, Any], dict[str, str]], dict[str, Any]]
 
 
+def _redact(text: str) -> str:
+    return re.sub(r"sk-[A-Za-z0-9_-]+", "sk-…", text)
+
+
 def _default_fetch(url: str, body: dict[str, Any], headers: dict[str, str]) -> dict[str, Any]:
     req = urllib.request.Request(
         url,
@@ -187,14 +230,77 @@ def _default_fetch(url: str, body: dict[str, Any], headers: dict[str, str]) -> d
         with urllib.request.urlopen(req, timeout=60) as res:
             return json.loads(res.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="replace")
+        detail = _redact(exc.read().decode("utf-8", errors="replace"))
         raise RuntimeError(f"Coach model HTTP {exc.code}: {detail[:400]}") from exc
+
+
+def _split_system(messages: list[dict[str, str]]) -> tuple[str, list[dict[str, str]]]:
+    system_parts: list[str] = []
+    turns: list[dict[str, str]] = []
+    for item in messages:
+        role = item.get("role")
+        content = (item.get("content") or "").strip()
+        if not content:
+            continue
+        if role == "system":
+            system_parts.append(content)
+        elif role in {"user", "assistant"}:
+            turns.append({"role": role, "content": content})
+    return "\n\n".join(system_parts), turns
+
+
+def _anthropic_turns(turns: list[dict[str, str]]) -> list[dict[str, str]]:
+    out: list[dict[str, str]] = []
+    for turn in turns:
+        if not out and turn["role"] != "user":
+            continue
+        if out and out[-1]["role"] == turn["role"]:
+            out[-1]["content"] += "\n\n" + turn["content"]
+        else:
+            out.append({"role": turn["role"], "content": turn["content"]})
+    if not out or out[0]["role"] != "user":
+        out.insert(0, {"role": "user", "content": "Please advise on this mix."})
+    return out
+
+
+def _text_from_anthropic(payload: dict[str, Any]) -> str:
+    blocks = payload.get("content") or []
+    parts: list[str] = []
+    for block in blocks:
+        if not isinstance(block, dict):
+            continue
+        text = block.get("text")
+        if text:
+            parts.append(str(text))
+    return "".join(parts).strip()
 
 
 def complete_chat(messages: list[dict[str, str]], fetch: FetchFn | None = None) -> str:
     key = llm_api_key()
     if not key:
         raise RuntimeError(coach_runtime()["warning"])
+    do_fetch = fetch or _default_fetch
+    if llm_provider() == "anthropic":
+        system, turns = _split_system(messages)
+        url = f"{llm_base_url()}/messages"
+        headers = {
+            "x-api-key": key,
+            "anthropic-version": ANTHROPIC_VERSION,
+            "Content-Type": "application/json",
+        }
+        body: dict[str, Any] = {
+            "model": llm_model(),
+            "max_tokens": 1024,
+            "temperature": 0.4,
+            "messages": _anthropic_turns(turns),
+        }
+        if system:
+            body["system"] = system
+        payload = do_fetch(url, body, headers)
+        content = _text_from_anthropic(payload)
+        if not content:
+            raise RuntimeError("Coach model returned an empty reply")
+        return content
     url = f"{llm_base_url()}/chat/completions"
     headers = {
         "Authorization": f"Bearer {key}",
@@ -205,7 +311,7 @@ def complete_chat(messages: list[dict[str, str]], fetch: FetchFn | None = None) 
         "temperature": 0.4,
         "messages": messages,
     }
-    payload = (fetch or _default_fetch)(url, body, headers)
+    payload = do_fetch(url, body, headers)
     choices = payload.get("choices") or []
     if not choices:
         raise RuntimeError("Coach model returned no choices")

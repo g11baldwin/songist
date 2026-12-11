@@ -52,7 +52,18 @@ export default function CoachPanel({ job, genre, refs, health, onError }: Props)
         It does not look up or paste a hit’s published lyrics.
         {refs.length ? ` Reference files are metrics only (${refs.map((row) => row.name || row.filename).join(", ")}).` : ""}
       </p>
-      {!available && <p className="warn">{runtime?.warning ?? "Coach is off until the analyze API has SONGIST_LLM_API_KEY."}</p>}
+      {available && runtime?.model ? (
+        <p className="hint">
+          Using {runtime.model}
+          {runtime.provider ? ` via ${runtime.provider}` : ""}. Restart uvicorn after changing keys.
+        </p>
+      ) : null}
+      {!available && (
+        <p className="warn">
+          {runtime?.warning ??
+            "Set SONGIST_LLM_API_KEY (or ANTHROPIC_API_KEY) on the analyze API, then restart uvicorn."}
+        </p>
+      )}
       {turns.length > 0 && (
         <ul className="coach-log">
           {turns.map((turn, index) => (
@@ -81,7 +92,7 @@ export default function CoachPanel({ job, genre, refs, health, onError }: Props)
           placeholder={
             available
               ? "Ask about arrangement, chorus placement, or how this sits next to your references…"
-              : "Coach needs an API key on the analyze process"
+              : "Coach needs an API key on the analyze process — restart uvicorn after setting it"
           }
           onChange={(event) => setDraft(event.target.value)}
         />
