@@ -57,8 +57,12 @@ def dedupe_jobs(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return unique
 
 
-def list_jobs() -> list[dict[str, Any]]:
-    """Summaries of analyses already on this machine's DATA_DIR. Newest first."""
+def _public_row(row: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in row.items() if key != "dirName"}
+
+
+def iter_job_rows() -> list[dict[str, Any]]:
+    """Every stored analysis folder, newest first. Includes dirName. Not collapsed."""
     if not DATA_DIR.is_dir():
         return []
     rows: list[dict[str, Any]] = []
@@ -83,6 +87,7 @@ def list_jobs() -> list[dict[str, Any]]:
         rows.append(
             {
                 "id": job_id,
+                "dirName": path.name,
                 "filename": filename or job_id,
                 "status": doc.get("status") or "queued",
                 "createdAt": doc.get("createdAt"),
@@ -91,4 +96,30 @@ def list_jobs() -> list[dict[str, Any]]:
             }
         )
     rows.sort(key=lambda row: (str(row.get("createdAt") or ""), str(row["id"])), reverse=True)
-    return dedupe_jobs(rows)
+    return rows
+
+
+def matching_job_dir_names(job_id: str) -> list[str]:
+    """Folder names for this job and every stored copy of the same mix."""
+    if not job_id:
+        return []
+    rows = iter_job_rows()
+    target = next((row for row in rows if row.get("id") == job_id or row.get("dirName") == job_id), None)
+    if target is None:
+        return []
+    names: list[str] = []
+    seen: set[str] = set()
+    for row in rows:
+        if not same_mix(row, target):
+            continue
+        name = row.get("dirName")
+        if not isinstance(name, str) or not name or name in seen:
+            continue
+        seen.add(name)
+        names.append(name)
+    return names
+
+
+def list_jobs() -> list[dict[str, Any]]:
+    """Summaries of analyses already on this machine's DATA_DIR. Newest first."""
+    return dedupe_jobs([_public_row(row) for row in iter_job_rows()])
