@@ -103,6 +103,75 @@ def test_complete_chat_uses_injected_fetch(monkeypatch) -> None:
     assert "arrangement" in reply
 
 
+def test_llm_api_key_strips_ascii_and_unicode_quotes(monkeypatch) -> None:
+    monkeypatch.delenv("SONGIST_LLM_API_KEY", raising=False)
+    monkeypatch.setenv("OPENAI_API_KEY", f"“{SECRET_KEY}”")
+    assert coach.llm_api_key() == SECRET_KEY
+    monkeypatch.setenv("OPENAI_API_KEY", f'"{SECRET_KEY}"')
+    assert coach.llm_api_key() == SECRET_KEY
+    monkeypatch.setenv("OPENAI_API_KEY", f"'{SECRET_KEY}'")
+    assert coach.llm_api_key() == SECRET_KEY
+    monkeypatch.setenv("SONGIST_LLM_API_KEY", f"“{SECRET_KEY}”")
+    assert coach.llm_api_key() == SECRET_KEY
+
+
+def test_complete_chat_authorization_is_latin1_after_curly_quotes(monkeypatch) -> None:
+    monkeypatch.delenv("SONGIST_LLM_API_KEY", raising=False)
+    monkeypatch.setenv("OPENAI_API_KEY", f"“{SECRET_KEY}”")
+
+    def fake_fetch(url, body, headers):
+        headers["Authorization"].encode("latin-1")
+        assert headers["Authorization"] == f"Bearer {SECRET_KEY}"
+        assert "\u201d" not in headers["Authorization"]
+        return {"choices": [{"message": {"content": "ok"}}]}
+
+    reply = coach.complete_chat([{"role": "user", "content": "hello"}], fetch=fake_fetch)
+    assert reply == "ok"
+
+
+def test_default_fetch_rejects_non_latin1_headers() -> None:
+    with pytest.raises(coach.CoachConfigError) as exc:
+        coach._default_fetch(
+            "https://api.openai.com/v1/chat/completions",
+            {},
+            {"Authorization": "Bearer sk-abc\u201d"},
+        )
+    message = str(exc.value)
+    assert "curly quotes" in message
+    assert "sk-abc" not in message
+    assert "\u201d" not in message
+
+
+def test_post_coach_curly_quoted_key_does_not_500(monkeypatch) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", f"“{SECRET_KEY}”")
+    monkeypatch.delenv("SONGIST_LLM_API_KEY", raising=False)
+    monkeypatch.setattr("songist_analyze.main.read_document", lambda _job_id: SAMPLE_DOC)
+
+    def fake_fetch(url, body, headers):
+        headers["Authorization"].encode("latin-1")
+        assert headers["Authorization"] == f"Bearer {SECRET_KEY}"
+        return {"choices": [{"message": {"content": "Chorus after the second lift."}}]}
+
+    monkeypatch.setattr(coach, "_default_fetch", fake_fetch)
+    result = post_coach(
+        "job_b79afb30e0db",
+        CoachBody(messages=[{"role": "user", "content": "Where should the chorus sit?"}]),
+    )
+    assert result["reply"].startswith("Chorus")
+
+
+def test_post_coach_non_latin1_key_is_400_not_500(monkeypatch) -> None:
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-abc\u2603key")
+    monkeypatch.delenv("SONGIST_LLM_API_KEY", raising=False)
+    monkeypatch.setattr("songist_analyze.main.read_document", lambda _job_id: SAMPLE_DOC)
+    with pytest.raises(HTTPException) as exc:
+        post_coach("job_x", CoachBody(messages=[{"role": "user", "content": "hello"}]))
+    assert exc.value.status_code == 400
+    assert "sk-abc" not in str(exc.value.detail)
+    assert "\u2603" not in str(exc.value.detail)
+    assert "Internal Server Error" not in str(exc.value.detail)
+
+
 def test_redact_secrets_strips_keys() -> None:
     blob = (
         f"Incorrect API key provided: {SECRET_KEY}. "

@@ -10,16 +10,26 @@ from typing import Any, Callable
 
 from .whisper_weights import ssl_context
 
-MODULE_VERSION = "0.1.1"
+MODULE_VERSION = "0.1.2"
 
 _SECRET_RE = re.compile(
     r"(?i)(?:sk-[A-Za-z0-9_-]{8,}|Bearer\s+\S+|SONGIST_LLM_API_KEY\s*=\s*\S+|OPENAI_API_KEY\s*=\s*\S+)"
 )
+_WRAP_QUOTES = frozenset("\"'“”‘’«»‹›")
 _SSL_HINT = (
     "Coach could not verify HTTPS to the model API. "
     "If this network uses a private CA, set SONGIST_SSL_CA_FILE to that PEM "
     "on the analyze process and restart. Do not set PYTHONHTTPSVERIFY=0."
 )
+_HEADER_HINT = (
+    "The API key cannot be sent as an HTTP header (often leftover curly quotes). "
+    "Re-export OPENAI_API_KEY or SONGIST_LLM_API_KEY without quotes, then restart uvicorn."
+)
+
+
+class CoachConfigError(RuntimeError):
+    """Local env/key problem. The API should return 4xx, not 500."""
+
 
 SYSTEM_PROMPT = """You are Songist Coach, a songwriting and arrangement assistant.
 
@@ -42,16 +52,37 @@ Keep replies short. Be honest about uncertainty.
 """
 
 
+def unwrap_env_value(raw: str) -> str:
+    """Strip BOM, whitespace, and wrapping ascii/unicode quotes from a pasted env value."""
+    text = (raw or "").replace("\ufeff", "").strip()
+    while text and text[0] in _WRAP_QUOTES:
+        text = text[1:].strip()
+    while text and text[-1] in _WRAP_QUOTES:
+        text = text[:-1].strip()
+    return text.replace("\r", "").replace("\n", "").strip()
+
+
 def llm_api_key() -> str:
-    return (os.environ.get("SONGIST_LLM_API_KEY") or os.environ.get("OPENAI_API_KEY") or "").strip()
+    raw = os.environ.get("SONGIST_LLM_API_KEY") or os.environ.get("OPENAI_API_KEY") or ""
+    text = unwrap_env_value(raw)
+    return "".join(ch for ch in text if ch not in _WRAP_QUOTES)
 
 
 def llm_base_url() -> str:
-    return (os.environ.get("SONGIST_LLM_BASE_URL") or "https://api.openai.com/v1").rstrip("/")
+    override = unwrap_env_value(os.environ.get("SONGIST_LLM_BASE_URL") or "")
+    return (override or "https://api.openai.com/v1").rstrip("/")
 
 
 def llm_model() -> str:
-    return (os.environ.get("SONGIST_LLM_MODEL") or "gpt-4o-mini").strip()
+    return unwrap_env_value(os.environ.get("SONGIST_LLM_MODEL") or "") or "gpt-4o-mini"
+
+
+def _latin1_ok(value: str) -> bool:
+    try:
+        value.encode("latin-1")
+        return True
+    except UnicodeEncodeError:
+        return False
 
 
 def coach_runtime() -> dict[str, Any]:
@@ -195,6 +226,10 @@ def redact_secrets(text: str) -> str:
 
 def public_error(exc: BaseException) -> str:
     """User-facing Coach failure. Never includes the API key."""
+    if isinstance(exc, CoachConfigError):
+        return str(exc) or _HEADER_HINT
+    if isinstance(exc, (UnicodeEncodeError, UnicodeDecodeError)):
+        return _HEADER_HINT
     if _is_ssl_failure(exc):
         return _SSL_HINT
     if isinstance(exc, TimeoutError):
@@ -208,6 +243,12 @@ def public_error(exc: BaseException) -> str:
     return raw[:400] or "Coach request failed"
 
 
+def _assert_latin1_headers(headers: dict[str, str]) -> None:
+    for name, value in headers.items():
+        if not _latin1_ok(name) or not _latin1_ok(value):
+            raise CoachConfigError(_HEADER_HINT)
+
+
 def _is_ssl_failure(exc: BaseException) -> bool:
     if isinstance(exc, ssl.SSLError):
         return True
@@ -219,6 +260,7 @@ def _is_ssl_failure(exc: BaseException) -> bool:
 
 
 def _default_fetch(url: str, body: dict[str, Any], headers: dict[str, str]) -> dict[str, Any]:
+    _assert_latin1_headers(headers)
     req = urllib.request.Request(
         url,
         data=json.dumps(body).encode("utf-8"),
@@ -229,11 +271,15 @@ def _default_fetch(url: str, body: dict[str, Any], headers: dict[str, str]) -> d
         context = ssl_context()
         with urllib.request.urlopen(req, timeout=60, context=context) as res:
             return json.loads(res.read().decode("utf-8"))
+    except CoachConfigError:
+        raise
     except urllib.error.HTTPError as exc:
         detail = redact_secrets(exc.read().decode("utf-8", errors="replace"))
         raise RuntimeError(f"Coach model HTTP {exc.code}: {detail[:400]}") from exc
     except json.JSONDecodeError as exc:
         raise RuntimeError(public_error(exc)) from exc
+    except UnicodeEncodeError:
+        raise CoachConfigError(_HEADER_HINT) from None
     except (urllib.error.URLError, ssl.SSLError, TimeoutError, OSError) as exc:
         raise RuntimeError(public_error(exc)) from exc
 
@@ -241,12 +287,15 @@ def _default_fetch(url: str, body: dict[str, Any], headers: dict[str, str]) -> d
 def complete_chat(messages: list[dict[str, str]], fetch: FetchFn | None = None) -> str:
     key = llm_api_key()
     if not key:
-        raise RuntimeError(coach_runtime()["warning"])
+        raise CoachConfigError(coach_runtime()["warning"] or "Coach is not configured")
+    if not _latin1_ok(key):
+        raise CoachConfigError(_HEADER_HINT)
     url = f"{llm_base_url()}/chat/completions"
     headers = {
         "Authorization": f"Bearer {key}",
         "Content-Type": "application/json",
     }
+    _assert_latin1_headers(headers)
     body = {
         "model": llm_model(),
         "temperature": 0.4,
@@ -254,6 +303,8 @@ def complete_chat(messages: list[dict[str, str]], fetch: FetchFn | None = None) 
     }
     try:
         payload = (fetch or _default_fetch)(url, body, headers)
+    except CoachConfigError:
+        raise
     except RuntimeError:
         raise
     except Exception as exc:

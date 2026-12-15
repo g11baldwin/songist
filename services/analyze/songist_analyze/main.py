@@ -451,6 +451,8 @@ def post_coach(job_id: str, body: CoachBody) -> dict:
         reply = coach_mod.complete_chat(messages)
     except HTTPException:
         raise
+    except coach_mod.CoachConfigError as exc:
+        raise HTTPException(status_code=400, detail=coach_mod.public_error(exc)) from exc
     except RuntimeError as exc:
         raise HTTPException(status_code=502, detail=coach_mod.public_error(exc)) from exc
     except Exception as exc:
