@@ -26,6 +26,7 @@ from .config import (
     DATA_DIR,
     ENGINE_VERSION,
     MAX_UPLOAD_BYTES,
+    is_cloud_agent,
 )
 from .decode import extension_ok
 from .inbox import inbox_payload, resolve_track, sync_inbox
@@ -44,7 +45,7 @@ from .modules import frequency
 from .modules import coach as coach_mod
 from .modules import drum_pocket as drum_pocket_mod
 from .modules.lyrics import lyrics_runtime
-from .modules.stems import known_stem, requested_stem_model, stems_runtime
+from .modules.stems import allow_stem_restart, known_stem, requested_stem_model, stems_runtime
 from .pipeline import fail_lyrics_unavailable, fail_stems_unavailable, skip_stems, start_lyrics, start_stem_tab
 from .workers import shutdown_workers, submit_fast, submit_lyrics, submit_stems, submit_tab
 
@@ -148,6 +149,7 @@ def health() -> dict:
         "ok": True,
         "engine": "songist-analyze",
         "version": ENGINE_VERSION,
+        "thisComputer": not is_cloud_agent(),
         "stems": runtime,
         "lyrics": lyrics,
         "coach": coach_mod.coach_runtime(),
@@ -161,6 +163,11 @@ def get_inbox() -> dict:
 
 @app.post("/jobs/from-inbox")
 def create_job_from_inbox(body: InboxJobRequest) -> dict:
+    if is_cloud_agent():
+        raise HTTPException(
+            status_code=409,
+            detail="Inbox is only on the computer running this app. Use Open file on your Mac.",
+        )
     try:
         source = resolve_track(body.filename)
     except FileNotFoundError:
@@ -172,7 +179,14 @@ def create_job_from_inbox(body: InboxJobRequest) -> dict:
 
 @app.get("/jobs")
 def get_jobs() -> dict:
+    if is_cloud_agent():
+        return {
+            "thisComputer": False,
+            "dataPath": None,
+            "jobs": list_jobs(),
+        }
     return {
+        "thisComputer": True,
         "dataPath": str(DATA_DIR),
         "jobs": list_jobs(),
     }
@@ -289,10 +303,7 @@ def start_stems(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     stems = (doc.get("analyses") or {}).get("stems") or {}
     status = stems.get("status")
-    current_model = ((stems.get("payload") or {}).get("model")) or "htdemucs"
-    if status == "running":
-        return doc
-    if status == "complete" and (current_model == requested or current_model == "htdemucs_6s"):
+    if not allow_stem_restart(status):
         return doc
     if doc.get("status") not in {"complete", "running"}:
         raise HTTPException(status_code=409, detail="Fast analysis has not finished")

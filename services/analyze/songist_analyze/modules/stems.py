@@ -206,6 +206,11 @@ def skip_requested(job_id: str) -> bool:
         return job_id in _skip_ids
 
 
+def allow_stem_restart(status: str | None) -> bool:
+    """Complete (and failed/skipped/pending) jobs may be separated again. Only block an in-flight run."""
+    return status != "running"
+
+
 def describe_stems_runtime(
     *,
     demucs_ok: bool,

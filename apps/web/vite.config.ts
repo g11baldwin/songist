@@ -11,8 +11,9 @@ export default defineConfig({
     allowedHosts: true,
     proxy: {
       "/api": {
+        // Local uvicorn only. Never a cloud VM — the Mac UI must not fetch an ubuntu inbox.
         target: "http://127.0.0.1:8000",
-        changeOrigin: true,
+        changeOrigin: false,
         rewrite: (path) => path.replace(/^\/api/, ""),
       },
     },

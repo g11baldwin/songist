@@ -1,0 +1,227 @@
+import {
+  analyzeInboxLabel,
+  inboxFolderLabel,
+  inboxPickAfterTracks,
+  isCloudInbox,
+  isLocalAppHost,
+  isLocalOrigin,
+  isSongistLocalOrigin,
+  libraryPathLabel,
+  REMOTE_UI_MESSAGE,
+  remoteUiMessage,
+  shouldFetchInbox,
+  visibleInboxTracks,
+} from "./inboxSelect.ts";
+
+function assertEqual<T>(got: T, expected: T, label: string): void {
+  if (got !== expected) {
+    throw new Error(`${label}: got ${JSON.stringify(got)} expected ${JSON.stringify(expected)}`);
+  }
+}
+
+assertEqual(analyzeInboxLabel("other.wav"), "Analyze other.wav", "button follows other.wav");
+assertEqual(
+  analyzeInboxLabel("Lost_5-short.wav"),
+  "Analyze Lost_5-short.wav",
+  "Lost_5-short only when that row is the file",
+);
+assertEqual(analyzeInboxLabel("  "), "Analyze", "blank stays Analyze");
+
+const tracks = [{ filename: "other.wav" }, { filename: "Lost_5-short.wav" }];
+assertEqual(inboxPickAfterTracks(tracks, null), null, "do not default to Lost_5-short");
+assertEqual(inboxPickAfterTracks(tracks, "other.wav"), "other.wav", "keep the clicked file");
+assertEqual(
+  inboxPickAfterTracks([{ filename: "other.wav" }], "Lost_5-short.wav"),
+  null,
+  "drop a pick that left the inbox even if last job was Lost_5-short",
+);
+
+assertEqual(
+  inboxFolderLabel("/home/ubuntu/Songist-Uploads"),
+  "~/Songist-Uploads",
+  "cloud VM path never shown",
+);
+assertEqual(
+  inboxFolderLabel("/Users/gary/Songist-Uploads"),
+  "~/Songist-Uploads",
+  "Mac home becomes tilde",
+);
+assertEqual(inboxFolderLabel(""), "~/Songist-Uploads", "empty uses the local default");
+assertEqual(inboxFolderLabel(null), "~/Songist-Uploads", "missing uses the local default");
+if (inboxFolderLabel("/home/ubuntu/Songist-Uploads").includes("/home/ubuntu")) {
+  throw new Error("inboxFolderLabel leaked /home/ubuntu");
+}
+
+assertEqual(isLocalAppHost("127.0.0.1"), true, "loopback is local");
+assertEqual(isLocalAppHost("localhost"), true, "localhost is local");
+assertEqual(isLocalAppHost("::1"), true, "ipv6 loopback is local");
+assertEqual(isLocalAppHost("preview.cursor.com"), false, "tunneled preview is not local");
+assertEqual(isLocalAppHost("songist.try-live.example"), false, "try-live host is not local");
+
+assertEqual(isLocalOrigin("http://127.0.0.1:5173"), true, "local vite origin");
+assertEqual(isLocalOrigin("http://localhost:5173"), true, "localhost origin");
+assertEqual(isLocalOrigin("https://preview.cursor.com"), false, "preview origin is not local");
+assertEqual(isSongistLocalOrigin("http://127.0.0.1:5173"), true, "5173 is Songist Vite");
+assertEqual(isSongistLocalOrigin("http://localhost:5173"), true, "localhost:5173 is Songist");
+assertEqual(isSongistLocalOrigin("http://localhost:52379"), false, "52379 is not Songist");
+assertEqual(isSongistLocalOrigin("http://127.0.0.1:52379"), false, "52379 on loopback is still Cursor");
+
+assertEqual(
+  shouldFetchInbox("http://127.0.0.1:5173", { thisComputer: true }),
+  true,
+  "Mac localhost + local API may fetch inbox",
+);
+assertEqual(
+  shouldFetchInbox("http://127.0.0.1:5173", { thisComputer: false }),
+  false,
+  "Mac localhost must not fetch a cloud-VM inbox",
+);
+assertEqual(
+  shouldFetchInbox("http://127.0.0.1:5173", {}),
+  false,
+  "missing thisComputer is not a Mac API",
+);
+assertEqual(
+  shouldFetchInbox("https://preview.cursor.com", { thisComputer: true }),
+  false,
+  "non-localhost UI must not fetch inbox",
+);
+assertEqual(
+  shouldFetchInbox("http://127.0.0.1:5173", null),
+  false,
+  "do not fetch inbox before health.thisComputer is true",
+);
+assertEqual(
+  shouldFetchInbox("http://localhost:52379", { thisComputer: true }),
+  false,
+  "Cursor port 52379 must not fetch inbox even if the API looks local",
+);
+
+assertEqual(
+  remoteUiMessage("https://preview.cursor.com", { thisComputer: true }),
+  REMOTE_UI_MESSAGE,
+  "Try Live / preview tells Gary to use local uvicorn",
+);
+assertEqual(
+  remoteUiMessage("http://127.0.0.1:5173", { thisComputer: false }),
+  REMOTE_UI_MESSAGE,
+  "localhost UI against a cloud API is not the Mac",
+);
+assertEqual(
+  remoteUiMessage("http://127.0.0.1:5173", { thisComputer: true }),
+  null,
+  "local Mac app has no remote hint",
+);
+assertEqual(
+  remoteUiMessage("http://127.0.0.1:5173", null),
+  null,
+  "no flash of remote hint while health loads on localhost",
+);
+assertEqual(
+  remoteUiMessage("http://localhost:52379", null),
+  REMOTE_UI_MESSAGE,
+  "52379 shows the ignore-Cursor-port hint immediately",
+);
+if (!REMOTE_UI_MESSAGE.includes("52379")) {
+  throw new Error("hint must tell Gary to ignore 52379");
+}
+if (!REMOTE_UI_MESSAGE.includes("127.0.0.1:5173")) {
+  throw new Error("hint must point at 127.0.0.1:5173");
+}
+if (!REMOTE_UI_MESSAGE.includes("8000")) {
+  throw new Error("hint must mention uvicorn port 8000");
+}
+if (!REMOTE_UI_MESSAGE.includes("npm run dev")) {
+  throw new Error("hint must say npm run dev");
+}
+
+assertEqual(
+  isCloudInbox({ thisComputer: false, tracks: [{ filename: "Lost_5-short.wav", bytes: 1, mtime: 0 }] }),
+  true,
+  "cloud flag hides inbox even if tracks arrived",
+);
+assertEqual(
+  isCloudInbox({ tracks: [{ filename: "Lost_5-short.wav", bytes: 1, mtime: 0 }] }),
+  true,
+  "inbox without thisComputer is treated as cloud",
+);
+assertEqual(
+  isCloudInbox({
+    thisComputer: true,
+    dataPath: "/Users/gary/songist/services/analyze/data/jobs",
+    tracks: [{ filename: "mix.wav", bytes: 1, mtime: 0 }],
+  }),
+  false,
+  "Mac API inbox is local",
+);
+assertEqual(
+  isCloudInbox({
+    dataPath: "/agent/repos/songist/services/analyze/data/jobs",
+    tracks: [{ filename: "Lost_5-short.wav", bytes: 1, mtime: 0 }],
+  }),
+  true,
+  "agent repo path is a cloud inbox",
+);
+
+const cloudTracks = visibleInboxTracks({
+  thisComputer: false,
+  tracks: [
+    { filename: "Lost_5-short.wav", bytes: 1, mtime: 0 },
+    { filename: "other.wav", bytes: 1, mtime: 0 },
+  ],
+});
+assertEqual(cloudTracks.length, 0, "cloud VM files never list in the UI");
+assertEqual(
+  visibleInboxTracks(
+    {
+      thisComputer: true,
+      tracks: [{ filename: "mix.wav", bytes: 1, mtime: 0 }],
+    },
+    "http://127.0.0.1:5173",
+    { thisComputer: true },
+  ).length,
+  1,
+  "local Mac folder still lists",
+);
+assertEqual(
+  visibleInboxTracks(
+    {
+      thisComputer: true,
+      tracks: [{ filename: "Lost_5-short.wav", bytes: 1, mtime: 0 }],
+    },
+    "https://preview.cursor.com",
+    { thisComputer: true },
+  ).length,
+  0,
+  "preview origin never lists Files ready",
+);
+assertEqual(
+  visibleInboxTracks(
+    {
+      thisComputer: false,
+      tracks: [{ filename: "Lost_5-short.wav", bytes: 1, mtime: 0 }],
+    },
+    "http://127.0.0.1:5173",
+    { thisComputer: false },
+  ).length,
+  0,
+  "cloud API never lists Files ready on localhost",
+);
+
+assertEqual(
+  libraryPathLabel("/agent/repos/songist/services/analyze/data/jobs"),
+  "services/analyze/data/jobs",
+  "cloud jobs path never shown",
+);
+assertEqual(
+  libraryPathLabel("/home/ubuntu/songist/services/analyze/data/jobs"),
+  "services/analyze/data/jobs",
+  "ubuntu jobs path never shown",
+);
+assertEqual(
+  libraryPathLabel("/Users/gary/songist/services/analyze/data/jobs"),
+  "~/songist/services/analyze/data/jobs",
+  "Mac jobs path is local",
+);
+
+console.log("inboxSelect tests ok");

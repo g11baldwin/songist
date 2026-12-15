@@ -253,9 +253,6 @@ def run_stems_job(job_id: str) -> None:
         doc = current
         stems = current["analyses"].get("stems") or {}
         requested = stems.get("requestedModel") or stems_mod.STEMS_MODEL
-        current_model = ((stems.get("payload") or {}).get("model")) or stems_mod.STEMS_MODEL
-        if stems.get("status") == "complete" and current_model == requested:
-            return
         for name in ("stems", "instrumentation", "vocals"):
             _start_module(current, name)
         current["analyses"]["stems"]["requestedModel"] = requested
@@ -267,8 +264,6 @@ def run_stems_job(job_id: str) -> None:
     if doc is None:
         return
     stems = doc["analyses"].get("stems") or {}
-    if stems.get("status") == "complete":
-        return
     if stems_mod.skip_requested(job_id):
         skip_stems(job_id)
         return
