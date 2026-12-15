@@ -11,8 +11,8 @@ import {
   listJobs,
   spectrogramUrl,
 } from "./api";
-import type { Health, Inbox, JobLibrary } from "./api";
-import { uniqueJobSummaries } from "./jobLibrary";
+import type { Health, Inbox, JobLibrary, JobSummary } from "./api";
+import { matchingJobIds, sameMix, summaryFromJob, uniqueJobSummaries } from "./jobLibrary";
 import LyricsPanel, { LyricsSheet } from "./LyricsPanel";
 import ScoreLanes from "./ScoreLanes";
 import StemsPanel from "./StemsPanel";
@@ -289,32 +289,43 @@ export default function App() {
     setLibrary({ ...next, jobs: uniqueJobSummaries(next.jobs ?? []) });
   }, []);
 
+  const viewingThisMix = useCallback(
+    (row: JobSummary, deletedIds?: string[]) => {
+      if (!job) return false;
+      if (deletedIds?.includes(job.id) || job.id === row.id) return true;
+      return sameMix(summaryFromJob(job), row);
+    },
+    [job],
+  );
+
+  const closeOpenJob = useCallback(() => {
+    discardJobRef.current = true;
+    forgetLastJob();
+    syncJobUrl(null);
+    audioRef.current?.pause();
+    if (audioRef.current) audioRef.current.removeAttribute("src");
+    stemsRef.current?.pause();
+    setPlaying(false);
+    setJob(null);
+  }, []);
+
   const removePast = useCallback(
-    async (id: string) => {
-      setRemovingId(id);
+    async (row: JobSummary) => {
+      setRemovingId(row.id);
       setError(null);
       try {
-        await deleteJob(id);
+        const result = await deleteJob(row.id);
         setConfirmRemoveId(null);
-        if (job?.id === id) {
-          discardJobRef.current = true;
-          forgetLastJob();
-          syncJobUrl(null);
-          audioRef.current?.pause();
-          if (audioRef.current) audioRef.current.removeAttribute("src");
-          stemsRef.current?.pause();
-          setPlaying(false);
-          setJob(null);
+        const deletedIds = result.deleted?.length ? result.deleted : matchingJobIds(library?.jobs ?? [], row);
+        if (viewingThisMix(row, deletedIds)) {
+          closeOpenJob();
         }
         await refreshLibrary();
       } catch (err) {
         if (isMissingJobError(err)) {
           setConfirmRemoveId(null);
-          if (job?.id === id) {
-            discardJobRef.current = true;
-            forgetLastJob();
-            syncJobUrl(null);
-            setJob(null);
+          if (viewingThisMix(row)) {
+            closeOpenJob();
           }
           await refreshLibrary().catch(() => undefined);
           return;
@@ -324,7 +335,7 @@ export default function App() {
         setRemovingId(null);
       }
     },
-    [job?.id, refreshLibrary],
+    [closeOpenJob, library?.jobs, refreshLibrary, viewingThisMix],
   );
 
   useEffect(() => {
@@ -657,7 +668,7 @@ export default function App() {
                           type="button"
                           className="upload danger"
                           disabled={removingId === row.id}
-                          onClick={() => void removePast(row.id)}
+                          onClick={() => void removePast(row)}
                         >
                           {removingId === row.id ? "Removing…" : "Remove"}
                         </button>
@@ -690,8 +701,8 @@ export default function App() {
         )}
         {(library?.jobs ?? []).length > 0 && (
           <p className="hint">
-            Remove deletes that analysis folder on this computer, after you confirm. Cancel leaves
-            the row. The list still shows the newest five, then scrolls.
+            Remove deletes every stored copy of that mix on this computer, after you confirm. Cancel
+            leaves the row. The list still shows the newest five, then scrolls.
           </p>
         )}
       </section>

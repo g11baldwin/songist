@@ -31,7 +31,7 @@ from .decode import extension_ok
 from .inbox import inbox_payload, resolve_track, sync_inbox
 from .jobs import (
     analysis_path,
-    delete_job,
+    delete_matching_jobs,
     job_dir,
     new_document,
     read_document,
@@ -269,9 +269,10 @@ def get_job(job_id: str) -> dict:
 
 @app.delete("/jobs/{job_id}")
 def remove_job(job_id: str) -> dict:
-    if not delete_job(job_id):
+    deleted = delete_matching_jobs(job_id)
+    if not deleted:
         raise HTTPException(status_code=404, detail="Job not found")
-    return {"ok": True, "id": job_id}
+    return {"ok": True, "id": job_id, "deleted": deleted}
 
 
 @app.post("/jobs/{job_id}/stems/start")

@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 
 from songist_analyze import library as jobs
-from songist_analyze.jobs import delete_job
+from songist_analyze.jobs import delete_job, delete_matching_jobs
 
 
 def test_list_jobs_empty_dir(tmp_path, monkeypatch) -> None:
@@ -136,16 +136,58 @@ def test_delete_job_removes_folder_and_list_row(tmp_path, monkeypatch) -> None:
     assert delete_job("") is False
 
 
-def test_delete_newest_same_mix_reveals_older(tmp_path, monkeypatch) -> None:
-    """Dedupe stays: only that id is removed; an older copy of the mix can list again."""
+def test_delete_matching_jobs_removes_every_copy_of_the_mix(tmp_path, monkeypatch) -> None:
+    """A visible row delete must drop every stored copy, not reveal an older one."""
     root = tmp_path / "jobs"
+    _write_job(root, "job_keep", "2026-12-09T13:00:00Z", "other.wav", 10)
     _write_job(root, "job_old", "2026-12-01T00:00:00Z", "Lost_5-short.wav", 83.3)
     _write_job(root, "job_new", "2026-12-09T12:00:00Z", "Lost_5-short.wav", 83.35)
     monkeypatch.setattr(jobs, "DATA_DIR", root)
     monkeypatch.setattr("songist_analyze.jobs.DATA_DIR", root)
+    assert [row["id"] for row in jobs.list_jobs()] == ["job_keep", "job_new"]
+    deleted = delete_matching_jobs("job_new")
+    assert set(deleted) == {"job_new", "job_old"}
+    assert not (root / "job_new").exists()
+    assert not (root / "job_old").exists()
+    assert [row["id"] for row in jobs.list_jobs()] == ["job_keep"]
+    assert delete_matching_jobs("job_new") == []
+    assert delete_matching_jobs("../jobs") == []
+    assert delete_matching_jobs("") == []
+
+
+def test_delete_matching_jobs_by_checksum(tmp_path, monkeypatch) -> None:
+    root = tmp_path / "jobs"
+    _write_job(root, "job_old", "2026-12-01T00:00:00Z", "take1.wav", 40, checksum="abc")
+    _write_job(root, "job_new", "2026-12-09T12:00:00Z", "take2.wav", 41, checksum="ABC")
+    monkeypatch.setattr(jobs, "DATA_DIR", root)
+    monkeypatch.setattr("songist_analyze.jobs.DATA_DIR", root)
     assert [row["id"] for row in jobs.list_jobs()] == ["job_new"]
-    assert delete_job("job_new") is True
-    assert [row["id"] for row in jobs.list_jobs()] == ["job_old"]
+    deleted = delete_matching_jobs("job_new")
+    assert set(deleted) == {"job_new", "job_old"}
+    assert jobs.list_jobs() == []
+
+
+def test_delete_matching_jobs_same_id_in_other_folder(tmp_path, monkeypatch) -> None:
+    root = tmp_path / "jobs"
+    _write_job(root, "job_a", "2026-12-09T00:00:00Z", "mix.wav", 10)
+    duplicate = root / "job_a_copy"
+    duplicate.mkdir()
+    (duplicate / "analysis.json").write_text(
+        json.dumps(
+            {
+                "id": "job_a",
+                "createdAt": "2026-12-08T00:00:00Z",
+                "status": "complete",
+                "audio": {"filename": "other.wav", "durationSec": 4},
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(jobs, "DATA_DIR", root)
+    monkeypatch.setattr("songist_analyze.jobs.DATA_DIR", root)
+    deleted = delete_matching_jobs("job_a")
+    assert set(deleted) == {"job_a", "job_a_copy"}
+    assert jobs.list_jobs() == []
 
 
 def test_list_jobs_dedupes_by_checksum(tmp_path, monkeypatch) -> None:

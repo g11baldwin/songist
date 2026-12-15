@@ -51,6 +51,23 @@ def delete_job(job_id: str) -> bool:
     return True
 
 
+def delete_matching_jobs(job_id: str) -> list[str]:
+    """Remove this job folder and every stored copy of the same mix.
+
+    Identity matches the past-analyses list: job id, checksum, or filename+duration.
+    Returns the folder names that were deleted.
+    """
+    if not is_job_id(job_id):
+        return []
+    from .library import matching_job_dir_names
+
+    deleted: list[str] = []
+    for name in matching_job_dir_names(job_id):
+        if delete_job(name):
+            deleted.append(name)
+    return deleted
+
+
 def analysis_path(job_id: str) -> Path:
     return job_dir(job_id) / "analysis.json"
 
