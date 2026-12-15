@@ -52,7 +52,7 @@ export default function CoachPanel({ job, genre, refs, health, onError }: Props)
         It does not look up or paste a hit’s published lyrics.
         {refs.length ? ` Reference files are metrics only (${refs.map((row) => row.name || row.filename).join(", ")}).` : ""}
       </p>
-      {!available && <p className="warn">{runtime?.warning ?? "Coach is off until the analyze API has SONGIST_LLM_API_KEY."}</p>}
+      {!available && <p className="warn">{runtime?.warning ?? "Coach is off until the analyze API has SONGIST_LLM_API_KEY or OPENAI_API_KEY."}</p>}
       {turns.length > 0 && (
         <ul className="coach-log">
           {turns.map((turn, index) => (

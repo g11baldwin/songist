@@ -2,11 +2,24 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import ssl
 import urllib.error
 import urllib.request
 from typing import Any, Callable
 
-MODULE_VERSION = "0.1.0"
+from .whisper_weights import ssl_context
+
+MODULE_VERSION = "0.1.1"
+
+_SECRET_RE = re.compile(
+    r"(?i)(?:sk-[A-Za-z0-9_-]{8,}|Bearer\s+\S+|SONGIST_LLM_API_KEY\s*=\s*\S+|OPENAI_API_KEY\s*=\s*\S+)"
+)
+_SSL_HINT = (
+    "Coach could not verify HTTPS to the model API. "
+    "If this network uses a private CA, set SONGIST_SSL_CA_FILE to that PEM "
+    "on the analyze process and restart. Do not set PYTHONHTTPSVERIFY=0."
+)
 
 SYSTEM_PROMPT = """You are Songist Coach, a songwriting and arrangement assistant.
 
@@ -50,7 +63,7 @@ def coach_runtime() -> dict[str, Any]:
         "model": llm_model() if available else None,
         "warning": None
         if available
-        else "Set SONGIST_LLM_API_KEY (or OPENAI_API_KEY) on the analyze API to enable Coach.",
+        else "Set SONGIST_LLM_API_KEY (or OPENAI_API_KEY) on the analyze API to enable Coach, then restart uvicorn.",
     }
 
 
@@ -176,6 +189,35 @@ def build_messages(
 FetchFn = Callable[[str, dict[str, Any], dict[str, str]], dict[str, Any]]
 
 
+def redact_secrets(text: str) -> str:
+    return _SECRET_RE.sub("***", text)
+
+
+def public_error(exc: BaseException) -> str:
+    """User-facing Coach failure. Never includes the API key."""
+    if _is_ssl_failure(exc):
+        return _SSL_HINT
+    if isinstance(exc, TimeoutError):
+        return "Coach timed out waiting for the model."
+    if isinstance(exc, json.JSONDecodeError):
+        return "Coach model returned a non-JSON response."
+    if isinstance(exc, urllib.error.URLError):
+        reason = redact_secrets(str(exc.reason if exc.reason else exc))[:200]
+        return f"Coach could not reach the model API ({reason})."
+    raw = redact_secrets(str(exc) or exc.__class__.__name__)
+    return raw[:400] or "Coach request failed"
+
+
+def _is_ssl_failure(exc: BaseException) -> bool:
+    if isinstance(exc, ssl.SSLError):
+        return True
+    reason = getattr(exc, "reason", None)
+    if isinstance(reason, ssl.SSLError):
+        return True
+    blob = f"{exc} {reason or ''}".upper()
+    return "CERTIFICATE" in blob or "SSL:" in blob or "SSLV3" in blob
+
+
 def _default_fetch(url: str, body: dict[str, Any], headers: dict[str, str]) -> dict[str, Any]:
     req = urllib.request.Request(
         url,
@@ -184,11 +226,16 @@ def _default_fetch(url: str, body: dict[str, Any], headers: dict[str, str]) -> d
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=60) as res:
+        context = ssl_context()
+        with urllib.request.urlopen(req, timeout=60, context=context) as res:
             return json.loads(res.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
-        detail = exc.read().decode("utf-8", errors="replace")
+        detail = redact_secrets(exc.read().decode("utf-8", errors="replace"))
         raise RuntimeError(f"Coach model HTTP {exc.code}: {detail[:400]}") from exc
+    except json.JSONDecodeError as exc:
+        raise RuntimeError(public_error(exc)) from exc
+    except (urllib.error.URLError, ssl.SSLError, TimeoutError, OSError) as exc:
+        raise RuntimeError(public_error(exc)) from exc
 
 
 def complete_chat(messages: list[dict[str, str]], fetch: FetchFn | None = None) -> str:
@@ -205,7 +252,12 @@ def complete_chat(messages: list[dict[str, str]], fetch: FetchFn | None = None) 
         "temperature": 0.4,
         "messages": messages,
     }
-    payload = (fetch or _default_fetch)(url, body, headers)
+    try:
+        payload = (fetch or _default_fetch)(url, body, headers)
+    except RuntimeError:
+        raise
+    except Exception as exc:
+        raise RuntimeError(public_error(exc)) from exc
     choices = payload.get("choices") or []
     if not choices:
         raise RuntimeError("Coach model returned no choices")

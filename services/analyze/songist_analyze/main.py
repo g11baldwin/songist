@@ -435,22 +435,26 @@ def get_drum_pocket(job_id: str) -> dict:
 def post_coach(job_id: str, body: CoachBody) -> dict:
     runtime = coach_mod.coach_runtime()
     if not runtime["available"]:
-        raise HTTPException(status_code=503, detail=runtime["warning"] or "Coach is not configured")
+        raise HTTPException(status_code=400, detail=runtime["warning"] or "Coach is not configured")
     doc = read_document(job_id)
     if doc is None:
         raise HTTPException(status_code=404, detail="Job not found")
-    history = [{"role": turn.role, "content": turn.content} for turn in body.messages]
-    messages = coach_mod.build_messages(
-        coach_mod.metrics_from_doc(doc),
-        coach_mod.lyric_lines_from_doc(doc),
-        body.genre,
-        list(body.references or []),
-        history,
-    )
     try:
+        history = [{"role": turn.role, "content": turn.content} for turn in body.messages]
+        messages = coach_mod.build_messages(
+            coach_mod.metrics_from_doc(doc),
+            coach_mod.lyric_lines_from_doc(doc),
+            body.genre,
+            list(body.references or []),
+            history,
+        )
         reply = coach_mod.complete_chat(messages)
+    except HTTPException:
+        raise
     except RuntimeError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
+        raise HTTPException(status_code=502, detail=coach_mod.public_error(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=coach_mod.public_error(exc)) from exc
     return {
         "reply": reply,
         "model": runtime.get("model"),
