@@ -8,18 +8,17 @@ import urllib.error
 import urllib.request
 from typing import Any, Callable
 
-from .whisper_weights import ssl_context
-
-MODULE_VERSION = "0.1.2"
+MODULE_VERSION = "0.1.3"
 
 _SECRET_RE = re.compile(
     r"(?i)(?:sk-[A-Za-z0-9_-]{8,}|Bearer\s+\S+|SONGIST_LLM_API_KEY\s*=\s*\S+|OPENAI_API_KEY\s*=\s*\S+)"
 )
 _WRAP_QUOTES = frozenset("\"'“”‘’«»‹›")
 _SSL_HINT = (
-    "Coach could not verify HTTPS to the model API. "
-    "If this network uses a private CA, set SONGIST_SSL_CA_FILE to that PEM "
-    "on the analyze process and restart. Do not set PYTHONHTTPSVERIFY=0."
+    "Coach could not verify HTTPS to OpenAI (certificate verify failed). "
+    "In the analyze venv run pip install certifi, then restart uvicorn. "
+    "If this network uses a private CA, also set SONGIST_SSL_CA_FILE to that PEM. "
+    "Do not set PYTHONHTTPSVERIFY=0."
 )
 _HEADER_HINT = (
     "The API key cannot be sent as an HTTP header (often leftover curly quotes). "
@@ -83,6 +82,22 @@ def _latin1_ok(value: str) -> bool:
         return True
     except UnicodeEncodeError:
         return False
+
+
+def coach_ssl_context() -> ssl.SSLContext:
+    """Trust certifi's CA bundle (Mac framework Python often has none). Never disable verify."""
+    extra = unwrap_env_value(os.environ.get("SONGIST_SSL_CA_FILE") or "")
+    try:
+        import certifi
+
+        context = ssl.create_default_context(cafile=certifi.where())
+    except ImportError:
+        context = ssl.create_default_context()
+    if extra:
+        context.load_verify_locations(cafile=extra)
+    context.verify_mode = ssl.CERT_REQUIRED
+    context.check_hostname = True
+    return context
 
 
 def coach_runtime() -> dict[str, Any]:
@@ -253,10 +268,17 @@ def _is_ssl_failure(exc: BaseException) -> bool:
     if isinstance(exc, ssl.SSLError):
         return True
     reason = getattr(exc, "reason", None)
+    if isinstance(reason, (ssl.SSLError, OSError)) and "CERTIFICATE" in str(reason).upper():
+        return True
     if isinstance(reason, ssl.SSLError):
         return True
     blob = f"{exc} {reason or ''}".upper()
-    return "CERTIFICATE" in blob or "SSL:" in blob or "SSLV3" in blob
+    return "CERTIFICATE" in blob or "SSL:" in blob or "SSLV3" in blob or "SSL CERT" in blob
+
+
+def _urlopen(req: urllib.request.Request, context: ssl.SSLContext, timeout: int = 60):
+    opener = urllib.request.build_opener(urllib.request.HTTPSHandler(context=context))
+    return opener.open(req, timeout=timeout)
 
 
 def _default_fetch(url: str, body: dict[str, Any], headers: dict[str, str]) -> dict[str, Any]:
@@ -268,8 +290,8 @@ def _default_fetch(url: str, body: dict[str, Any], headers: dict[str, str]) -> d
         method="POST",
     )
     try:
-        context = ssl_context()
-        with urllib.request.urlopen(req, timeout=60, context=context) as res:
+        context = coach_ssl_context()
+        with _urlopen(req, context=context, timeout=60) as res:
             return json.loads(res.read().decode("utf-8"))
     except CoachConfigError:
         raise
@@ -280,7 +302,9 @@ def _default_fetch(url: str, body: dict[str, Any], headers: dict[str, str]) -> d
         raise RuntimeError(public_error(exc)) from exc
     except UnicodeEncodeError:
         raise CoachConfigError(_HEADER_HINT) from None
-    except (urllib.error.URLError, ssl.SSLError, TimeoutError, OSError) as exc:
+    except (urllib.error.URLError, ssl.SSLCertVerificationError, ssl.SSLError, TimeoutError, OSError) as exc:
+        raise RuntimeError(public_error(exc)) from exc
+    except Exception as exc:
         raise RuntimeError(public_error(exc)) from exc
 
 

@@ -45,6 +45,7 @@ pip install -r requirements-stems.txt
 # Fetch (scoped CA: SONGIST_SSL_CA_FILE=/path/to/corp-root.pem):
 #   .venv/bin/python scripts/fetch_whisper_model.py
 # Coach (OpenAI). Restart uvicorn after export. No curly quotes around the value:
+#   pip install certifi              # needed on Mac framework Python for HTTPS
 #   export OPENAI_API_KEY=…          # or SONGIST_LLM_API_KEY
 #   # optional: SONGIST_LLM_BASE_URL  SONGIST_LLM_MODEL (default gpt-4o-mini)
 .venv/bin/python -m uvicorn songist_analyze.main:app --host 127.0.0.1 --port 8000

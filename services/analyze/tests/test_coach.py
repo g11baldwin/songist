@@ -183,12 +183,32 @@ def test_redact_secrets_strips_keys() -> None:
     assert "***" in clean
 
 
+def test_coach_ssl_context_uses_certifi_and_verifies(monkeypatch) -> None:
+    import certifi
+
+    monkeypatch.delenv("SONGIST_SSL_CA_FILE", raising=False)
+    recorded: dict[str, str | None] = {}
+    real = ssl.create_default_context
+
+    def spy(purpose=ssl.Purpose.SERVER_AUTH, *, cafile=None, capath=None, cadata=None):
+        recorded["cafile"] = cafile
+        return real(purpose, cafile=cafile, capath=capath, cadata=cadata)
+
+    monkeypatch.setattr(coach.ssl, "create_default_context", spy)
+    context = coach.coach_ssl_context()
+    assert recorded["cafile"] == certifi.where()
+    assert context.verify_mode == ssl.CERT_REQUIRED
+    assert context.check_hostname is True
+    assert context.verify_mode != ssl.CERT_NONE
+
+
 def test_default_fetch_http_error_redacts_key(monkeypatch) -> None:
     monkeypatch.delenv("SONGIST_SSL_CA_FILE", raising=False)
     body = json.dumps({"error": {"message": f"Incorrect API key provided: {SECRET_KEY}"}}).encode()
 
-    def boom(req, timeout=60, context=None):
+    def boom(req, context=None, timeout=60):
         assert context is not None
+        assert context.verify_mode == ssl.CERT_REQUIRED
         raise urllib.error.HTTPError(
             "https://api.openai.com/v1/chat/completions",
             401,
@@ -197,7 +217,7 @@ def test_default_fetch_http_error_redacts_key(monkeypatch) -> None:
             fp=io.BytesIO(body),
         )
 
-    monkeypatch.setattr(coach.urllib.request, "urlopen", boom)
+    monkeypatch.setattr(coach, "_urlopen", boom)
     with pytest.raises(RuntimeError) as exc:
         coach._default_fetch("https://api.openai.com/v1/chat/completions", {}, {})
     message = str(exc.value)
@@ -209,16 +229,38 @@ def test_default_fetch_http_error_redacts_key(monkeypatch) -> None:
 def test_default_fetch_ssl_error_is_runtimeerror(monkeypatch) -> None:
     monkeypatch.delenv("SONGIST_SSL_CA_FILE", raising=False)
 
-    def boom(req, timeout=60, context=None):
+    def boom(req, context=None, timeout=60):
         raise urllib.error.URLError(ssl.SSLError("CERTIFICATE_VERIFY_FAILED self-signed certificate"))
 
-    monkeypatch.setattr(coach.urllib.request, "urlopen", boom)
+    monkeypatch.setattr(coach, "_urlopen", boom)
     with pytest.raises(RuntimeError, match="SONGIST_SSL_CA_FILE") as exc:
         coach._default_fetch("https://api.openai.com/v1/chat/completions", {}, {})
     message = str(exc.value)
     assert "Internal Server Error" not in message
     assert SECRET_KEY not in message
     assert "PYTHONHTTPSVERIFY=0" in message
+
+
+def test_default_fetch_ssl_cert_verify_failed_is_runtimeerror(monkeypatch) -> None:
+    monkeypatch.delenv("SONGIST_SSL_CA_FILE", raising=False)
+
+    def boom(req, context=None, timeout=60):
+        assert context is not None
+        assert context.verify_mode == ssl.CERT_REQUIRED
+        raise urllib.error.URLError(
+            ssl.SSLCertVerificationError(
+                "CERTIFICATE_VERIFY_FAILED unable to get local issuer certificate"
+            )
+        )
+
+    monkeypatch.setattr(coach, "_urlopen", boom)
+    with pytest.raises(RuntimeError) as exc:
+        coach._default_fetch("https://api.openai.com/v1/chat/completions", {}, {})
+    message = str(exc.value)
+    assert "certifi" in message
+    assert SECRET_KEY not in message
+    assert "Bearer" not in message
+    assert "Internal Server Error" not in message
 
 
 def test_post_coach_missing_key_is_400(monkeypatch) -> None:
@@ -237,10 +279,14 @@ def test_post_coach_ssl_failure_is_502_not_500(monkeypatch) -> None:
     monkeypatch.delenv("SONGIST_SSL_CA_FILE", raising=False)
     monkeypatch.setattr("songist_analyze.main.read_document", lambda _job_id: SAMPLE_DOC)
 
-    def boom(req, timeout=60, context=None):
-        raise urllib.error.URLError(ssl.SSLError("CERTIFICATE_VERIFY_FAILED"))
+    def boom(req, context=None, timeout=60):
+        raise urllib.error.URLError(
+            ssl.SSLCertVerificationError(
+                "CERTIFICATE_VERIFY_FAILED unable to get local issuer certificate"
+            )
+        )
 
-    monkeypatch.setattr(coach.urllib.request, "urlopen", boom)
+    monkeypatch.setattr(coach, "_urlopen", boom)
     with pytest.raises(HTTPException) as exc:
         post_coach(
             "job_x",
@@ -249,6 +295,8 @@ def test_post_coach_ssl_failure_is_502_not_500(monkeypatch) -> None:
     assert exc.value.status_code == 502
     assert SECRET_KEY not in str(exc.value.detail)
     assert "SONGIST_SSL_CA_FILE" in str(exc.value.detail)
+    assert "certifi" in str(exc.value.detail)
+    assert "Internal Server Error" not in str(exc.value.detail)
 
 
 def test_post_coach_http_error_does_not_leak_key(monkeypatch) -> None:
@@ -257,7 +305,7 @@ def test_post_coach_http_error_does_not_leak_key(monkeypatch) -> None:
     monkeypatch.setattr("songist_analyze.main.read_document", lambda _job_id: SAMPLE_DOC)
     payload = json.dumps({"error": {"message": f"Incorrect API key provided: {SECRET_KEY}"}}).encode()
 
-    def boom(req, timeout=60, context=None):
+    def boom(req, context=None, timeout=60):
         raise urllib.error.HTTPError(
             "https://api.openai.com/v1/chat/completions",
             401,
@@ -266,7 +314,7 @@ def test_post_coach_http_error_does_not_leak_key(monkeypatch) -> None:
             fp=io.BytesIO(payload),
         )
 
-    monkeypatch.setattr(coach.urllib.request, "urlopen", boom)
+    monkeypatch.setattr(coach, "_urlopen", boom)
     with pytest.raises(HTTPException) as exc:
         post_coach("job_x", CoachBody(messages=[{"role": "user", "content": "hello"}]))
     assert exc.value.status_code == 502
