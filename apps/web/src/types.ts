@@ -157,6 +157,8 @@ export type LyricsPayload = {
   source: "vocals";
   disclaimer: string;
   lines: LyricLine[];
+  /** True after the lyric window saved a Whisper-line fix in this browser. */
+  edited?: boolean;
 };
 
 export type DrumOnset = {

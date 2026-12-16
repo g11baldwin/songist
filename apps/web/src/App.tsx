@@ -38,11 +38,13 @@ import {
   forgetLastJob,
   isMissingJobError,
   MISSING_JOB_MESSAGE,
+  readLastJobSnapshot,
   rememberJob,
   resolveRestoreJobId,
   shouldDropStaleRestore,
   syncJobUrl,
 } from "./lastJob";
+import { overlayLyricEdits } from "./lyricEdit";
 import { applyPlaySpeed, formatPlaySpeed, listenLabel, PLAY_SPEEDS, wirePlaySpeed, type PlaySpeed } from "./playbackSpeed";
 import { graphView, toggleGraphStem } from "./stemGraph";
 import type { AnalysisJob, Band, StemName } from "./types";
@@ -154,7 +156,7 @@ export default function App() {
 
   const keepJob = useCallback((next: AnalysisJob) => {
     discardJobRef.current = false;
-    setJob(next);
+    setJob(overlayLyricEdits(next, readLastJobSnapshot()));
   }, []);
 
   useEffect(() => {
@@ -955,7 +957,7 @@ export default function App() {
         />
       )}
 
-      {job && <LyricsSheet job={job} currentTime={currentTime} />}
+      {job && <LyricsSheet job={job} currentTime={currentTime} onJob={keepJob} />}
 
       {job && (
         <StemsPanel
