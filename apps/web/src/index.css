@@ -47,10 +47,236 @@ input {
 
 .top {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 16px;
-  margin-bottom: 28px;
+  margin-bottom: 10px;
+}
+
+.dock-wrap {
+  margin-bottom: 8px;
+}
+
+.dock-icons {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+.dock-icon {
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--brass);
+  border-radius: 10px;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+
+.dock-icon:hover,
+.dock-icon[aria-expanded="true"] {
+  border-color: var(--brass);
+  background: var(--brass-soft);
+}
+
+.dock-remote {
+  margin: 0 0 8px;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+.dock-panel {
+  margin: 0 0 10px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 8px 10px;
+}
+
+.drop.dock-drop {
+  padding: 10px 12px;
+  margin: 0;
+  border-radius: 10px;
+}
+
+.drop.dock-drop h2 {
+  font-size: 14px;
+  margin: 0 0 2px;
+}
+
+.drop.dock-drop p {
+  font-size: 12px;
+}
+
+.dock-empty {
+  margin: 4px 0;
+}
+
+.dock-inbox {
+  margin-top: 8px;
+}
+
+.dock-inbox header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.dock-inbox h3 {
+  margin: 0;
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.dock-inbox .path,
+.dock-inbox code,
+.dock-empty code {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--brass);
+  word-break: break-all;
+}
+
+.dock-inbox ul {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  max-height: 6.5rem;
+  overflow-y: auto;
+}
+
+.dock-inbox li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+}
+
+.dock-inbox li div {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.dock-inbox li strong {
+  font-size: 13px;
+}
+
+.dock-inbox li span {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.dock-past-nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dock-step {
+  width: 32px;
+  height: 32px;
+  flex: 0 0 auto;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  color: var(--ink);
+  border-radius: 8px;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+
+.dock-step:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.dock-past-scroll {
+  --library-row: 2.4rem;
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  overscroll-behavior: contain;
+  flex: 1;
+  min-width: 0;
+  scroll-snap-type: x proximity;
+  padding: 2px 0;
+}
+
+.dock-chip {
+  flex: 0 0 calc((100% - 24px) / 5);
+  min-width: 7rem;
+  max-width: 14rem;
+  height: var(--library-row);
+  scroll-snap-align: start;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  color: var(--ink);
+  border-radius: 8px;
+  padding: 4px 8px;
+  cursor: pointer;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+}
+
+.dock-chip strong,
+.dock-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dock-chip strong {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.dock-chip span {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.dock-chip[aria-selected="true"] {
+  border-color: var(--brass);
+  background: var(--brass-soft);
+}
+
+.dock-past-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+  min-height: 32px;
+}
+
+.dock-picked {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .wordmark {

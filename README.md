@@ -10,12 +10,12 @@ The chord timeline is a CPU chroma estimate (major/minor triads, then G7 / Gm7 /
 
 Do this **on your computer**, in your own Chrome (or Safari). **Open file** or drag-and-drop a mix from your disk — the same picker you use in any web app. Jobs stay in `services/analyze/data/jobs` on the machine running the API. Try Live is a picture of a VM: it has no speakers, and a browser Download stays in that VM’s `~/Downloads`, not on your Mac.
 
-If the header still says **Open file on this VM**, you are on `main` or an old Vite session. Check out this branch, stop `npm run dev` (Ctrl+C), start it again, then hard-refresh the browser.
+If you still see a large Drop mix block and a full Past analyses list, you are on `main` or an old Vite session. Check out this branch, stop `npm run dev` (Ctrl+C), start it again, then hard-refresh the browser.
 
 ```bash
 git clone https://github.com/g11baldwin/songist.git
 cd songist
-git checkout cursor/saved-reference-library-131e
+git checkout cursor/compact-dashboard-header-8fc5
 ```
 
 Install `ffmpeg` (macOS: `brew install ffmpeg`). Python 3.11+ and Node 18+ are enough.
@@ -77,7 +77,7 @@ npm install
 npm run dev
 ```
 
-Open [http://127.0.0.1:5173](http://127.0.0.1:5173) in a browser on this computer. The Vite dev server proxies `/api` to the FastAPI process on port 8000. You should see **Drop a mix from this computer** (the big drop zone hides only while a previous analysis is restoring). Choose a file from your disk, or drop it on the page. Past analyses on this machine list from `services/analyze/data/jobs` after reload. Songs you opened on Try Live or another computer stayed on that machine — they do not follow you to a Mac. Optional: copy audio into `~/Songist-Uploads` and it will list as not-yet-analyzed files.
+Open [http://127.0.0.1:5173](http://127.0.0.1:5173) in a browser on this computer. The Vite dev server proxies `/api` to the FastAPI process on port 8000. The top of the dashboard is two icons: **Drop a mix from this computer** and **Past analyses**. Click either to expand a short strip — not a large block. Past: pick a song, then Open or Remove, or step newer/older. The scroller shows the newest five, then scrolls. Remove (after confirm) deletes every stored copy of that mix. Songs you opened on Try Live or another computer stayed on that machine. Optional Files ready (`~/Songist-Uploads`) lists only on localhost:5173 when the API is this computer. Ignore `http://localhost:52379` (Cursor/Try Live).
 
 Whisper weights live outside git (`services/analyze/models/whisper/base.pt`, ~140MB). Capture lyrics uses that file and does not need HTTPS once it is there. `WHISPER_CACHE` is a folder of `.pt` files; `SONGIST_WHISPER_MODEL` is a single checkpoint. If download fails with `CERTIFICATE_VERIFY_FAILED` (self-signed in the chain), copy `base.pt` into the cache or run `scripts/fetch_whisper_model.py` with `SONGIST_SSL_CA_FILE` pointing at your private CA. Coach uses the same PEM for HTTPS to OpenAI. Do not set `PYTHONHTTPSVERIFY=0`.
 
