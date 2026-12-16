@@ -29,7 +29,7 @@ kill <PID>
 
 Same idea for Vite on 5173. Then start both terminals again.
 
-Terminal 1 — analysis API:
+Terminal 1 — analysis API (from the repo root):
 
 ```bash
 cd services/analyze
@@ -44,11 +44,29 @@ pip install -r requirements-stems.txt
 # or:  WHISPER_CACHE=/path/to/folder   SONGIST_WHISPER_MODEL=/path/to/base.pt
 # Fetch (scoped CA: SONGIST_SSL_CA_FILE=/path/to/corp-root.pem):
 #   .venv/bin/python scripts/fetch_whisper_model.py
-# Coach (OpenAI). Restart uvicorn after export. No curly quotes around the value:
-#   pip install certifi              # needed on Mac framework Python for HTTPS
-#   export OPENAI_API_KEY=…          # or SONGIST_LLM_API_KEY
-#   # optional: SONGIST_LLM_BASE_URL  SONGIST_LLM_MODEL (default gpt-4o-mini)
-.venv/bin/python -m uvicorn songist_analyze.main:app --host 127.0.0.1 --port 8000
+# Coach HTTPS on Mac framework Python:
+#   pip install certifi
+```
+
+Coach key — copy the example, then paste `OPENAI_API_KEY` with **straight** quotes (`"`), not curly `“ ”`. `.env` is gitignored; do not commit it.
+
+```bash
+cd services/analyze
+cp .env.example .env
+```
+
+In `.env`:
+
+```
+OPENAI_API_KEY="paste-your-key"
+# optional:
+# SONGIST_LLM_MODEL="gpt-4o-mini"
+```
+
+Start (from the repo root; skip the `cd` if you are already in `services/analyze`):
+
+```bash
+cd services/analyze && ./run-api.sh
 ```
 
 Terminal 2 — web UI (from the repo root, in a second terminal):
