@@ -57,19 +57,32 @@ def _copy_if_needed(src: Path, dest: Path) -> None:
     shutil.copy2(src, dest)
 
 
+def _sweep_demo_files(folder: Path) -> None:
+    """Remove leftover seed/demo wavs so they cannot be analyzed into Past."""
+    if not folder.is_dir():
+        return
+    for path in folder.iterdir():
+        if _is_audio(path) and is_demo_fixture(path.name):
+            path.unlink(missing_ok=True)
+
+
 def sync_inbox() -> None:
     """Copy optional project-upload drops into the inbox.
 
-    Do not seed fixtures or demo tones. Past analyses and Files ready are only
-    mixes on this computer — never c-major-120bpm or other test files.
+    Do not seed fixtures or demo tones into inbox or the live job list.
+    Past analyses and Files ready are only mixes on this computer.
     """
     ensure_dirs()
     dest_root = inbox_dir()
     extra = project_uploads()
     if extra is not None and extra.is_dir():
         for src in extra.iterdir():
-            if _is_audio(src):
-                _copy_if_needed(src, dest_root / _safe_name(src.name))
+            if not _is_audio(src):
+                continue
+            if is_demo_fixture(src.name):
+                continue
+            _copy_if_needed(src, dest_root / _safe_name(src.name))
+    _sweep_demo_files(dest_root)
 
 
 def list_tracks() -> list[dict]:
@@ -121,6 +134,8 @@ def resolve_track(filename: str) -> Path:
     name = _safe_name(filename)
     if Path(name).suffix.lower() not in ALLOWED_EXTENSIONS:
         raise FileNotFoundError(name)
+    if is_demo_fixture(name):
+        raise ValueError("That filename is a seed/demo file, not a mix from this computer")
     inbox = inbox_dir().resolve()
     path = (inbox / name).resolve()
     if path.parent != inbox or not path.is_file():

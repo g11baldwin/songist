@@ -144,6 +144,22 @@ assertEqual(
   1,
   "local Mac folder still lists",
 );
+{
+  const listed = visibleInboxTracks(
+    {
+      thisComputer: true,
+      tracks: [
+        { filename: "other.wav", bytes: 1, mtime: 0 },
+        { filename: "demo-mix.wav", bytes: 1, mtime: 0 },
+        { filename: "Lost_5-short.wav", bytes: 1, mtime: 0 },
+      ],
+    },
+    "http://127.0.0.1:5173",
+    { thisComputer: true },
+  );
+  assertEqual(listed.length, 1, "demo inbox wavs are not Files ready");
+  assertEqual(listed[0]?.filename, "Lost_5-short.wav", "Lost_5-short stays in Files ready");
+}
 assertEqual(
   visibleInboxTracks(
     {
@@ -226,6 +242,24 @@ assertEqual(
   );
   assertEqual(listed.length, 1, "Mac localhost lists one job");
   assertEqual(listed[0]?.id, "job_a", "Mac localhost lists this computer's jobs");
+}
+{
+  const listed = visiblePastJobs(
+    {
+      thisComputer: true,
+      jobs: [
+        { id: "job_other", filename: "other.wav" },
+        { id: "job_verse", filename: "verse-take.wav" },
+        { id: "job_chorus", filename: "chorus-ref.wav" },
+        { id: "job_demo", filename: "demo-mix.wav" },
+        { id: "job_real", filename: "Lost_5-short.wav" },
+      ],
+    },
+    "http://127.0.0.1:5173",
+    { thisComputer: true },
+  );
+  assertEqual(listed.length, 1, "demo Past names are not listed");
+  assertEqual(listed[0]?.filename, "Lost_5-short.wav", "Lost_5-short stays in Past");
 }
 assertEqual(
   visiblePastJobs(null, "http://127.0.0.1:5173", { thisComputer: true }).length,

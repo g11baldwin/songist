@@ -1,3 +1,5 @@
+import { isDemoFixture } from "./jobLibrary.ts";
+
 const CLOUD_VM_HOME = "/home/ubuntu";
 
 export const LOCAL_APP_URL = "http://127.0.0.1:5173";
@@ -115,7 +117,7 @@ export function visibleInboxTracks(
 ): Array<{ filename: string; bytes: number; mtime: number }> {
   if (origin != null && !shouldFetchInbox(origin, health)) return [];
   if (!inbox || isCloudInbox(inbox)) return [];
-  return inbox.tracks ?? [];
+  return (inbox.tracks ?? []).filter((track) => !isDemoFixture(track.filename));
 }
 
 export type LibraryLike = {
@@ -133,12 +135,12 @@ export function isCloudLibrary(library: LibraryLike | null | undefined): boolean
 }
 
 /** Past analyses only on localhost:5173 with a this-computer API. No placeholders. */
-export function visiblePastJobs<T extends { id: string }>(
+export function visiblePastJobs<T extends { id: string; filename?: string }>(
   library: { thisComputer?: boolean; dataPath?: string | null; jobs?: T[] } | null | undefined,
   origin?: string,
   health?: { thisComputer?: boolean } | null,
 ): T[] {
   if (origin != null && !shouldFetchPastJobs(origin, health)) return [];
   if (!library || isCloudLibrary(library)) return [];
-  return library.jobs ?? [];
+  return (library.jobs ?? []).filter((row) => !isDemoFixture(row.filename));
 }

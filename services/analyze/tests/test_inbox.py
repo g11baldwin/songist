@@ -121,6 +121,52 @@ def test_sync_does_not_copy_fixtures(tmp_path, monkeypatch) -> None:
     assert inbox.list_tracks() == []
 
 
+def test_sync_does_not_copy_demo_project_uploads(tmp_path, monkeypatch) -> None:
+    box = tmp_path / "inbox"
+    drop = tmp_path / "project"
+    drop.mkdir()
+    (drop / "other.wav").write_bytes(b"RIFF")
+    (drop / "verse-take.wav").write_bytes(b"RIFF")
+    (drop / "demo-mix.wav").write_bytes(b"RIFF")
+    (drop / "Lost_5-short.wav").write_bytes(b"RIFF")
+    monkeypatch.setattr(inbox, "inbox_dir", lambda: box)
+    monkeypatch.setattr(inbox, "project_uploads", lambda: drop)
+    inbox.sync_inbox()
+    assert (box / "Lost_5-short.wav").is_file()
+    assert not (box / "other.wav").exists()
+    assert not (box / "verse-take.wav").exists()
+    assert not (box / "demo-mix.wav").exists()
+
+
+def test_sync_removes_leftover_demo_inbox_files(tmp_path, monkeypatch) -> None:
+    box = tmp_path / "inbox"
+    box.mkdir()
+    (box / "other.wav").write_bytes(b"RIFF")
+    (box / "chorus-ref.wav").write_bytes(b"RIFF")
+    (box / "Lost_5-short.wav").write_bytes(b"RIFF")
+    monkeypatch.setattr(inbox, "inbox_dir", lambda: box)
+    monkeypatch.setattr(inbox, "project_uploads", lambda: None)
+    inbox.sync_inbox()
+    assert (box / "Lost_5-short.wav").is_file()
+    assert not (box / "other.wav").exists()
+    assert not (box / "chorus-ref.wav").exists()
+
+
+def test_resolve_track_rejects_demo_fixture(tmp_path, monkeypatch) -> None:
+    box = tmp_path / "inbox"
+    box.mkdir()
+    (box / "other.wav").write_bytes(b"RIFF")
+    (box / "Lost_5-short.wav").write_bytes(b"RIFF")
+    monkeypatch.setattr(inbox, "is_cloud_agent", lambda: False)
+    monkeypatch.setattr(inbox, "inbox_dir", lambda: box)
+    try:
+        inbox.resolve_track("other.wav")
+        raise AssertionError("demo fixture should not resolve")
+    except ValueError as exc:
+        assert "seed/demo" in str(exc)
+    assert inbox.resolve_track("Lost_5-short.wav").name == "Lost_5-short.wav"
+
+
 def test_inbox_payload_hides_cloud_vm_path(monkeypatch) -> None:
     monkeypatch.setattr(inbox, "is_cloud_agent", lambda: False)
     monkeypatch.setenv("SONGIST_INBOX", "/home/ubuntu/Songist-Uploads")
