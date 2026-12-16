@@ -1,6 +1,7 @@
 import {
   inboxFolderLabel,
   isCloudInbox,
+  isCloudLibrary,
   isLocalAppHost,
   isLocalOrigin,
   isSongistLocalOrigin,
@@ -8,7 +9,9 @@ import {
   REMOTE_UI_MESSAGE,
   remoteUiMessage,
   shouldFetchInbox,
+  shouldFetchPastJobs,
   visibleInboxTracks,
+  visiblePastJobs,
 } from "./inboxSelect.ts";
 
 function assertEqual<T>(got: T, expected: T, label: string): void {
@@ -164,6 +167,70 @@ assertEqual(
   ).length,
   0,
   "cloud API never lists Files ready on localhost",
+);
+
+assertEqual(shouldFetchPastJobs, shouldFetchInbox, "Past analyses uses the Files ready gate");
+
+assertEqual(
+  isCloudLibrary({ thisComputer: false, jobs: [{ id: "job_x", filename: "c-major-120bpm.wav" }] }),
+  true,
+  "cloud flag hides leftover jobs",
+);
+assertEqual(
+  isCloudLibrary({ jobs: [{ id: "job_x", filename: "mix.wav" }] }),
+  true,
+  "library without thisComputer is treated as cloud",
+);
+assertEqual(
+  isCloudLibrary({
+    thisComputer: true,
+    dataPath: "/Users/gary/songist/services/analyze/data/jobs",
+    jobs: [{ id: "job_a", filename: "Lost_5-short.wav" }],
+  }),
+  false,
+  "Mac jobs folder is local",
+);
+
+const leftover = {
+  thisComputer: false,
+  jobs: [
+    { id: "job_a", filename: "c-major-120bpm.wav" },
+    { id: "job_b", filename: "agent-mix.wav" },
+  ],
+};
+assertEqual(
+  visiblePastJobs(leftover, "http://127.0.0.1:5173", { thisComputer: false }).length,
+  0,
+  "cloud API never lists Past analyses on localhost",
+);
+assertEqual(
+  visiblePastJobs(
+    {
+      thisComputer: true,
+      jobs: [{ id: "job_a", filename: "Lost_5-short.wav" }],
+    },
+    "https://preview.cursor.com",
+    { thisComputer: true },
+  ).length,
+  0,
+  "preview origin never lists Past analyses",
+);
+{
+  const listed = visiblePastJobs(
+    {
+      thisComputer: true,
+      jobs: [{ id: "job_a", filename: "Lost_5-short.wav" }],
+    },
+    "http://127.0.0.1:5173",
+    { thisComputer: true },
+  );
+  assertEqual(listed.length, 1, "Mac localhost lists one job");
+  assertEqual(listed[0]?.id, "job_a", "Mac localhost lists this computer's jobs");
+}
+assertEqual(
+  visiblePastJobs(null, "http://127.0.0.1:5173", { thisComputer: true }).length,
+  0,
+  "no placeholder rows while the library is empty",
 );
 
 assertEqual(

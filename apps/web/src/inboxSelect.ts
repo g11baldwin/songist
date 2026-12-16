@@ -57,13 +57,16 @@ export function isCloudInbox(inbox: InboxLike | null | undefined): boolean {
   return blob.includes(CLOUD_VM_HOME) || blob.includes("/agent/") || blob.includes("/cursor/stores");
 }
 
-/** Files ready only on http://127.0.0.1:5173 (or localhost:5173) with a local API. */
+/** Files ready and Past analyses: http://127.0.0.1:5173 (or localhost:5173) with a local API. */
 export function shouldFetchInbox(
   origin: string,
   health?: { thisComputer?: boolean } | null,
 ): boolean {
   return isSongistLocalOrigin(origin) && health?.thisComputer === true;
 }
+
+/** Same gate as Files ready — Past analyses is not a Try Live / cloud-VM list. */
+export const shouldFetchPastJobs = shouldFetchInbox;
 
 export function remoteUiMessage(
   origin: string,
@@ -113,4 +116,29 @@ export function visibleInboxTracks(
   if (origin != null && !shouldFetchInbox(origin, health)) return [];
   if (!inbox || isCloudInbox(inbox)) return [];
   return inbox.tracks ?? [];
+}
+
+export type LibraryLike = {
+  thisComputer?: boolean;
+  dataPath?: string | null;
+  jobs?: Array<{ id: string; filename: string }>;
+};
+
+/** Cloud-VM /jobs. Mac UI must not list leftover agent jobs. */
+export function isCloudLibrary(library: LibraryLike | null | undefined): boolean {
+  if (!library) return true;
+  if (library.thisComputer !== true) return true;
+  const path = library.dataPath ?? "";
+  return path.includes(CLOUD_VM_HOME) || path.includes("/agent/") || path.includes("/cursor/stores");
+}
+
+/** Past analyses only on localhost:5173 with a this-computer API. No placeholders. */
+export function visiblePastJobs<T extends { id: string }>(
+  library: { thisComputer?: boolean; dataPath?: string | null; jobs?: T[] } | null | undefined,
+  origin?: string,
+  health?: { thisComputer?: boolean } | null,
+): T[] {
+  if (origin != null && !shouldFetchPastJobs(origin, health)) return [];
+  if (!library || isCloudLibrary(library)) return [];
+  return library.jobs ?? [];
 }

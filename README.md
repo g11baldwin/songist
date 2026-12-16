@@ -10,12 +10,11 @@ The chord timeline is a CPU chroma estimate (major/minor triads, then G7 / Gm7 /
 
 Do this **on your computer**, in your own Chrome (or Safari). **Open file** or drag-and-drop a mix from your disk — the same picker you use in any web app. Jobs stay in `services/analyze/data/jobs` on the machine running the API. Try Live is a picture of a VM: it has no speakers, and a browser Download stays in that VM’s `~/Downloads`, not on your Mac.
 
-If you still see a large Drop mix block and a full Past analyses list, you are on `main` or an old Vite session. Check out this branch, stop `npm run dev` (Ctrl+C), start it again, then hard-refresh the browser.
+Past analyses lists only mixes you opened on this computer (newest five, duplicates collapsed). Seed/demo names such as `other.wav`, `verse-take.wav`, `chorus-ref.wav`, `demo-mix.wav`, and `older-cut.wav` are hidden. Files ready lists only on localhost:5173 when the API is this computer.
 
 ```bash
 git clone https://github.com/g11baldwin/songist.git
 cd songist
-git checkout cursor/compact-dashboard-header-8fc5
 ```
 
 Install `ffmpeg` (macOS: `brew install ffmpeg`). Python 3.11+ and Node 18+ are enough.

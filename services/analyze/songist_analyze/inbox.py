@@ -3,7 +3,8 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
-from .config import ALLOWED_EXTENSIONS, DATA_DIR, FIXTURES_DIR, inbox_dir, is_cloud_agent, project_uploads
+from .config import ALLOWED_EXTENSIONS, DATA_DIR, inbox_dir, is_cloud_agent, project_uploads
+from .library import is_demo_fixture
 
 # Cloud-agent home. Never print this in UI copy; Gary's Mac does not have it.
 CLOUD_VM_HOME = "/home/ubuntu"
@@ -57,12 +58,13 @@ def _copy_if_needed(src: Path, dest: Path) -> None:
 
 
 def sync_inbox() -> None:
+    """Copy optional project-upload drops into the inbox.
+
+    Do not seed fixtures or demo tones. Past analyses and Files ready are only
+    mixes on this computer — never c-major-120bpm or other test files.
+    """
     ensure_dirs()
     dest_root = inbox_dir()
-    if FIXTURES_DIR.is_dir():
-        for src in FIXTURES_DIR.iterdir():
-            if _is_audio(src):
-                _copy_if_needed(src, dest_root / src.name)
     extra = project_uploads()
     if extra is not None and extra.is_dir():
         for src in extra.iterdir():
@@ -77,6 +79,8 @@ def list_tracks() -> list[dict]:
     tracks = []
     for path in sorted(inbox_dir().iterdir(), key=lambda p: p.name.lower()):
         if not _is_audio(path):
+            continue
+        if is_demo_fixture(path.name):
             continue
         stat = path.stat()
         tracks.append(

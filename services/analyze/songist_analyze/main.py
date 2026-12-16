@@ -40,7 +40,7 @@ from .jobs import (
     update_document,
     write_document,
 )
-from .library import list_jobs
+from .library import jobs_payload
 from .modules import frequency
 from .modules import coach as coach_mod
 from .modules import drum_pocket as drum_pocket_mod
@@ -179,17 +179,7 @@ def create_job_from_inbox(body: InboxJobRequest) -> dict:
 
 @app.get("/jobs")
 def get_jobs() -> dict:
-    if is_cloud_agent():
-        return {
-            "thisComputer": False,
-            "dataPath": None,
-            "jobs": list_jobs(),
-        }
-    return {
-        "thisComputer": True,
-        "dataPath": str(DATA_DIR),
-        "jobs": list_jobs(),
-    }
+    return jobs_payload()
 
 
 @app.get("/compare-library")

@@ -4,9 +4,19 @@ import json
 from pathlib import Path
 from typing import Any
 
-from .config import DATA_DIR
+from .config import DATA_DIR, is_cloud_agent
 
 DURATION_TOLERANCE_SEC = 0.15
+
+# Seed/demo rows Gary never opened. Do not invent more names.
+DEMO_FIXTURE_NAMES = {
+    "other.wav",
+    "verse-take.wav",
+    "chorus-ref.wav",
+    "demo-mix.wav",
+    "older-cut.wav",
+    "c-major-120bpm.wav",
+}
 
 
 def _filename_key(name: Any) -> str:
@@ -27,6 +37,10 @@ def _checksum(value: Any) -> str:
     if not isinstance(value, str):
         return ""
     return value.strip().casefold()
+
+
+def is_demo_fixture(filename: Any) -> bool:
+    return _filename_key(filename) in DEMO_FIXTURE_NAMES
 
 
 def same_mix(left: dict[str, Any], right: dict[str, Any]) -> bool:
@@ -122,4 +136,25 @@ def matching_job_dir_names(job_id: str) -> list[str]:
 
 def list_jobs() -> list[dict[str, Any]]:
     """Summaries of analyses already on this machine's DATA_DIR. Newest first."""
-    return dedupe_jobs([_public_row(row) for row in iter_job_rows()])
+    return dedupe_jobs(
+        [
+            _public_row(row)
+            for row in iter_job_rows()
+            if not is_demo_fixture(row.get("filename"))
+        ]
+    )
+
+
+def jobs_payload() -> dict[str, Any]:
+    """GET /jobs body. Cloud VMs never list leftover agent jobs as Past analyses."""
+    if is_cloud_agent():
+        return {
+            "thisComputer": False,
+            "dataPath": None,
+            "jobs": [],
+        }
+    return {
+        "thisComputer": True,
+        "dataPath": str(DATA_DIR),
+        "jobs": list_jobs(),
+    }
