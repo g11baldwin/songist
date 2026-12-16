@@ -1,7 +1,7 @@
 import { JobNotFoundError } from "./lastJob";
 import { loadJobsPayload, looksLikeHtml, LOCAL_ANALYZE } from "./jobsPayload";
 import type { CompareSnapshot } from "./compareSnapshot";
-import type { AnalysisJob } from "./types";
+import type { AnalysisJob, ChordSegment } from "./types";
 
 export { LOCAL_ANALYZE };
 
@@ -202,6 +202,16 @@ export async function saveLyrics(
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ lines: payload.lines, text: payload.text }),
+  });
+  if (!res.ok) throw new Error(await readError(res));
+  return res.json();
+}
+
+export async function patchChordSegments(id: string, segments: ChordSegment[]): Promise<AnalysisJob> {
+  const res = await fetch(`/api/jobs/${encodeURIComponent(id)}/chords`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ segments }),
   });
   if (!res.ok) throw new Error(await readError(res));
   return res.json();

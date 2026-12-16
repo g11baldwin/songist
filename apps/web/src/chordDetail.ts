@@ -6,7 +6,7 @@ function durationSec(seg: ChordSegment): number {
   return Math.max(0, seg.endSec - seg.startSec);
 }
 
-function mergeAdjacent(segments: ChordSegment[]): ChordSegment[] {
+export function mergeAdjacent(segments: ChordSegment[]): ChordSegment[] {
   const out: ChordSegment[] = [];
   for (const seg of segments) {
     const last = out[out.length - 1];

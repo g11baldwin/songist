@@ -32,6 +32,7 @@ from .config import (
 )
 from .decode import extension_ok
 from .inbox import inbox_payload, resolve_track, sync_inbox
+from .chord_edit import replace_chord_segments
 from .jobs import (
     analysis_path,
     delete_matching_jobs,
@@ -131,6 +132,19 @@ class OnForBody(BaseModel):
 
 class StemStartBody(BaseModel):
     model: str | None = None
+
+
+class ChordSegmentBody(BaseModel):
+    startSec: float
+    endSec: float
+    label: str
+    root: str | None = None
+    quality: str
+    confidence: float = 1.0
+
+
+class ChordsEditBody(BaseModel):
+    segments: list[ChordSegmentBody]
 
 
 class CoachTurn(BaseModel):
@@ -305,6 +319,27 @@ def get_job(job_id: str) -> dict:
     if doc is None:
         raise HTTPException(status_code=404, detail="Job not found")
     return doc
+
+
+@app.patch("/jobs/{job_id}/chords")
+def patch_job_chords(job_id: str, body: ChordsEditBody) -> dict:
+    if read_document(job_id) is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+    payload = [
+        {
+            "startSec": seg.startSec,
+            "endSec": seg.endSec,
+            "label": seg.label,
+            "root": seg.root,
+            "quality": seg.quality,
+            "confidence": seg.confidence,
+        }
+        for seg in body.segments
+    ]
+    try:
+        return update_document(job_id, lambda doc: replace_chord_segments(doc, payload))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
 
 
 @app.delete("/jobs/{job_id}")

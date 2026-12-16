@@ -9,12 +9,14 @@ import {
   getInbox,
   getJob,
   listJobs,
+  patchChordSegments,
   spectrogramUrl,
 } from "./api";
 import { mergeJobLibraries } from "./jobsPayload";
 import type { Health, Inbox, JobLibrary, JobSummary } from "./api";
 import AnalysisProgress from "./AnalysisProgress";
 import { analysisProgress, type ClientWait } from "./analysisProgress";
+import ChordEditor from "./ChordEditor";
 import DashboardDock from "./DashboardDock";
 import {
   inboxFolderLabel,
@@ -33,6 +35,15 @@ import StemsPanel from "./StemsPanel";
 import type { StemTransport } from "./StemsPanel";
 import { minChordDurationSec, simplifyChords } from "./chordDetail";
 import type { ChordDetail } from "./chordDetail";
+import {
+  mergeAdjacentBubbles,
+  mergeChordSnapshot,
+  relabelRange,
+  sameChordSegments,
+  splitRange,
+  type MergeDirection,
+  type ParsedChord,
+} from "./chordEdit";
 import FreqView from "./FreqView";
 import MixViewer from "./MixViewer";
 import ComparePanel from "./ComparePanel";
@@ -51,7 +62,7 @@ import {
 import { forgetLyricEditsFor, overlayLyricEdits, readLyricEdits, rememberLyricEdit } from "./lyricEdit";
 import { applyPlaySpeed, formatPlaySpeed, listenLabel, PLAY_SPEEDS, wirePlaySpeed, type PlaySpeed } from "./playbackSpeed";
 import { graphView, toggleGraphStem } from "./stemGraph";
-import type { AnalysisJob, Band, StemName } from "./types";
+import type { AnalysisJob, Band, ChordSegment, StemName } from "./types";
 import { stemNamesOf } from "./types";
 
 const CHORD_DISCLAIMER =
@@ -144,12 +155,17 @@ export default function App() {
   const [graphStems, setGraphStems] = useState<StemName[]>([]);
   const [followPlayGraph, setFollowPlayGraph] = useState(true);
   const [chordDetail, setChordDetail] = useState<ChordDetail>("less");
+  const [selectedChordKey, setSelectedChordKey] = useState<{ startSec: number; endSec: number } | null>(null);
+  const [chordBusy, setChordBusy] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState(0);
   const [restoring, setRestoring] = useState(() => Boolean(resolveRestoreJobId()));
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
   const [removingId, setRemovingId] = useState<string | null>(null);
   const discardJobRef = useRef(false);
+  const jobRef = useRef<AnalysisJob | null>(null);
+  const chordDirtyRef = useRef(false);
+  jobRef.current = job;
 
   const dropMissingJob = useCallback(() => {
     discardJobRef.current = true;
@@ -188,6 +204,8 @@ export default function App() {
   useEffect(() => {
     setZoom(1);
     setPan(0);
+    setSelectedChordKey(null);
+    chordDirtyRef.current = false;
   }, [job?.id]);
 
   const ready = job?.status === "complete";
@@ -430,7 +448,18 @@ export default function App() {
         try {
           const next = await getJob(target);
           if (cancelled) return;
-          keepJob(next);
+          const snap = readLastJobSnapshot();
+          const merged = mergeChordSnapshot(next, snap);
+          keepJob(merged);
+          const diskSegs = next.analyses.chords?.payload?.segments;
+          const snapSegs = merged.analyses.chords?.payload?.segments;
+          if (snapSegs && !sameChordSegments(diskSegs, snapSegs)) {
+            void patchChordSegments(merged.id, snapSegs)
+              .then((saved) => {
+                if (!cancelled) keepJob(saved);
+              })
+              .catch(() => undefined);
+          }
           setError(null);
         } catch (err) {
           if (cancelled) return;
@@ -546,8 +575,12 @@ export default function App() {
     let cancelled = false;
     const tick = async () => {
       try {
-        const next = await getJob(id);
+        let next = await getJob(id);
         if (cancelled) return;
+        const local = jobRef.current;
+        if (chordDirtyRef.current && local?.id === next.id && local.analyses.chords) {
+          next = { ...next, analyses: { ...next.analyses, chords: local.analyses.chords } };
+        }
         keepJob(next);
         if (next.status === "failed") {
           setError(next.error ?? "Analysis failed");
@@ -661,6 +694,19 @@ export default function App() {
     const minSec = minChordDurationSec(chordDetail, tempo?.payload?.bpm);
     return simplifyChords(rawChordSegments ?? [], minSec);
   }, [rawChordSegments, chordDetail, tempo?.payload?.bpm]);
+  const selectedChordIndex = useMemo(() => {
+    if (!selectedChordKey) return null;
+    const exact = chordSegments.findIndex(
+      (seg) =>
+        Math.abs(seg.startSec - selectedChordKey.startSec) < 1e-6 &&
+        Math.abs(seg.endSec - selectedChordKey.endSec) < 1e-6,
+    );
+    if (exact >= 0) return exact;
+    const covering = chordSegments.findIndex(
+      (seg) => seg.startSec <= selectedChordKey.startSec + 1e-6 && seg.endSec >= selectedChordKey.startSec + 1e-6,
+    );
+    return covering >= 0 ? covering : null;
+  }, [chordSegments, selectedChordKey]);
   const beats = tempo?.payload?.beatTimesSec ?? [];
   const chordDisclaimer = chords?.payload?.disclaimer ?? CHORD_DISCLAIMER;
 
@@ -669,6 +715,82 @@ export default function App() {
     [clientWait, job, health],
   );
   const showSong = Boolean(progress.showSong && job);
+
+  const commitChordSegments = useCallback(
+    async (next: ChordSegment[], select: { startSec: number; endSec: number } | null) => {
+      const current = jobRef.current;
+      const payload = current?.analyses.chords?.payload;
+      if (!current || !payload) return;
+      chordDirtyRef.current = true;
+      keepJob({
+        ...current,
+        analyses: {
+          ...current.analyses,
+          chords: {
+            ...current.analyses.chords,
+            payload: { ...payload, segments: next },
+          },
+        },
+      });
+      setSelectedChordKey(select);
+      setChordBusy(true);
+      try {
+        const saved = await patchChordSegments(current.id, next);
+        if (jobRef.current?.id !== current.id) return;
+        chordDirtyRef.current = false;
+        keepJob(saved);
+        setError(null);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Could not save chord edits");
+      } finally {
+        setChordBusy(false);
+      }
+    },
+    [keepJob],
+  );
+
+  const editRelabel = useCallback(
+    (parsed: ParsedChord) => {
+      const selected = selectedChordIndex != null ? chordSegments[selectedChordIndex] : null;
+      const raw = rawChordSegments ?? [];
+      if (!selected || !raw.length) return;
+      void commitChordSegments(relabelRange(raw, selected.startSec, selected.endSec, parsed), {
+        startSec: selected.startSec,
+        endSec: selected.endSec,
+      });
+    },
+    [chordSegments, commitChordSegments, rawChordSegments, selectedChordIndex],
+  );
+
+  const editMerge = useCallback(
+    (direction: MergeDirection, parsed: ParsedChord) => {
+      const selected = selectedChordIndex != null ? chordSegments[selectedChordIndex] : null;
+      const raw = rawChordSegments ?? [];
+      if (!selected || selectedChordIndex == null || !raw.length) return;
+      const neighbor = direction === "prev" ? chordSegments[selectedChordIndex - 1] : chordSegments[selectedChordIndex + 1];
+      if (!neighbor) return;
+      const start = Math.min(selected.startSec, neighbor.startSec);
+      const end = Math.max(selected.endSec, neighbor.endSec);
+      void commitChordSegments(mergeAdjacentBubbles(raw, chordSegments, selectedChordIndex, direction, parsed), {
+        startSec: start,
+        endSec: end,
+      });
+    },
+    [chordSegments, commitChordSegments, rawChordSegments, selectedChordIndex],
+  );
+
+  const editSplit = useCallback(
+    (atSec: number, left: ParsedChord, right: ParsedChord) => {
+      const selected = selectedChordIndex != null ? chordSegments[selectedChordIndex] : null;
+      const raw = rawChordSegments ?? [];
+      if (!selected || !raw.length) return;
+      void commitChordSegments(splitRange(raw, selected.startSec, selected.endSec, atSec, left, right), {
+        startSec: selected.startSec,
+        endSec: atSec,
+      });
+    },
+    [chordSegments, commitChordSegments, rawChordSegments, selectedChordIndex],
+  );
 
   const moduleLine = useMemo(() => {
     if (!job) return "";
@@ -779,6 +901,9 @@ export default function App() {
             currentTime={currentTime}
             zoom={zoom}
             pan={pan}
+            selectedStartSec={selectedChordIndex != null ? chordSegments[selectedChordIndex]?.startSec : null}
+            selectedEndSec={selectedChordIndex != null ? chordSegments[selectedChordIndex]?.endSec : null}
+            onSelectChord={(seg) => setSelectedChordKey(seg ? { startSec: seg.startSec, endSec: seg.endSec } : null)}
             onSeek={seekTo}
             onZoomPan={handleZoomPan}
           />
@@ -807,6 +932,18 @@ export default function App() {
               </button>
             </div>
           </div>
+          {ready && chords?.status === "complete" && (
+            <ChordEditor
+              displayed={chordSegments}
+              selectedIndex={selectedChordIndex}
+              currentTime={currentTime}
+              busy={chordBusy}
+              onRelabel={editRelabel}
+              onMerge={editMerge}
+              onSplit={editSplit}
+              onClear={() => setSelectedChordKey(null)}
+            />
+          )}
           <LyricsPanel job={job} health={health} onJob={keepJob} onError={setError} />
           <div className="transport">
             <button
