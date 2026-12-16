@@ -40,7 +40,7 @@ from .jobs import (
     update_document,
     write_document,
 )
-from .library import jobs_payload
+from .library import is_demo_fixture, jobs_payload, purge_demo_jobs
 from .modules import frequency
 from .modules import coach as coach_mod
 from .modules import drum_pocket as drum_pocket_mod
@@ -73,6 +73,10 @@ def _watch_uploads() -> None:
 async def lifespan(_app: FastAPI):
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     _stop_watch.clear()
+    try:
+        purge_demo_jobs()
+    except Exception:
+        pass
     try:
         sync_inbox()
     except Exception:
@@ -225,6 +229,11 @@ async def create_job(file: UploadFile = File(...)) -> dict:
     filename = Path(file.filename or "upload").name
     if not filename or filename in {".", ".."}:
         raise HTTPException(status_code=400, detail="Missing filename")
+    if is_demo_fixture(filename):
+        raise HTTPException(
+            status_code=400,
+            detail="That filename is a seed/demo file, not a mix from this computer",
+        )
     if not extension_ok(filename):
         allowed = ", ".join(sorted(ALLOWED_EXTENSIONS))
         raise HTTPException(

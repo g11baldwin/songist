@@ -10,7 +10,7 @@ The chord timeline is a CPU chroma estimate (major/minor triads, then G7 / Gm7 /
 
 Do this **on your computer**, in your own Chrome (or Safari). **Open file** or drag-and-drop a mix from your disk — the same picker you use in any web app. Jobs stay in `services/analyze/data/jobs` on the machine running the API. Try Live is a picture of a VM: it has no speakers, and a browser Download stays in that VM’s `~/Downloads`, not on your Mac.
 
-Past analyses lists only mixes you opened on this computer (newest five, duplicates collapsed). Seed/demo names such as `other.wav`, `verse-take.wav`, `chorus-ref.wav`, `demo-mix.wav`, and `older-cut.wav` are hidden. Files ready lists only on localhost:5173 when the API is this computer.
+Past analyses lists only mixes you opened on this computer (newest five, duplicates collapsed). Seed/demo names such as `other.wav`, `verse-take.wav`, `chorus-ref.wav`, `demo-mix.wav`, and `older-cut.wav` are not copied into the inbox or job list; leftover folders with those names are removed. Files ready lists only on localhost:5173 when the API is this computer. `Lost_5-short.wav` is a real mix and stays.
 
 ```bash
 git clone https://github.com/g11baldwin/songist.git

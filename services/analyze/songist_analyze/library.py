@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -41,6 +42,35 @@ def _checksum(value: Any) -> str:
 
 def is_demo_fixture(filename: Any) -> bool:
     return _filename_key(filename) in DEMO_FIXTURE_NAMES
+
+
+def purge_demo_jobs() -> list[str]:
+    """Delete stored seed/demo analyses so they cannot reappear in Past.
+
+    Hiding names is not enough: leftover folders in DATA_DIR stay on disk and
+    show up again if a client lists jobs without the filter.
+    """
+    deleted: list[str] = []
+    if not DATA_DIR.is_dir():
+        return deleted
+    root = DATA_DIR.resolve()
+    for row in iter_job_rows():
+        if not is_demo_fixture(row.get("filename")):
+            continue
+        name = row.get("dirName")
+        if not isinstance(name, str) or not name or name != Path(name).name:
+            continue
+        path = DATA_DIR / name
+        try:
+            resolved = path.resolve()
+            resolved.relative_to(root)
+        except (OSError, ValueError):
+            continue
+        if not resolved.is_dir():
+            continue
+        shutil.rmtree(resolved)
+        deleted.append(name)
+    return deleted
 
 
 def same_mix(left: dict[str, Any], right: dict[str, Any]) -> bool:
@@ -136,6 +166,7 @@ def matching_job_dir_names(job_id: str) -> list[str]:
 
 def list_jobs() -> list[dict[str, Any]]:
     """Summaries of analyses already on this machine's DATA_DIR. Newest first."""
+    purge_demo_jobs()
     return dedupe_jobs(
         [
             _public_row(row)
@@ -147,6 +178,7 @@ def list_jobs() -> list[dict[str, Any]]:
 
 def jobs_payload() -> dict[str, Any]:
     """GET /jobs body. Cloud VMs never list leftover agent jobs as Past analyses."""
+    purge_demo_jobs()
     if is_cloud_agent():
         return {
             "thisComputer": False,

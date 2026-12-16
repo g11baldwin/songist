@@ -203,6 +203,24 @@ def test_list_jobs_skips_demo_fixtures(tmp_path, monkeypatch) -> None:
     payload = jobs.jobs_payload()
     assert [row["id"] for row in payload["jobs"]] == ["job_real"]
     assert [row["filename"] for row in jobs.list_jobs()] == ["Lost_5-short.wav"]
+    assert (root / "job_real").is_dir()
+    assert not (root / "job_other").exists()
+    assert not (root / "job_verse").exists()
+    assert not (root / "job_chorus").exists()
+    assert not (root / "job_demo").exists()
+    assert not (root / "job_cut").exists()
+
+
+def test_purge_demo_jobs_keeps_real_mix(tmp_path, monkeypatch) -> None:
+    root = tmp_path / "jobs"
+    _write_job(root, "job_other", "2026-12-15T12:00:00Z", "other.wav", 40)
+    _write_job(root, "job_real", "2026-12-15T07:00:00Z", "Lost_5-short.wav", 83.3)
+    monkeypatch.setattr(jobs, "DATA_DIR", root)
+    deleted = jobs.purge_demo_jobs()
+    assert set(deleted) == {"job_other"}
+    assert not (root / "job_other").exists()
+    assert (root / "job_real").is_dir()
+    assert [row["filename"] for row in jobs.list_jobs()] == ["Lost_5-short.wav"]
 
 
 def test_list_jobs_dedupes_by_checksum(tmp_path, monkeypatch) -> None:
