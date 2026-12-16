@@ -3,9 +3,23 @@ import type { AnalysisJob } from "./types";
 
 const DURATION_TOLERANCE_SEC = 0.15;
 
+/** Seed/demo rows Gary never opened. Do not invent more names. */
+export const DEMO_FIXTURE_NAMES = new Set([
+  "other.wav",
+  "verse-take.wav",
+  "chorus-ref.wav",
+  "demo-mix.wav",
+  "older-cut.wav",
+  "c-major-120bpm.wav",
+]);
+
 function filenameKey(name: string): string {
   const slash = Math.max(name.lastIndexOf("/"), name.lastIndexOf("\\"));
   return name.slice(slash + 1).trim().toLowerCase();
+}
+
+export function isDemoFixture(filename: string | null | undefined): boolean {
+  return DEMO_FIXTURE_NAMES.has(filenameKey(filename ?? ""));
 }
 
 function checksumKey(value: string | null | undefined): string {
@@ -32,6 +46,7 @@ export function uniqueJobSummaries(jobs: JobSummary[]): JobSummary[] {
   const unique: JobSummary[] = [];
   for (const row of jobs) {
     if (!row.id) continue;
+    if (isDemoFixture(row.filename)) continue;
     if (unique.some((kept) => sameMix(row, kept))) continue;
     unique.push(row);
   }

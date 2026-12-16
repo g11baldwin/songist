@@ -13,7 +13,15 @@ import {
 } from "./api";
 import type { Health, Inbox, JobLibrary, JobSummary } from "./api";
 import DashboardDock from "./DashboardDock";
-import { inboxFolderLabel, libraryPathLabel, remoteUiMessage, shouldFetchInbox, visibleInboxTracks } from "./inboxSelect";
+import {
+  inboxFolderLabel,
+  libraryPathLabel,
+  remoteUiMessage,
+  shouldFetchInbox,
+  shouldFetchPastJobs,
+  visibleInboxTracks,
+  visiblePastJobs,
+} from "./inboxSelect";
 import { matchingJobIds, sameMix, summaryFromJob, uniqueJobSummaries } from "./jobLibrary";
 import LyricsPanel, { LyricsSheet } from "./LyricsPanel";
 import ScoreLanes from "./ScoreLanes";
@@ -228,6 +236,19 @@ export default function App() {
     if (event.time != null) setCurrentTime(event.time);
   };
 
+  const refreshLibrary = useCallback(async () => {
+    const origin = window.location.origin;
+    if (!shouldFetchPastJobs(origin, health)) {
+      setLibrary({ thisComputer: false, dataPath: null, jobs: [] });
+      return;
+    }
+    const next = await listJobs();
+    setLibrary({
+      ...next,
+      jobs: uniqueJobSummaries(visiblePastJobs(next, origin, health)),
+    });
+  }, [health]);
+
   const beginJob = useCallback(async (runner: () => Promise<AnalysisJob>) => {
     discardJobRef.current = false;
     setError(null);
@@ -252,11 +273,9 @@ export default function App() {
       }
     } finally {
       setBusy(false);
-      void listJobs()
-        .then((next) => setLibrary({ ...next, jobs: uniqueJobSummaries(next.jobs ?? []) }))
-        .catch(() => undefined);
+      void refreshLibrary().catch(() => undefined);
     }
-  }, [keepJob, dropMissingJob]);
+  }, [keepJob, dropMissingJob, refreshLibrary]);
 
   const upload = useCallback(
     async (file: File) => {
@@ -279,11 +298,6 @@ export default function App() {
     },
     [beginJob],
   );
-
-  const refreshLibrary = useCallback(async () => {
-    const next = await listJobs();
-    setLibrary({ ...next, jobs: uniqueJobSummaries(next.jobs ?? []) });
-  }, []);
 
   const viewingThisMix = useCallback(
     (row: JobSummary, deletedIds?: string[]) => {
@@ -345,15 +359,31 @@ export default function App() {
     void (async () => {
       try {
         let listed: JobLibrary | null = null;
+        const origin = window.location.origin;
+        let nextHealth: Health | null = null;
         try {
-          const next = await listJobs();
-          listed = { ...next, jobs: uniqueJobSummaries(next.jobs ?? []) };
-          if (!cancelled) setLibrary(listed);
+          nextHealth = await getHealth();
+          if (!cancelled) setHealth(nextHealth);
         } catch {
-          listed = null;
+          nextHealth = null;
+        }
+        if (!shouldFetchPastJobs(origin, nextHealth)) {
+          listed = { thisComputer: false, dataPath: null, jobs: [] };
+          if (!cancelled) setLibrary(listed);
+        } else {
+          try {
+            const next = await listJobs();
+            listed = {
+              ...next,
+              jobs: uniqueJobSummaries(visiblePastJobs(next, origin, nextHealth)),
+            };
+            if (!cancelled) setLibrary(listed);
+          } catch {
+            listed = null;
+          }
         }
         if (cancelled) return;
-        if (shouldDropStaleRestore(id, listed?.jobs ?? null)) {
+        if (shouldDropStaleRestore(id, listed == null ? null : listed.jobs)) {
           dropMissingJob();
           return;
         }
@@ -410,11 +440,20 @@ export default function App() {
       } else if (!cancelled) {
         setInbox(null);
       }
-      try {
-        const next = await listJobs();
-        if (!cancelled) setLibrary({ ...next, jobs: uniqueJobSummaries(next.jobs ?? []) });
-      } catch {
-        /* library is optional until the API is up */
+      if (shouldFetchPastJobs(origin, nextHealth)) {
+        try {
+          const next = await listJobs();
+          if (!cancelled) {
+            setLibrary({
+              ...next,
+              jobs: uniqueJobSummaries(visiblePastJobs(next, origin, nextHealth)),
+            });
+          }
+        } catch {
+          /* library is optional until the API is up */
+        }
+      } else if (!cancelled) {
+        setLibrary({ thisComputer: false, dataPath: null, jobs: [] });
       }
     };
     void tick();
@@ -575,6 +614,7 @@ export default function App() {
 
   const origin = typeof window === "undefined" ? "" : window.location.origin;
   const inboxTracks = visibleInboxTracks(inbox, origin, health);
+  const pastJobs = uniqueJobSummaries(visiblePastJobs(library, origin, health));
   const remoteMessage = remoteUiMessage(origin, health);
 
   return (
@@ -586,7 +626,7 @@ export default function App() {
         over={over}
         onOver={setOver}
         onFile={(file) => void upload(file)}
-        jobs={uniqueJobSummaries(library?.jobs ?? [])}
+        jobs={pastJobs}
         currentJobId={job?.id ?? null}
         confirmRemoveId={confirmRemoveId}
         removingId={removingId}
@@ -947,7 +987,7 @@ export default function App() {
       {job && ready && (
         <ComparePanel
           job={job}
-          libraryJobs={library?.jobs ?? []}
+          libraryJobs={pastJobs}
           health={health}
           onError={setError}
           onLibraryRefresh={refreshLibrary}

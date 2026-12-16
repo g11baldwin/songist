@@ -1,4 +1,4 @@
-import { matchingJobIds, uniqueJobSummaries } from "./jobLibrary.ts";
+import { isDemoFixture, matchingJobIds, uniqueJobSummaries } from "./jobLibrary.ts";
 import type { JobSummary } from "./api.ts";
 
 function assertEqual<T>(got: T, expected: T, label: string): void {
@@ -57,6 +57,26 @@ assertEqual(
   ]).map((row) => row.id),
   ["job_new"],
   "83.3 vs 83.35 is the same mix",
+);
+
+assertEqual(isDemoFixture("Other.WAV"), true, "other.wav is a demo fixture");
+assertEqual(isDemoFixture("verse-take.wav"), true, "verse-take.wav is a demo fixture");
+assertEqual(isDemoFixture("chorus-ref.wav"), true, "chorus-ref.wav is a demo fixture");
+assertEqual(isDemoFixture("demo-mix.wav"), true, "demo-mix.wav is a demo fixture");
+assertEqual(isDemoFixture("older-cut.wav"), true, "older-cut.wav is a demo fixture");
+assertEqual(isDemoFixture("Lost_5-short.wav"), false, "Gary's mix is not a fixture");
+
+assertEqual(
+  uniqueJobSummaries([
+    mix({ id: "job_other", filename: "other.wav", durationSec: 40 }),
+    mix({ id: "job_verse", filename: "verse-take.wav", durationSec: 22 }),
+    mix({ id: "job_chorus", filename: "chorus-ref.wav", durationSec: 18 }),
+    mix({ id: "job_demo", filename: "demo-mix.wav", durationSec: 95 }),
+    mix({ id: "job_cut", filename: "older-cut.wav", durationSec: 30 }),
+    mix({ id: "job_real", filename: "Lost_5-short.wav", durationSec: 83.3 }),
+  ]).map((row) => row.filename),
+  ["Lost_5-short.wav"],
+  "demo fixtures never appear in Past analyses",
 );
 
 assertEqual(

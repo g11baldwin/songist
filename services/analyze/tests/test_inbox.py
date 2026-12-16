@@ -70,9 +70,21 @@ def test_list_tracks_reads_local_inbox(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(inbox, "is_cloud_agent", lambda: False)
     monkeypatch.setattr(inbox, "inbox_dir", lambda: box)
     monkeypatch.setattr(inbox, "project_uploads", lambda: None)
-    monkeypatch.setattr(inbox, "FIXTURES_DIR", tmp_path / "no-fixtures")
     tracks = inbox.list_tracks()
     assert [track["filename"] for track in tracks] == ["mix.wav"]
+
+
+def test_list_tracks_skips_demo_fixtures(tmp_path, monkeypatch) -> None:
+    box = tmp_path / "inbox"
+    box.mkdir()
+    (box / "demo-mix.wav").write_bytes(b"RIFF")
+    (box / "verse-take.wav").write_bytes(b"RIFF")
+    (box / "Lost_5-short.wav").write_bytes(b"RIFF")
+    monkeypatch.setattr(inbox, "is_cloud_agent", lambda: False)
+    monkeypatch.setattr(inbox, "inbox_dir", lambda: box)
+    monkeypatch.setattr(inbox, "project_uploads", lambda: None)
+    tracks = inbox.list_tracks()
+    assert [track["filename"] for track in tracks] == ["Lost_5-short.wav"]
 
 
 def test_list_tracks_empty_on_cloud_vm(tmp_path, monkeypatch) -> None:
@@ -91,16 +103,28 @@ def test_sync_copies_optional_project_uploads(tmp_path, monkeypatch) -> None:
     (drop / "song.mp3").write_bytes(b"id3")
     monkeypatch.setattr(inbox, "inbox_dir", lambda: box)
     monkeypatch.setattr(inbox, "project_uploads", lambda: drop)
-    monkeypatch.setattr(inbox, "FIXTURES_DIR", tmp_path / "no-fixtures")
     inbox.sync_inbox()
     assert (box / "song.mp3").is_file()
+
+
+def test_sync_does_not_copy_fixtures(tmp_path, monkeypatch) -> None:
+    box = tmp_path / "inbox"
+    fixtures = tmp_path / "fixtures"
+    fixtures.mkdir()
+    (fixtures / "c-major-120bpm.wav").write_bytes(b"RIFF")
+    monkeypatch.setattr(inbox, "is_cloud_agent", lambda: False)
+    monkeypatch.setattr(inbox, "inbox_dir", lambda: box)
+    monkeypatch.setattr(inbox, "project_uploads", lambda: None)
+    inbox.sync_inbox()
+    assert box.is_dir()
+    assert not (box / "c-major-120bpm.wav").exists()
+    assert inbox.list_tracks() == []
 
 
 def test_inbox_payload_hides_cloud_vm_path(monkeypatch) -> None:
     monkeypatch.setattr(inbox, "is_cloud_agent", lambda: False)
     monkeypatch.setenv("SONGIST_INBOX", "/home/ubuntu/Songist-Uploads")
     monkeypatch.setattr(inbox, "DATA_DIR", Path("/tmp/songist-jobs"))
-    monkeypatch.setattr(inbox, "FIXTURES_DIR", Path("/tmp/no-fixtures"))
     monkeypatch.setattr(inbox, "list_tracks", lambda: [])
     payload = inbox.inbox_payload()
     assert payload["thisComputer"] is True
@@ -145,7 +169,6 @@ def test_inbox_payload_paths_are_this_machine(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(inbox, "is_cloud_agent", lambda: False)
     monkeypatch.setenv("SONGIST_INBOX", str(box))
     monkeypatch.setattr(inbox, "DATA_DIR", data)
-    monkeypatch.setattr(inbox, "FIXTURES_DIR", tmp_path / "no-fixtures")
     monkeypatch.setattr(inbox, "project_uploads", lambda: None)
     payload = inbox.inbox_payload()
     label = inbox.folder_label(box)

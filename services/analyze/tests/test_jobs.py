@@ -139,7 +139,7 @@ def test_delete_job_removes_folder_and_list_row(tmp_path, monkeypatch) -> None:
 def test_delete_matching_jobs_removes_every_copy_of_the_mix(tmp_path, monkeypatch) -> None:
     """A visible row delete must drop every stored copy, not reveal an older one."""
     root = tmp_path / "jobs"
-    _write_job(root, "job_keep", "2026-12-09T13:00:00Z", "other.wav", 10)
+    _write_job(root, "job_keep", "2026-12-09T13:00:00Z", "keep.wav", 10)
     _write_job(root, "job_old", "2026-12-01T00:00:00Z", "Lost_5-short.wav", 83.3)
     _write_job(root, "job_new", "2026-12-09T12:00:00Z", "Lost_5-short.wav", 83.35)
     monkeypatch.setattr(jobs, "DATA_DIR", root)
@@ -190,9 +190,48 @@ def test_delete_matching_jobs_same_id_in_other_folder(tmp_path, monkeypatch) -> 
     assert jobs.list_jobs() == []
 
 
+def test_list_jobs_skips_demo_fixtures(tmp_path, monkeypatch) -> None:
+    root = tmp_path / "jobs"
+    _write_job(root, "job_other", "2026-12-15T12:00:00Z", "other.wav", 40)
+    _write_job(root, "job_verse", "2026-12-15T11:00:00Z", "verse-take.wav", 22)
+    _write_job(root, "job_chorus", "2026-12-15T10:00:00Z", "chorus-ref.wav", 18)
+    _write_job(root, "job_demo", "2026-12-15T09:00:00Z", "demo-mix.wav", 95)
+    _write_job(root, "job_cut", "2026-12-15T08:00:00Z", "older-cut.wav", 30)
+    _write_job(root, "job_real", "2026-12-15T07:00:00Z", "Lost_5-short.wav", 83.3)
+    monkeypatch.setattr(jobs, "DATA_DIR", root)
+    monkeypatch.setattr(jobs, "is_cloud_agent", lambda: False)
+    payload = jobs.jobs_payload()
+    assert [row["id"] for row in payload["jobs"]] == ["job_real"]
+    assert [row["filename"] for row in jobs.list_jobs()] == ["Lost_5-short.wav"]
+
+
 def test_list_jobs_dedupes_by_checksum(tmp_path, monkeypatch) -> None:
     root = tmp_path / "jobs"
     _write_job(root, "job_old", "2026-12-01T00:00:00Z", "take1.wav", 40, checksum="abc")
     _write_job(root, "job_new", "2026-12-09T12:00:00Z", "take2.wav", 41, checksum="ABC")
     monkeypatch.setattr(jobs, "DATA_DIR", root)
     assert [row["id"] for row in jobs.list_jobs()] == ["job_new"]
+
+
+def test_jobs_payload_empty_on_cloud_vm(tmp_path, monkeypatch) -> None:
+    root = tmp_path / "jobs"
+    _write_job(root, "job_cloud", "2026-12-15T00:00:00Z", "c-major-120bpm.wav", 8)
+    _write_job(root, "job_other", "2026-12-14T00:00:00Z", "agent-mix.wav", 12)
+    monkeypatch.setattr(jobs, "DATA_DIR", root)
+    monkeypatch.setattr(jobs, "is_cloud_agent", lambda: True)
+    payload = jobs.jobs_payload()
+    assert payload["thisComputer"] is False
+    assert payload["dataPath"] is None
+    assert payload["jobs"] == []
+
+
+def test_jobs_payload_lists_this_computer(tmp_path, monkeypatch) -> None:
+    root = tmp_path / "jobs"
+    _write_job(root, "job_new", "2026-12-09T12:00:00Z", "Lost_5-short.wav", 83.35)
+    _write_job(root, "job_old", "2026-12-01T00:00:00Z", "Lost_5-short.wav", 83.3)
+    monkeypatch.setattr(jobs, "DATA_DIR", root)
+    monkeypatch.setattr(jobs, "is_cloud_agent", lambda: False)
+    payload = jobs.jobs_payload()
+    assert payload["thisComputer"] is True
+    assert payload["dataPath"] == str(root)
+    assert [row["id"] for row in payload["jobs"]] == ["job_new"]
