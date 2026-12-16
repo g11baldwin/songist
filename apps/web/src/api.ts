@@ -40,7 +40,8 @@ export type JobSummary = {
 };
 
 export type JobLibrary = {
-  dataPath: string;
+  dataPath?: string | null;
+  thisComputer?: boolean;
   jobs: JobSummary[];
 };
 
@@ -50,10 +51,25 @@ export async function listJobs(): Promise<JobLibrary> {
   return res.json();
 }
 
-export async function deleteJob(id: string): Promise<void> {
+export type DeleteJobResult = {
+  ok: boolean;
+  id: string;
+  deleted?: string[];
+};
+
+export async function deleteJob(id: string): Promise<DeleteJobResult> {
   const res = await fetch(`/api/jobs/${encodeURIComponent(id)}`, { method: "DELETE" });
   if (res.status === 404) throw new JobNotFoundError(id);
   if (!res.ok) throw new Error(await readError(res));
+  try {
+    const body = (await res.json()) as DeleteJobResult;
+    const deleted = Array.isArray(body.deleted)
+      ? body.deleted.filter((name): name is string => typeof name === "string" && Boolean(name))
+      : [];
+    return { ok: true, id: body.id || id, deleted: deleted.length ? deleted : [id] };
+  } catch {
+    return { ok: true, id, deleted: [id] };
+  }
 }
 
 export function audioUrl(id: string): string {
@@ -115,9 +131,11 @@ export type InboxTrack = {
 };
 
 export type Inbox = {
-  dropPath: string;
-  inboxPath: string;
-  dataPath?: string;
+  thisComputer?: boolean;
+  dropPath: string | null;
+  inboxPath: string | null;
+  inboxLabel?: string | null;
+  dataPath?: string | null;
   tracks: InboxTrack[];
 };
 
@@ -125,6 +143,7 @@ export type Health = {
   ok: boolean;
   engine: string;
   version: string;
+  thisComputer?: boolean;
   stems: {
     available: boolean;
     device: string;

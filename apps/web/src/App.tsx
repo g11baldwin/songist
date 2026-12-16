@@ -11,8 +11,10 @@ import {
   listJobs,
   spectrogramUrl,
 } from "./api";
-import type { Health, Inbox, JobLibrary } from "./api";
-import { uniqueJobSummaries } from "./jobLibrary";
+import type { Health, Inbox, JobLibrary, JobSummary } from "./api";
+import DashboardDock from "./DashboardDock";
+import { inboxFolderLabel, libraryPathLabel, remoteUiMessage, shouldFetchInbox, visibleInboxTracks } from "./inboxSelect";
+import { matchingJobIds, sameMix, summaryFromJob, uniqueJobSummaries } from "./jobLibrary";
 import LyricsPanel, { LyricsSheet } from "./LyricsPanel";
 import ScoreLanes from "./ScoreLanes";
 import StemsPanel from "./StemsPanel";
@@ -102,12 +104,6 @@ function dbToHeight(db: number): number {
   const min = -70;
   const max = -5;
   return Math.max(6, Math.min(100, ((db - min) / (max - min)) * 100));
-}
-
-function fmtBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 export default function App() {
@@ -289,32 +285,43 @@ export default function App() {
     setLibrary({ ...next, jobs: uniqueJobSummaries(next.jobs ?? []) });
   }, []);
 
+  const viewingThisMix = useCallback(
+    (row: JobSummary, deletedIds?: string[]) => {
+      if (!job) return false;
+      if (deletedIds?.includes(job.id) || job.id === row.id) return true;
+      return sameMix(summaryFromJob(job), row);
+    },
+    [job],
+  );
+
+  const closeOpenJob = useCallback(() => {
+    discardJobRef.current = true;
+    forgetLastJob();
+    syncJobUrl(null);
+    audioRef.current?.pause();
+    if (audioRef.current) audioRef.current.removeAttribute("src");
+    stemsRef.current?.pause();
+    setPlaying(false);
+    setJob(null);
+  }, []);
+
   const removePast = useCallback(
-    async (id: string) => {
-      setRemovingId(id);
+    async (row: JobSummary) => {
+      setRemovingId(row.id);
       setError(null);
       try {
-        await deleteJob(id);
+        const result = await deleteJob(row.id);
         setConfirmRemoveId(null);
-        if (job?.id === id) {
-          discardJobRef.current = true;
-          forgetLastJob();
-          syncJobUrl(null);
-          audioRef.current?.pause();
-          if (audioRef.current) audioRef.current.removeAttribute("src");
-          stemsRef.current?.pause();
-          setPlaying(false);
-          setJob(null);
+        const deletedIds = result.deleted?.length ? result.deleted : matchingJobIds(library?.jobs ?? [], row);
+        if (viewingThisMix(row, deletedIds)) {
+          closeOpenJob();
         }
         await refreshLibrary();
       } catch (err) {
         if (isMissingJobError(err)) {
           setConfirmRemoveId(null);
-          if (job?.id === id) {
-            discardJobRef.current = true;
-            forgetLastJob();
-            syncJobUrl(null);
-            setJob(null);
+          if (viewingThisMix(row)) {
+            closeOpenJob();
           }
           await refreshLibrary().catch(() => undefined);
           return;
@@ -324,7 +331,7 @@ export default function App() {
         setRemovingId(null);
       }
     },
-    [job?.id, refreshLibrary],
+    [closeOpenJob, library?.jobs, refreshLibrary, viewingThisMix],
   );
 
   useEffect(() => {
@@ -384,12 +391,24 @@ export default function App() {
 
   useEffect(() => {
     let cancelled = false;
+    const origin = window.location.origin;
     const tick = async () => {
+      let nextHealth: Health | null = null;
       try {
-        const next = await getInbox();
-        if (!cancelled) setInbox(next);
+        nextHealth = await getHealth();
+        if (!cancelled) setHealth(nextHealth);
       } catch {
-        /* inbox is optional until the API is up */
+        /* health is optional until the API is up */
+      }
+      if (shouldFetchInbox(origin, nextHealth)) {
+        try {
+          const next = await getInbox();
+          if (!cancelled) setInbox(next);
+        } catch {
+          /* inbox is optional until the API is up */
+        }
+      } else if (!cancelled) {
+        setInbox(null);
       }
       try {
         const next = await listJobs();
@@ -403,18 +422,6 @@ export default function App() {
     return () => {
       cancelled = true;
       window.clearInterval(handle);
-    };
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    void getHealth()
-      .then((next) => {
-        if (!cancelled) setHealth(next);
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
     };
   }, []);
 
@@ -566,166 +573,50 @@ export default function App() {
     return "Queued…";
   }, [health, job]);
 
+  const origin = typeof window === "undefined" ? "" : window.location.origin;
+  const inboxTracks = visibleInboxTracks(inbox, origin, health);
+  const remoteMessage = remoteUiMessage(origin, health);
+
   return (
     <div className="app">
-      <header className="top">
+      <DashboardDock
+        fileRef={fileRef}
+        busy={busy}
+        blocked={analyzing || restoring}
+        over={over}
+        onOver={setOver}
+        onFile={(file) => void upload(file)}
+        jobs={uniqueJobSummaries(library?.jobs ?? [])}
+        currentJobId={job?.id ?? null}
+        confirmRemoveId={confirmRemoveId}
+        removingId={removingId}
+        onConfirmRemove={setConfirmRemoveId}
+        onOpen={(id) => void openPast(id)}
+        onRemove={(row) => void removePast(row)}
+        inboxTracks={inboxTracks}
+        inboxPath={inboxFolderLabel(inbox?.inboxPath ?? inbox?.inboxLabel)}
+        libraryPath={libraryPathLabel(library?.dataPath ?? inbox?.dataPath)}
+        remoteMessage={remoteMessage}
+        onAnalyzeInbox={(filename) => void pickInbox(filename)}
+      >
         <div>
           <h1 className="wordmark">
             Son<span>gist</span>
           </h1>
           <p className="tag">Upload a mix. Read the room it was mixed in.</p>
         </div>
-        <button
-          className="upload"
-          type="button"
-          onClick={() => fileRef.current?.click()}
-          disabled={busy || analyzing || restoring}
-        >
-          Open file
-        </button>
-        <input
-          ref={fileRef}
-          className="file-input"
-          type="file"
-          accept={ACCEPT}
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            if (file) void upload(file);
-            e.target.value = "";
-          }}
-        />
-      </header>
-
-      {!(restoring && !job) && (
-        <div
-          className={`drop ${over ? "over" : ""}${job ? " compact" : ""}`}
-          onDragOver={(e) => {
-            e.preventDefault();
-            setOver(true);
-          }}
-          onDragLeave={() => setOver(false)}
-          onDrop={(e) => {
-            e.preventDefault();
-            setOver(false);
-            const file = e.dataTransfer.files[0];
-            if (file) void upload(file);
-          }}
-          onClick={() => fileRef.current?.click()}
-        >
-          <h2>Drop a mix from this computer</h2>
-          <p>wav · flac · mp3 · m4a · ogg · aac · up to 8 minutes · click or drag-and-drop</p>
-        </div>
-      )}
-
-      <section className="inbox library">
-        <header>
-          <h3>Past analyses on this computer</h3>
-          {library && <span className="path">{library.dataPath}</span>}
-        </header>
-        {(library?.jobs ?? []).length === 0 ? (
-          <p className="hint">
-            None on this machine yet. Songist used to keep only the last job in the browser. Analyses
-            live in <code>{library?.dataPath ?? inbox?.dataPath ?? "services/analyze/data/jobs"}</code>{" "}
-            on the computer that ran the API. Songs you opened on Try Live or another computer stayed
-            there — they do not follow you here.
-          </p>
-        ) : (
-          <div className="library-scroll" role="region" aria-label="Past analyses">
-            <ul>
-              {uniqueJobSummaries(library?.jobs ?? []).map((row) => (
-                <li key={row.id}>
-                  <div>
-                    <strong>{row.filename}</strong>
-                    <span>
-                      {confirmRemoveId === row.id
-                        ? "Remove from this computer?"
-                        : `${row.status}${row.durationSec != null ? ` · ${fmtTime(row.durationSec)}` : ""}`}
-                    </span>
-                  </div>
-                  <div className="library-actions">
-                    {confirmRemoveId === row.id ? (
-                      <>
-                        <button
-                          type="button"
-                          className="upload ghost"
-                          disabled={removingId === row.id}
-                          onClick={() => setConfirmRemoveId(null)}
-                        >
-                          Cancel
-                        </button>
-                        <button
-                          type="button"
-                          className="upload danger"
-                          disabled={removingId === row.id}
-                          onClick={() => void removePast(row.id)}
-                        >
-                          {removingId === row.id ? "Removing…" : "Remove"}
-                        </button>
-                      </>
-                    ) : (
-                      <>
-                        <button
-                          type="button"
-                          className="upload"
-                          disabled={busy || analyzing || restoring || job?.id === row.id}
-                          onClick={() => void openPast(row.id)}
-                        >
-                          {job?.id === row.id ? "This one" : "Open"}
-                        </button>
-                        <button
-                          type="button"
-                          className="upload ghost"
-                          disabled={busy || analyzing || restoring || removingId != null}
-                          onClick={() => setConfirmRemoveId(row.id)}
-                        >
-                          Remove
-                        </button>
-                      </>
-                    )}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-        {(library?.jobs ?? []).length > 0 && (
-          <p className="hint">
-            Remove deletes that analysis folder on this computer, after you confirm. Cancel leaves
-            the row. The list still shows the newest five, then scrolls.
-          </p>
-        )}
-      </section>
-
-      {(inbox?.tracks ?? []).length > 0 && (
-        <section className="inbox">
-          <header>
-            <h3>Files ready to analyze</h3>
-            {inbox && <span className="path">{inbox.inboxPath}</span>}
-          </header>
-          <p className="hint">
-            These are audio files in <code>{inbox?.inboxPath}</code>, not past jobs. Analyze copies
-            them into the jobs folder on this machine.
-          </p>
-          <ul>
-            {(inbox?.tracks ?? []).map((track) => (
-              <li key={track.filename}>
-                <div>
-                  <strong>{track.filename}</strong>
-                  <span>{fmtBytes(track.bytes)}</span>
-                </div>
-                <button
-                  type="button"
-                  className="upload"
-                  disabled={busy || analyzing || restoring}
-                  onClick={() => void pickInbox(track.filename)}
-                >
-                  Analyze
-                </button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+      </DashboardDock>
+      <input
+        ref={fileRef}
+        className="file-input"
+        type="file"
+        accept={ACCEPT}
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) void upload(file);
+          e.target.value = "";
+        }}
+      />
 
       {error && <div className="error">{error}</div>}
       {restoring && !job && <div className="status">Restoring last analysis…</div>}

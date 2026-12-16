@@ -1,4 +1,5 @@
 import type { JobSummary } from "./api";
+import type { AnalysisJob } from "./types";
 
 const DURATION_TOLERANCE_SEC = 0.15;
 
@@ -35,4 +36,28 @@ export function uniqueJobSummaries(jobs: JobSummary[]): JobSummary[] {
     unique.push(row);
   }
   return unique;
+}
+
+export function summaryFromJob(job: AnalysisJob): JobSummary {
+  return {
+    id: job.id,
+    filename: job.audio?.filename ?? job.id,
+    status: job.status,
+    createdAt: job.createdAt,
+    durationSec: job.audio?.durationSec,
+    checksumSha256: job.audio?.checksumSha256,
+  };
+}
+
+/** Every stored job id that the past-analyses list treats as the same mix as target. */
+export function matchingJobIds(jobs: JobSummary[], target: JobSummary): string[] {
+  const ids: string[] = [];
+  const seen = new Set<string>();
+  for (const row of jobs) {
+    if (!row.id || seen.has(row.id)) continue;
+    if (!sameMix(row, target)) continue;
+    seen.add(row.id);
+    ids.push(row.id);
+  }
+  return ids;
 }

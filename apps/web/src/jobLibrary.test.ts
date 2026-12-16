@@ -1,4 +1,4 @@
-import { uniqueJobSummaries } from "./jobLibrary.ts";
+import { matchingJobIds, uniqueJobSummaries } from "./jobLibrary.ts";
 import type { JobSummary } from "./api.ts";
 
 function assertEqual<T>(got: T, expected: T, label: string): void {
@@ -57,4 +57,30 @@ assertEqual(
   ]).map((row) => row.id),
   ["job_new"],
   "83.3 vs 83.35 is the same mix",
+);
+
+assertEqual(
+  matchingJobIds(
+    [
+      mix({ id: "job_new", filename: "Lost_5-short.wav", durationSec: 83.35 }),
+      mix({ id: "job_old", filename: "Lost_5-short.wav", durationSec: 83.3 }),
+      mix({ id: "job_other", filename: "other.wav", durationSec: 83.3 }),
+    ],
+    mix({ id: "job_new", filename: "Lost_5-short.wav", durationSec: 83.35 }),
+  ),
+  ["job_new", "job_old"],
+  "remove row matches every name+duration copy",
+);
+
+assertEqual(
+  matchingJobIds(
+    [
+      mix({ id: "job_new", filename: "take2.wav", durationSec: 41, checksumSha256: "ABC" }),
+      mix({ id: "job_old", filename: "take1.wav", durationSec: 40, checksumSha256: "abc" }),
+      mix({ id: "job_other", filename: "take3.wav", durationSec: 40, checksumSha256: "zzz" }),
+    ],
+    mix({ id: "job_new", filename: "take2.wav", durationSec: 41, checksumSha256: "ABC" }),
+  ),
+  ["job_new", "job_old"],
+  "remove row matches every checksum copy",
 );
