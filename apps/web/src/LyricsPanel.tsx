@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { startLyrics, type Health } from "./api";
+import { applyLyricLineEdits } from "./lyricEdit";
 import { lyricsWaitCopy } from "./lyricsWait";
 import type { AnalysisJob, LyricLine } from "./types";
 
@@ -59,30 +60,96 @@ export default function LyricsPanel({ job, health, onJob, onError }: Props) {
 export function LyricsSheet({
   job,
   currentTime,
+  onJob,
 }: {
   job: AnalysisJob;
   currentTime: number;
+  onJob: (job: AnalysisJob) => void;
 }) {
   const lyrics = job.analyses.lyrics;
+  const [editing, setEditing] = useState(false);
+  const [drafts, setDrafts] = useState<string[]>([]);
+  useEffect(() => {
+    setEditing(false);
+  }, [job.id]);
   if (lyrics?.status !== "complete" || !lyrics.payload) return null;
-  const lines = lyrics.payload.lines ?? [];
+  const payload = lyrics.payload;
+  const lines = payload.lines ?? [];
   const current = lineAtTime(lines, currentTime);
+
+  const startEdit = () => {
+    setDrafts(lines.length ? lines.map((line) => line.text) : [payload.text]);
+    setEditing(true);
+  };
+
+  const save = () => {
+    onJob(applyLyricLineEdits(job, drafts));
+    setEditing(false);
+  };
+
   return (
     <article className="card lyric-card">
-      <h3>
-        Lyrics
-        {lyrics.payload.language ? <small> · {lyrics.payload.language}</small> : null}
-      </h3>
-      <p className="hint">{lyrics.payload.disclaimer}</p>
+      <div className="lyric-card-head">
+        <h3>
+          Lyrics
+          {payload.language ? <small> · {payload.language}</small> : null}
+          {payload.edited ? <small> · edited</small> : null}
+        </h3>
+        <div className="lyric-card-actions">
+          {editing ? (
+            <>
+              <button type="button" className="chip" onClick={() => setEditing(false)}>
+                Cancel
+              </button>
+              <button type="button" className="chip on" onClick={save}>
+                Save
+              </button>
+            </>
+          ) : (
+            <button type="button" className="chip" onClick={startEdit}>
+              Edit
+            </button>
+          )}
+        </div>
+      </div>
+      <p className="hint">{payload.disclaimer}</p>
       <div className="lyric-sheet">
-        {lines.length ? (
+        {editing ? (
+          lines.length ? (
+            lines.map((line, i) => (
+              <label key={`${line.startSec}-${i}`} className="lyric-line-edit">
+                <span className="lyric-line-time">
+                  {line.startSec.toFixed(1)}s
+                </span>
+                <input
+                  type="text"
+                  value={drafts[i] ?? ""}
+                  aria-label={`Lyric line starting at ${line.startSec.toFixed(1)} seconds`}
+                  onChange={(event) => {
+                    const next = [...drafts];
+                    next[i] = event.target.value;
+                    setDrafts(next);
+                  }}
+                />
+              </label>
+            ))
+          ) : (
+            <textarea
+              className="lyric-text-edit"
+              rows={6}
+              value={drafts[0] ?? ""}
+              aria-label="Sung lyrics"
+              onChange={(event) => setDrafts([event.target.value])}
+            />
+          )
+        ) : lines.length ? (
           lines.map((line, i) => (
             <p key={`${line.startSec}-${i}`} className={current === line ? "on" : undefined}>
               {line.text}
             </p>
           ))
         ) : (
-          <p>{lyrics.payload.text || "—"}</p>
+          <p>{payload.text || "—"}</p>
         )}
       </div>
     </article>

@@ -959,9 +959,26 @@ input {
   margin-top: 12px;
 }
 
+.lyric-card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.lyric-card-head h3 {
+  margin: 0;
+}
+
 .lyric-card h3 small {
   color: var(--muted);
   font-weight: 500;
+}
+
+.lyric-card-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
 }
 
 .lyric-sheet {
@@ -979,6 +996,37 @@ input {
 
 .lyric-sheet p.on {
   color: var(--ink);
+}
+
+.lyric-line-edit {
+  display: grid;
+  grid-template-columns: 4.2rem minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+  margin: 0 0 6px;
+}
+
+.lyric-line-time {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--faint);
+}
+
+.lyric-sheet input,
+.lyric-text-edit {
+  width: 100%;
+  border: 1px solid var(--line);
+  background: var(--panel-2);
+  color: var(--ink);
+  border-radius: 8px;
+  padding: 6px 8px;
+  font: inherit;
+  font-size: 15px;
+}
+
+.lyric-text-edit {
+  resize: vertical;
+  min-height: 120px;
 }
 
 .transport {
