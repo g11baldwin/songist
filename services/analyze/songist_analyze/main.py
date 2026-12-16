@@ -46,7 +46,14 @@ from .modules import coach as coach_mod
 from .modules import drum_pocket as drum_pocket_mod
 from .modules.lyrics import lyrics_runtime
 from .modules.stems import known_stem, requested_stem_model, stems_runtime
-from .pipeline import fail_lyrics_unavailable, fail_stems_unavailable, skip_stems, start_lyrics, start_stem_tab
+from .pipeline import (
+    fail_lyrics_unavailable,
+    fail_stems_unavailable,
+    save_lyric_edits,
+    skip_stems,
+    start_lyrics,
+    start_stem_tab,
+)
 from .workers import shutdown_workers, submit_fast, submit_lyrics, submit_stems, submit_tab
 
 CONTENT_TYPES = {
@@ -128,6 +135,17 @@ class CoachBody(BaseModel):
     messages: list[CoachTurn] = []
     genre: str | None = None
     references: list[dict[str, Any]] = []
+
+
+class LyricLineEdit(BaseModel):
+    startSec: float = 0
+    endSec: float = 0
+    text: str = ""
+
+
+class LyricEditBody(BaseModel):
+    lines: list[LyricLineEdit] = []
+    text: str | None = None
 
 
 def _create_job_from_file(source: Path, filename: str) -> dict:
@@ -358,6 +376,21 @@ def start_lyrics_endpoint(job_id: str) -> dict:
     start_lyrics(job_id)
     submit_lyrics(job_id)
     return read_document(job_id) or doc
+
+
+@app.put("/jobs/{job_id}/lyrics")
+def save_lyrics_endpoint(job_id: str, body: LyricEditBody) -> dict:
+    doc = read_document(job_id)
+    if doc is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+    try:
+        return save_lyric_edits(
+            job_id,
+            [{"startSec": item.startSec, "endSec": item.endSec, "text": item.text} for item in body.lines],
+            body.text,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @app.post("/jobs/{job_id}/stems/skip")

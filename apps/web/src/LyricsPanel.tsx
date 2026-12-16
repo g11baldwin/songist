@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { startLyrics, type Health } from "./api";
-import { applyLyricLineEdits } from "./lyricEdit";
+import { saveLyrics, startLyrics, type Health } from "./api";
+import { applyLyricLineEdits, rememberLyricEdit } from "./lyricEdit";
 import { lyricsWaitCopy } from "./lyricsWait";
 import type { AnalysisJob, LyricLine } from "./types";
 
@@ -61,10 +61,12 @@ export function LyricsSheet({
   job,
   currentTime,
   onJob,
+  onError,
 }: {
   job: AnalysisJob;
   currentTime: number;
   onJob: (job: AnalysisJob) => void;
+  onError?: (message: string | null) => void;
 }) {
   const lyrics = job.analyses.lyrics;
   const [editing, setEditing] = useState(false);
@@ -83,8 +85,17 @@ export function LyricsSheet({
   };
 
   const save = () => {
-    onJob(applyLyricLineEdits(job, drafts));
+    const next = applyLyricLineEdits(job, drafts);
+    rememberLyricEdit(next);
+    onJob(next);
     setEditing(false);
+    const payload = next.analyses.lyrics?.payload;
+    if (!payload) return;
+    void saveLyrics(job.id, { lines: payload.lines, text: payload.text })
+      .then(onJob)
+      .catch((err) => {
+        onError?.(err instanceof Error ? err.message : "Could not save lyric edits");
+      });
   };
 
   return (
