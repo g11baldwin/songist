@@ -195,6 +195,8 @@ export type Health = {
   engine: string;
   version: string;
   thisComputer?: boolean;
+  python?: string | null;
+  dataDir?: string | null;
   stems: {
     available: boolean;
     device: string;
@@ -202,6 +204,10 @@ export type Health = {
     cpuSlow: boolean;
     warning: string | null;
     warning6?: string | null;
+    demucsError?: string | null;
+    torchError?: string | null;
+    python?: string | null;
+    sysPath?: string[];
   };
   lyrics?: {
     available: boolean;

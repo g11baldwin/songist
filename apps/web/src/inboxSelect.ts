@@ -23,6 +23,24 @@ export function isLocalAppHost(hostname: string): boolean {
   return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]" || hostname === "::1";
 }
 
+/** RFC1918 IPv4. Chrome on the Mac often opens http://192.168.x.x:5173, not 127.0.0.1. */
+export function isPrivateLanHost(hostname: string): boolean {
+  const match = hostname.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (!match) return false;
+  const octets = match.slice(1).map(Number);
+  if (octets.some((n) => n > 255)) return false;
+  const [a, b] = octets;
+  if (a === 10) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  return false;
+}
+
+/** Loopback or this computer's LAN IP — still not a Cursor preview host. */
+export function isSongistUiHost(hostname: string): boolean {
+  return isLocalAppHost(hostname) || isPrivateLanHost(hostname);
+}
+
 /** Origin (or hostname) is loopback http(s), e.g. http://127.0.0.1:5173. */
 export function isLocalOrigin(originOrHost: string): boolean {
   const raw = originOrHost.trim();
@@ -35,13 +53,13 @@ export function isLocalOrigin(originOrHost: string): boolean {
   }
 }
 
-/** Songist Vite only: loopback on port 5173. :52379 is Cursor/Try Live, not our stack. */
+/** Songist Vite: loopback or RFC1918 on port 5173. :52379 is Cursor/Try Live, not our stack. */
 export function isSongistLocalOrigin(originOrHost: string): boolean {
   const raw = originOrHost.trim();
   if (!raw) return false;
   try {
     const url = raw.includes("://") ? new URL(raw) : new URL(`http://${raw}`);
-    if (!isLocalAppHost(url.hostname)) return false;
+    if (!isSongistUiHost(url.hostname)) return false;
     const port = url.port || (url.protocol === "https:" ? "443" : "80");
     return port === SONGIST_UI_PORT;
   } catch {
@@ -59,7 +77,7 @@ export function isCloudInbox(inbox: InboxLike | null | undefined): boolean {
   return blob.includes(CLOUD_VM_HOME) || blob.includes("/agent/") || blob.includes("/cursor/stores");
 }
 
-/** Files ready and Past analyses: http://127.0.0.1:5173 (or localhost:5173) with a local API. */
+/** Files ready and Past analyses: Vite :5173 on this computer (loopback or LAN) with a local API. */
 export function shouldFetchInbox(
   origin: string,
   health?: { thisComputer?: boolean } | null,
@@ -123,7 +141,7 @@ export function visibleInboxTracks(
 export type LibraryLike = {
   thisComputer?: boolean;
   dataPath?: string | null;
-  jobs?: Array<{ id: string; filename: string }>;
+  jobs?: Array<{ id: string; filename?: string }>;
 };
 
 /** Cloud-VM /jobs. Mac UI must not list leftover agent jobs. */
@@ -134,7 +152,7 @@ export function isCloudLibrary(library: LibraryLike | null | undefined): boolean
   return path.includes(CLOUD_VM_HOME) || path.includes("/agent/") || path.includes("/cursor/stores");
 }
 
-/** Past analyses only on localhost:5173 with a this-computer API. No placeholders. */
+/** Past analyses only on Songist :5173 with a this-computer API. No placeholders. */
 export function visiblePastJobs<T extends { id: string; filename?: string }>(
   library: { thisComputer?: boolean; dataPath?: string | null; jobs?: T[] } | null | undefined,
   origin?: string,

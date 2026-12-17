@@ -17,6 +17,7 @@ import { analysisProgress, type ClientWait } from "./analysisProgress";
 import DashboardDock from "./DashboardDock";
 import {
   inboxFolderLabel,
+  isSongistLocalOrigin,
   libraryPathLabel,
   remoteUiMessage,
   shouldFetchInbox,
@@ -390,8 +391,12 @@ export default function App() {
           nextHealth = null;
         }
         if (!shouldFetchPastJobs(origin, nextHealth)) {
-          listed = { thisComputer: false, dataPath: null, jobs: [] };
-          if (!cancelled) setLibrary(listed);
+          if (isSongistLocalOrigin(origin) && nextHealth == null) {
+            listed = null;
+          } else {
+            listed = { thisComputer: false, dataPath: null, jobs: [] };
+            if (!cancelled) setLibrary(listed);
+          }
         } else {
           try {
             const next = await listJobs();

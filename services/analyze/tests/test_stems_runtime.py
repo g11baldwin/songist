@@ -63,13 +63,17 @@ def test_stems_runtime_reprobes_when_missing(monkeypatch) -> None:
             cuda=False,
             demucs_version=None,
         )
-        monkeypatch.setattr(stems_mod, "_probe_imports", lambda: (True, True, False, "4.0.1"))
+        monkeypatch.setattr(
+            stems_mod,
+            "_probe_imports",
+            lambda: (True, True, False, "4.0.1", None, None),
+        )
         runtime = stems_mod.stems_runtime()
         assert runtime["available"] is True
         assert runtime["cpuSlow"] is True
         assert runtime["demucsVersion"] == "4.0.1"
 
-        def _must_not_reprobe() -> tuple[bool, bool, bool, str | None]:
+        def _must_not_reprobe() -> tuple[bool, bool, bool, str | None, str | None, str | None]:
             raise AssertionError("available runtime should stay cached")
 
         monkeypatch.setattr(stems_mod, "_probe_imports", _must_not_reprobe)
@@ -77,6 +81,49 @@ def test_stems_runtime_reprobes_when_missing(monkeypatch) -> None:
         assert again["available"] is True
     finally:
         stems_mod._runtime = previous
+
+
+def test_describe_missing_includes_import_errors() -> None:
+    runtime = describe_stems_runtime(
+        demucs_ok=False,
+        torch_ok=False,
+        cuda=False,
+        demucs_version=None,
+        demucs_error="ModuleNotFoundError: No module named 'demucs'",
+        torch_error="OSError: dlopen libomp.dylib",
+        python="/Users/gary/songist/services/analyze/.venv/bin/python",
+        sys_path=["/Users/gary/songist/services/analyze/.venv/lib/python3.12/site-packages"],
+    )
+    assert runtime["available"] is False
+    assert runtime["demucsError"] == "ModuleNotFoundError: No module named 'demucs'"
+    assert runtime["torchError"] == "OSError: dlopen libomp.dylib"
+    assert runtime["python"].endswith("python")
+    assert "Import:" in (runtime["warning"] or "")
+    assert "libomp.dylib" in (runtime["warning"] or "")
+    assert STEMS_MISSING_WARNING in (runtime["warning"] or "")
+    assert runtime["sysPath"][0].endswith("site-packages")
+
+
+def test_probe_imports_records_exception(monkeypatch) -> None:
+    import builtins
+
+    real_import = builtins.__import__
+
+    def fake_import(name, *args, **kwargs):
+        if name == "demucs" or name.startswith("demucs."):
+            raise ModuleNotFoundError("No module named 'demucs'")
+        if name == "torch" or name.startswith("torch."):
+            raise OSError("libomp.dylib missing")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", fake_import)
+    demucs_ok, torch_ok, cuda, version, demucs_error, torch_error = stems_mod._probe_imports()
+    assert demucs_ok is False
+    assert torch_ok is False
+    assert cuda is False
+    assert version is None
+    assert demucs_error is not None and "ModuleNotFoundError" in demucs_error
+    assert torch_error is not None and "OSError" in torch_error
 
 
 def test_fail_stems_unavailable_stamps_failed(tmp_path, monkeypatch) -> None:
