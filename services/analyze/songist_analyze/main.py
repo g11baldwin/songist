@@ -42,7 +42,7 @@ from .jobs import (
     utc_now,
     write_document,
 )
-from .library import is_demo_fixture, jobs_payload, purge_demo_jobs
+from .library import is_demo_fixture, jobs_payload, migrate_checkout_jobs, purge_demo_jobs
 from .modules import frequency
 from .modules import coach as coach_mod
 from .modules import drum_pocket as drum_pocket_mod
@@ -82,6 +82,10 @@ def _watch_uploads() -> None:
 async def lifespan(_app: FastAPI):
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     _stop_watch.clear()
+    try:
+        migrate_checkout_jobs()
+    except Exception:
+        pass
     try:
         purge_demo_jobs()
     except Exception:
