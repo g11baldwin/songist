@@ -44,10 +44,14 @@ assertEqual(isLocalAppHost("localhost"), true, "localhost is local");
 assertEqual(isLocalAppHost("::1"), true, "ipv6 loopback is local");
 assertEqual(isLocalAppHost("preview.cursor.com"), false, "tunneled preview is not local");
 
+assertEqual(isLocalOrigin("http://127.0.0.1:5174"), true, "local vite origin");
+assertEqual(isLocalOrigin("http://localhost:5174"), true, "localhost origin");
 assertEqual(isLocalOrigin("http://127.0.0.1:5173"), true, "local vite origin");
 assertEqual(isLocalOrigin("http://localhost:5173"), true, "localhost origin");
 assertEqual(isLocalOrigin("https://preview.cursor.com"), false, "preview origin is not local");
-assertEqual(isSongistLocalOrigin("http://127.0.0.1:5173"), true, "5173 is Songist Vite");
+assertEqual(isSongistLocalOrigin("http://127.0.0.1:5174"), true, "5174 is Songist Vite");
+assertEqual(isSongistLocalOrigin("http://localhost:5174"), true, "localhost:5174 is Songist");
+assertEqual(isSongistLocalOrigin("http://127.0.0.1:5173"), true, "5173 still counts if Vite has it");
 assertEqual(isSongistLocalOrigin("http://localhost:5173"), true, "localhost:5173 is Songist");
 assertEqual(isSongistLocalOrigin("http://localhost:52379"), false, "52379 is not Songist");
 assertEqual(isSongistLocalOrigin("http://127.0.0.1:52379"), false, "52379 on loopback is still Cursor");
@@ -56,11 +60,17 @@ assertEqual(isPrivateLanHost("10.0.0.5"), true, "10/8 LAN");
 assertEqual(isPrivateLanHost("172.16.0.2"), true, "172.16/12 LAN");
 assertEqual(isPrivateLanHost("8.8.8.8"), false, "public IPv4 is not LAN");
 assertEqual(isPrivateLanHost("preview.cursor.com"), false, "hostname is not LAN");
+assertEqual(isSongistLocalOrigin("http://192.168.1.140:5174"), true, "LAN Vite 5174 is this Mac's UI");
 assertEqual(isSongistLocalOrigin("http://192.168.1.140:5173"), true, "LAN Vite is this Mac's UI");
 assertEqual(isSongistLocalOrigin("http://192.168.1.140:52379"), false, "LAN Try Live is still Cursor");
 assertEqual(isSongistLocalOrigin("http://10.0.0.5:5173"), true, "10.x Vite is this computer");
 assertEqual(isSongistLocalOrigin("http://8.8.8.8:5173"), false, "public IP Vite is not this computer");
 
+assertEqual(
+  shouldFetchInbox("http://127.0.0.1:5174", { thisComputer: true }),
+  true,
+  "Mac Vite 5174 + local API may fetch inbox",
+);
 assertEqual(
   shouldFetchInbox("http://127.0.0.1:5173", { thisComputer: true }),
   true,
@@ -102,6 +112,16 @@ assertEqual(
   "LAN Vite must not fetch a cloud-VM inbox",
 );
 assertEqual(
+  shouldFetchPastJobs("http://127.0.0.1:5174", { thisComputer: false }),
+  true,
+  "Past fetches /jobs on 5174 even if health.thisComputer is false",
+);
+assertEqual(
+  shouldFetchPastJobs("http://192.168.1.140:5174", { thisComputer: true }),
+  true,
+  "LAN Vite 5174 still fetches /jobs",
+);
+assertEqual(
   shouldFetchPastJobs("http://127.0.0.1:5173", { thisComputer: false }),
   true,
   "Past still fetches /jobs on loopback even if health.thisComputer is false",
@@ -128,6 +148,11 @@ assertEqual(
   "loopback Vite 5173 is Songist — do not show the Try Live 52379 hint",
 );
 assertEqual(
+  remoteUiMessage("http://127.0.0.1:5174", { thisComputer: true }),
+  null,
+  "Vite 5174 has no Try Live hint",
+);
+assertEqual(
   remoteUiMessage("http://127.0.0.1:5173", { thisComputer: true }),
   null,
   "local Mac app has no remote hint",
@@ -145,8 +170,14 @@ assertEqual(
 if (!REMOTE_UI_MESSAGE.includes("52379")) {
   throw new Error("hint must tell Gary to ignore 52379");
 }
+if (!REMOTE_UI_MESSAGE.includes("Local URL")) {
+  throw new Error("hint must say to open the Local URL Vite prints");
+}
+if (!REMOTE_UI_MESSAGE.includes("127.0.0.1:5174")) {
+  throw new Error("hint must point at 127.0.0.1:5174");
+}
 if (!REMOTE_UI_MESSAGE.includes("127.0.0.1:5173")) {
-  throw new Error("hint must point at 127.0.0.1:5173");
+  throw new Error("hint must say 5173 is Cursor");
 }
 
 assertEqual(
@@ -278,6 +309,18 @@ assertEqual(
       thisComputer: true,
       jobs: [{ id: "job_a", filename: "Lost_5-short.wav" }],
     },
+    "http://127.0.0.1:5174",
+    { thisComputer: true },
+  );
+  assertEqual(listed.length, 1, "Mac Vite 5174 lists one job");
+  assertEqual(listed[0]?.id, "job_a", "Mac Vite 5174 lists this computer's jobs");
+}
+{
+  const listed = visiblePastJobs(
+    {
+      thisComputer: true,
+      jobs: [{ id: "job_a", filename: "Lost_5-short.wav" }],
+    },
     "http://127.0.0.1:5173",
     { thisComputer: true },
   );
@@ -333,7 +376,7 @@ assertEqual(
 assertEqual(
   remoteUiMessage("http://192.168.1.140:52379", { thisComputer: true }),
   REMOTE_UI_MESSAGE,
-  "LAN Cursor port still tells Gary to use Vite 5173",
+  "LAN Cursor port still tells Gary to use Vite 5174",
 );
 {
   const listed = visiblePastJobs(
@@ -381,6 +424,12 @@ if (PAST_EMPTY_COPY.includes("services/analyze/data/jobs")) {
 }
 if (!PAST_EMPTY_COPY.includes("~/Songist-Data/jobs")) {
   throw new Error("empty Past copy must name ~/Songist-Data/jobs");
+}
+if (!PAST_EMPTY_COPY.includes("127.0.0.1:5174")) {
+  throw new Error("empty Past copy must point at 5174");
+}
+if (!PAST_EMPTY_COPY.includes("npm run dev")) {
+  throw new Error("empty Past copy must say to open the npm run dev URL");
 }
 
 console.log("inboxSelect tests ok");

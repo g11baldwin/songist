@@ -4,9 +4,9 @@ import react from "@vitejs/plugin-react";
 export default defineConfig({
   plugins: [react()],
   server: {
-    // 0.0.0.0 + IPv6 so 127.0.0.1:5173, localhost, and LAN all hit this Vite (and its /api proxy).
+    // 5174: Cursor/Try Live often already owns 5173 on Gary's Mac.
     host: true,
-    port: 5173,
+    port: 5174,
     strictPort: true,
     allowedHosts: true,
     headers: {

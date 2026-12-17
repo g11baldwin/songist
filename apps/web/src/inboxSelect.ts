@@ -2,16 +2,18 @@ import { isDemoFixture } from "./jobLibrary.ts";
 
 const CLOUD_VM_HOME = "/home/ubuntu";
 
-export const LOCAL_APP_URL = "http://127.0.0.1:5173";
-export const SONGIST_UI_PORT = "5173";
+export const LOCAL_APP_URL = "http://127.0.0.1:5174";
+export const SONGIST_UI_PORT = "5174";
+/** 5174 is Songist Vite. 5173 is kept if Cursor is not occupying it. 52379 is Try Live. */
+export const SONGIST_UI_PORTS = new Set(["5174", "5173"]);
 export const LOCAL_JOBS_DIR = "~/Songist-Data/jobs";
-/** If Chrome still says services/analyze/data/jobs, this tab is a Vite from before #44. */
+/** If Chrome still says services/analyze/data/jobs, this tab is leftover Cursor, not this Vite. */
 export const PAST_EMPTY_COPY =
-  "No mixes listed on this Mac yet. They live in ~/Songist-Data/jobs. After git pull, kill the process on port 5173 and run npm run dev again.";
+  "No mixes listed on this Mac yet. They live in ~/Songist-Data/jobs. Open the Local URL npm run dev printed (http://127.0.0.1:5174) — not a leftover Cursor tab on :5173.";
 
-/** Shown on Try Live / preview / Cursor ports like 52379. That is not Songist on the Mac. */
+/** Shown on Try Live / preview / Cursor ports like 52379. */
 export const REMOTE_UI_MESSAGE =
-  "Ignore http://localhost:52379 — that is Cursor/Try Live, not Songist. On your Mac run uvicorn on port 8000, then npm run dev, and open http://127.0.0.1:5173.";
+  "This tab is Cursor/Try Live, not Songist. On your Mac run uvicorn on port 8000, then npm run dev in apps/web, and open the Local URL Vite prints (http://127.0.0.1:5174). Ignore http://127.0.0.1:5173 and :52379 if Cursor still owns them.";
 
 export type InboxLike = {
   thisComputer?: boolean;
@@ -27,7 +29,7 @@ export function isLocalAppHost(hostname: string): boolean {
   return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]" || hostname === "::1";
 }
 
-/** RFC1918 IPv4. Chrome on the Mac often opens http://192.168.x.x:5173, not 127.0.0.1. */
+/** RFC1918 IPv4. Chrome on the Mac may open a LAN IP, not 127.0.0.1. */
 export function isPrivateLanHost(hostname: string): boolean {
   const match = hostname.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
   if (!match) return false;
@@ -45,7 +47,7 @@ export function isSongistUiHost(hostname: string): boolean {
   return isLocalAppHost(hostname) || isPrivateLanHost(hostname);
 }
 
-/** Origin (or hostname) is loopback http(s), e.g. http://127.0.0.1:5173. */
+/** Origin (or hostname) is loopback http(s), e.g. http://127.0.0.1:5174. */
 export function isLocalOrigin(originOrHost: string): boolean {
   const raw = originOrHost.trim();
   if (!raw) return false;
@@ -57,7 +59,7 @@ export function isLocalOrigin(originOrHost: string): boolean {
   }
 }
 
-/** Songist Vite: loopback or RFC1918 on port 5173. :52379 is Cursor/Try Live, not our stack. */
+/** Songist Vite: loopback or RFC1918 on 5174 (or 5173 if Vite has it). :52379 is Cursor. */
 export function isSongistLocalOrigin(originOrHost: string): boolean {
   const raw = originOrHost.trim();
   if (!raw) return false;
@@ -65,7 +67,7 @@ export function isSongistLocalOrigin(originOrHost: string): boolean {
     const url = raw.includes("://") ? new URL(raw) : new URL(`http://${raw}`);
     if (!isSongistUiHost(url.hostname)) return false;
     const port = url.port || (url.protocol === "https:" ? "443" : "80");
-    return port === SONGIST_UI_PORT;
+    return SONGIST_UI_PORTS.has(port);
   } catch {
     return false;
   }
@@ -81,7 +83,7 @@ export function isCloudInbox(inbox: InboxLike | null | undefined): boolean {
   return blob.includes(CLOUD_VM_HOME) || blob.includes("/agent/") || blob.includes("/cursor/stores");
 }
 
-/** Files ready: Vite :5173 on this computer. Skip when health says the API is a cloud VM. */
+/** Files ready: Songist Vite on this computer. Skip when health says the API is a cloud VM. */
 export function shouldFetchInbox(
   origin: string,
   health?: { thisComputer?: boolean } | null,
@@ -91,7 +93,7 @@ export function shouldFetchInbox(
   return true;
 }
 
-/** Past: fetch GET /jobs on Vite :5173 even if /health is late or thisComputer is missing. */
+/** Past: fetch GET /jobs on Songist Vite even if /health is late or thisComputer is missing. */
 export function shouldFetchPastJobs(
   origin: string,
   _health?: { thisComputer?: boolean } | null,
@@ -163,7 +165,7 @@ export function isCloudLibrary(library: LibraryLike | null | undefined): boolean
   return path.includes(CLOUD_VM_HOME) || path.includes("/agent/") || path.includes("/cursor/stores");
 }
 
-/** Past analyses on Songist :5173. Trust GET /jobs thisComputer, not /health. */
+/** Past analyses on Songist Vite. Trust GET /jobs thisComputer, not /health. */
 export function visiblePastJobs<T extends { id: string; filename?: string }>(
   library: { thisComputer?: boolean; dataPath?: string | null; jobs?: T[] } | null | undefined,
   origin?: string,
