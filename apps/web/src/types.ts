@@ -207,6 +207,10 @@ export type TabsPayload = {
   stems: Partial<Record<StemName, StemTabResult>>;
 };
 
+export type DecodePayload = {
+  durationSec?: number;
+};
+
 export type Module<T> = {
   status: ModuleStatus;
   confidence: number | null;
@@ -217,6 +221,8 @@ export type Module<T> = {
   warning?: string;
   available?: boolean;
   requestedModel?: "htdemucs" | "htdemucs_6s";
+  progress?: string | null;
+  startedAt?: string | null;
 };
 
 export type AnalysisJob = {
@@ -240,6 +246,7 @@ export type AnalysisJob = {
     modules: { name: string; version: string; status: ModuleStatus }[];
   };
   analyses: {
+    decode?: Module<DecodePayload> | null;
     frequencyTimeline: Module<FrequencyPayload>;
     tempo: Module<TempoPayload>;
     key: Module<KeyPayload>;

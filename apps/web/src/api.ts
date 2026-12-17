@@ -2,25 +2,63 @@ import { JobNotFoundError } from "./lastJob";
 import type { CompareSnapshot } from "./compareSnapshot";
 import type { AnalysisJob } from "./types";
 
+function detailFromBody(body: unknown, fallback: string): string {
+  if (!body || typeof body !== "object") return fallback;
+  const detail = (body as { detail?: unknown }).detail;
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) {
+    return detail.map((item: { msg?: string }) => item.msg ?? JSON.stringify(item)).join("; ");
+  }
+  try {
+    return JSON.stringify(body);
+  } catch {
+    return fallback;
+  }
+}
+
 async function readError(res: Response): Promise<string> {
   try {
-    const body = await res.json();
-    if (typeof body.detail === "string") return body.detail;
-    if (Array.isArray(body.detail)) {
-      return body.detail.map((item: { msg?: string }) => item.msg ?? JSON.stringify(item)).join("; ");
-    }
-    return JSON.stringify(body);
+    return detailFromBody(await res.json(), res.statusText || "Request failed");
   } catch {
     return res.statusText || "Request failed";
   }
 }
 
-export async function createJob(file: File): Promise<AnalysisJob> {
-  const form = new FormData();
-  form.append("file", file);
-  const res = await fetch("/api/jobs", { method: "POST", body: form });
-  if (!res.ok) throw new Error(await readError(res));
-  return res.json();
+function xhrError(xhr: XMLHttpRequest): string {
+  const fallback = xhr.statusText || "Upload failed";
+  try {
+    const body =
+      xhr.response && typeof xhr.response === "object"
+        ? xhr.response
+        : JSON.parse(xhr.responseText || "null");
+    return detailFromBody(body, fallback);
+  } catch {
+    return fallback;
+  }
+}
+
+export function createJob(file: File, onProgress?: (fraction: number) => void): Promise<AnalysisJob> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", "/api/jobs");
+    xhr.responseType = "json";
+    xhr.upload.onprogress = (event) => {
+      if (!onProgress || !event.lengthComputable || event.total <= 0) return;
+      onProgress(event.loaded / event.total);
+    };
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve(xhr.response as AnalysisJob);
+        return;
+      }
+      reject(new Error(xhrError(xhr)));
+    };
+    xhr.onerror = () => reject(new Error("Upload failed"));
+    xhr.onabort = () => reject(new Error("Upload cancelled"));
+    const form = new FormData();
+    form.append("file", file);
+    xhr.send(form);
+  });
 }
 
 export async function getJob(id: string): Promise<AnalysisJob> {

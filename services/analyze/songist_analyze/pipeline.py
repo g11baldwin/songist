@@ -5,13 +5,30 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-from .config import ANALYSIS_SAMPLE_RATE, STEMS_MISSING_WARNING
+from .config import ANALYSIS_SAMPLE_RATE, ENGINE_VERSION, STEMS_MISSING_WARNING
 from .decode import DecodeError, decode_to_pcm, ensure_duration, probe, sha256_file
-from .jobs import job_dir, read_document, set_module_engine_status, update_document
+from .jobs import (
+    job_dir,
+    read_document,
+    set_module_engine_status,
+    set_module_progress,
+    update_document,
+    utc_now,
+)
 from .modules import chords, frequency, key, loudness, stereo, tempo
 from .modules import lyrics as lyrics_mod
 from .modules import stems as stems_mod
 from .modules import tab as tab_mod
+
+
+FAST_PROGRESS = {
+    "frequencyTimeline": "Building spectrogram…",
+    "tempo": "Estimating tempo…",
+    "key": "Estimating key…",
+    "stereo": "Measuring stereo image…",
+    "loudness": "Measuring loudness…",
+    "chords": "Estimating chords…",
+}
 
 
 def _fail_module(doc: dict, name: str, message: str) -> None:
@@ -22,13 +39,29 @@ def _fail_module(doc: dict, name: str, message: str) -> None:
         "confidence": None,
         "payload": None,
         "error": message,
+        "progress": None,
     }
     set_module_engine_status(doc, name, "failed")
 
 
-def _start_module(doc: dict, name: str) -> None:
-    doc["analyses"][name]["status"] = "running"
+def _start_module(doc: dict, name: str, progress: str | None = None) -> None:
+    current = dict(doc["analyses"].get(name) or {})
+    current["status"] = "running"
+    current["error"] = None
+    current["startedAt"] = utc_now()
+    current["progress"] = progress
+    doc["analyses"][name] = current
     set_module_engine_status(doc, name, "running")
+
+
+def _note_progress(job_id: str, name: str, label: str) -> None:
+    def mutator(doc: dict, name=name, label=label) -> None:
+        module = dict(doc["analyses"].get(name) or {})
+        if module.get("status") != "running":
+            return
+        set_module_progress(doc, name, label)
+
+    update_document(job_id, mutator)
 
 
 def _apply_stem_bundle(doc: dict, bundle: dict[str, dict]) -> None:
@@ -40,6 +73,7 @@ def _apply_stem_bundle(doc: dict, bundle: dict[str, dict]) -> None:
 def run_job(job_id: str, original_path: Path) -> None:
     def mark_running(doc: dict) -> None:
         doc["status"] = "running"
+        _start_module(doc, "decode", "Decoding mix to PCM…")
 
     update_document(job_id, mark_running)
 
@@ -68,6 +102,19 @@ def run_job(job_id: str, original_path: Path) -> None:
                     "checksumSha256": checksum,
                 }
             )
+            decode = dict(doc["analyses"].get("decode") or {})
+            decode.update(
+                {
+                    "status": "complete",
+                    "confidence": 1.0,
+                    "engine": decode.get("engine") or {"name": "ffmpeg", "version": ENGINE_VERSION},
+                    "payload": {"durationSec": round(duration, 3)},
+                    "error": None,
+                    "progress": None,
+                }
+            )
+            doc["analyses"]["decode"] = decode
+            set_module_engine_status(doc, "decode", "complete")
 
         update_document(job_id, write_audio)
     except DecodeError as exc:
@@ -76,6 +123,7 @@ def run_job(job_id: str, original_path: Path) -> None:
         def fail_decode(doc: dict, message=message) -> None:
             doc["status"] = "failed"
             doc["error"] = message
+            _fail_module(doc, "decode", message)
             _apply_stem_bundle(doc, stems_mod.failed_stems_modules(message))
 
         update_document(job_id, fail_decode)
@@ -86,6 +134,7 @@ def run_job(job_id: str, original_path: Path) -> None:
         def fail_decode(doc: dict, message=message) -> None:
             doc["status"] = "failed"
             doc["error"] = message
+            _fail_module(doc, "decode", message)
             _apply_stem_bundle(doc, stems_mod.failed_stems_modules(message))
 
         update_document(job_id, fail_decode)
@@ -94,7 +143,7 @@ def run_job(job_id: str, original_path: Path) -> None:
     y_mono = np.mean(samples, axis=1)
 
     def run_named(name: str, fn) -> None:
-        update_document(job_id, lambda doc: _start_module(doc, name))
+        update_document(job_id, lambda doc, n=name: _start_module(doc, n, FAST_PROGRESS.get(n)))
         try:
             result = fn()
 
@@ -281,6 +330,8 @@ def _prepare_lyrics_after_vocals(doc: dict, vocals: dict) -> None:
     doc["analyses"]["lyrics"] = lyrics
     lyrics["status"] = "running"
     lyrics["error"] = None
+    lyrics["startedAt"] = utc_now()
+    lyrics["progress"] = "Transcribing sung lyrics with Whisper…"
     lyrics["engine"] = lyrics_mod.pending_lyrics_module()["engine"]
     set_module_engine_status(doc, "lyrics", "running")
 
@@ -299,6 +350,8 @@ def start_lyrics(job_id: str) -> dict:
             return
         lyrics["status"] = "running"
         lyrics["error"] = None
+        lyrics["startedAt"] = utc_now()
+        lyrics["progress"] = "Transcribing sung lyrics with Whisper…"
         lyrics["engine"] = lyrics_mod.pending_lyrics_module()["engine"]
         doc["analyses"]["lyrics"] = lyrics
         set_module_engine_status(doc, "lyrics", "running")
@@ -321,8 +374,10 @@ def run_stems_job(job_id: str) -> None:
         current_model = ((stems.get("payload") or {}).get("model")) or stems_mod.STEMS_MODEL
         if stems.get("status") == "complete" and current_model == requested:
             return
+        stem_n = len(stems_mod.stem_names_for(requested))
         for name in ("stems", "instrumentation", "vocals"):
-            _start_module(current, name)
+            label = f"Starting {stem_n}-stem {requested}…" if name == "stems" else None
+            _start_module(current, name, label)
         current["analyses"]["stems"]["requestedModel"] = requested
         engine = dict(current["analyses"]["stems"].get("engine") or {})
         engine["name"] = requested
@@ -358,10 +413,21 @@ def run_stems_job(job_id: str) -> None:
             skip_stems(job_id)
             return
         model_name = stems.get("requestedModel") or stems_mod.STEMS_MODEL
-        paths = stems_mod.separate_to_wavs(pcm_path, out_dir, runtime["device"], model_name)
+        names = stems_mod.stem_names_for(model_name)
+
+        def note(label: str) -> None:
+            _note_progress(job_id, "stems", label)
+
+        paths = stems_mod.separate_to_wavs(
+            pcm_path,
+            out_dir,
+            runtime["device"],
+            model_name,
+            on_progress=note,
+        )
+        note("Measuring stem energy…")
         arrays = stems_mod.load_stem_arrays(paths)
         _sr = sf.info(str(paths["vocals"])).samplerate
-        names = stems_mod.stem_names_for(model_name)
         stems_module = stems_mod.complete_stems_module(paths, int(_sr), model_name)
         stems_module["requestedModel"] = model_name
         instrumentation = stems_mod.instrumentation_from_stems(
@@ -371,6 +437,7 @@ def run_stems_job(job_id: str) -> None:
             sample_rate=int(_sr),
         )
         vocals = stems_mod.vocals_from_instrumentation(instrumentation)
+        note("Building stem spectrograms…")
         try:
             stem_specs = frequency.spectrograms_for_stems(arrays, int(_sr), out_dir)
         except Exception:
@@ -435,6 +502,8 @@ def start_stem_tab(job_id: str, name: str) -> dict:
         stem_map[name] = {**previous, "status": "running", "stem": name, "error": None}
         tabs["status"] = "running"
         tabs["engine"] = tab_mod.empty_tabs_module()["engine"]
+        tabs["startedAt"] = utc_now()
+        tabs["progress"] = f"Estimating {name} tab…"
         tabs["payload"] = {"disclaimer": tab_mod.DISCLAIMER, "stems": stem_map}
         doc["analyses"]["tabs"] = tabs
         set_module_engine_status(doc, "tabs", "running")
@@ -490,7 +559,7 @@ def run_lyrics_job(job_id: str) -> None:
         if lyrics.get("status") == "complete":
             return
         doc["analyses"]["lyrics"] = lyrics
-        _start_module(doc, "lyrics")
+        _start_module(doc, "lyrics", "Transcribing sung lyrics with Whisper…")
 
     update_document(job_id, mark_running)
     doc = read_document(job_id) or {}

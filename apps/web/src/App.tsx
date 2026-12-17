@@ -12,6 +12,8 @@ import {
   spectrogramUrl,
 } from "./api";
 import type { Health, Inbox, JobLibrary, JobSummary } from "./api";
+import AnalysisProgress from "./AnalysisProgress";
+import { analysisProgress, type ClientWait } from "./analysisProgress";
 import DashboardDock from "./DashboardDock";
 import {
   inboxFolderLabel,
@@ -125,6 +127,7 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [health, setHealth] = useState<Health | null>(null);
   const [busy, setBusy] = useState(false);
+  const [clientWait, setClientWait] = useState<ClientWait | null>(null);
   const [over, setOver] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
@@ -253,44 +256,56 @@ export default function App() {
     });
   }, [health]);
 
-  const beginJob = useCallback(async (runner: () => Promise<AnalysisJob>) => {
-    discardJobRef.current = false;
-    setError(null);
-    setJob(null);
-    setPlaying(false);
-    setCurrentTime(0);
-    setDuration(0);
-    listenStemsRef.current = [];
-    setListenStems([]);
-    setGraphStems([]);
-    setFollowPlayGraph(true);
-    setZoom(1);
-    setPan(0);
-    setBusy(true);
-    try {
-      keepJob(await runner());
-    } catch (err) {
-      if (isMissingJobError(err)) {
-        dropMissingJob();
-      } else {
-        setError(err instanceof Error ? err.message : "Upload failed");
+  const beginJob = useCallback(
+    async (runner: (onUpload?: (fraction: number) => void) => Promise<AnalysisJob>, wait: ClientWait) => {
+      discardJobRef.current = false;
+      setError(null);
+      setJob(null);
+      setPlaying(false);
+      setCurrentTime(0);
+      setDuration(0);
+      listenStemsRef.current = [];
+      setListenStems([]);
+      setGraphStems([]);
+      setFollowPlayGraph(true);
+      setZoom(1);
+      setPan(0);
+      setClientWait(wait);
+      setBusy(true);
+      try {
+        keepJob(
+          await runner((fraction) => {
+            setClientWait((current) => (current ? { ...current, fraction } : current));
+          }),
+        );
+      } catch (err) {
+        if (isMissingJobError(err)) {
+          dropMissingJob();
+        } else {
+          setError(err instanceof Error ? err.message : "Upload failed");
+        }
+      } finally {
+        setBusy(false);
+        setClientWait(null);
+        void refreshLibrary().catch(() => undefined);
       }
-    } finally {
-      setBusy(false);
-      void refreshLibrary().catch(() => undefined);
-    }
-  }, [keepJob, dropMissingJob, refreshLibrary]);
+    },
+    [keepJob, dropMissingJob, refreshLibrary],
+  );
 
   const upload = useCallback(
     async (file: File) => {
-      await beginJob(() => createJob(file));
+      await beginJob(
+        (onUpload) => createJob(file, onUpload),
+        { kind: "upload", filename: file.name, fraction: 0 },
+      );
     },
     [beginJob],
   );
 
   const pickInbox = useCallback(
     async (filename: string) => {
-      await beginJob(() => createJobFromInbox(filename));
+      await beginJob(() => createJobFromInbox(filename), { kind: "inbox", filename, fraction: null });
     },
     [beginJob],
   );
@@ -298,9 +313,10 @@ export default function App() {
   const openPast = useCallback(
     async (id: string) => {
       setConfirmRemoveId(null);
-      await beginJob(() => getJob(id));
+      const filename = library?.jobs.find((row) => row.id === id)?.filename ?? id;
+      await beginJob(() => getJob(id), { kind: "open", filename, fraction: null });
     },
-    [beginJob],
+    [beginJob, library?.jobs],
   );
 
   const viewingThisMix = useCallback(
@@ -596,6 +612,12 @@ export default function App() {
   const beats = tempo?.payload?.beatTimesSec ?? [];
   const chordDisclaimer = chords?.payload?.disclaimer ?? CHORD_DISCLAIMER;
 
+  const progress = useMemo(
+    () => analysisProgress({ wait: clientWait, job, health }),
+    [clientWait, job, health],
+  );
+  const showSong = Boolean(progress.showSong && job);
+
   const moduleLine = useMemo(() => {
     if (!job) return "";
     if (job.status === "failed") return job.error ?? "Failed";
@@ -628,7 +650,7 @@ export default function App() {
       <DashboardDock
         fileRef={fileRef}
         busy={busy}
-        blocked={analyzing || restoring}
+        blocked={analyzing || restoring || Boolean(clientWait)}
         over={over}
         onOver={setOver}
         onFile={(file) => void upload(file)}
@@ -665,10 +687,11 @@ export default function App() {
       />
 
       {error && <div className="error">{error}</div>}
-      {restoring && !job && <div className="status">Restoring last analysis…</div>}
-      {job && <div className="status">{moduleLine}</div>}
+      {progress.visible && <AnalysisProgress view={progress} />}
+      {!progress.visible && restoring && !job && <div className="status">Restoring last analysis…</div>}
+      {!progress.visible && job && <div className="status">{moduleLine}</div>}
 
-      {job && (
+      {showSong && job && (
         <section className="stage">
           <FreqView
             jobId={job.id}
@@ -780,7 +803,7 @@ export default function App() {
 
       <audio ref={audioRef} preload="metadata" crossOrigin="anonymous" />
 
-      {job && (
+      {showSong && job && (
         <div className="grid">
           <article className="card">
             <h3>
@@ -858,7 +881,7 @@ export default function App() {
         </div>
       )}
 
-      {job && (
+      {showSong && job && (
         <article className="card" style={{ marginTop: 12 }}>
           <h3>Stereo image</h3>
           {stereo?.payload?.width == null ? (
@@ -949,7 +972,7 @@ export default function App() {
         </article>
       )}
 
-      {job && (
+      {showSong && job && (
         <MixViewer
           job={job}
           currentTime={currentTime}
@@ -961,9 +984,9 @@ export default function App() {
         />
       )}
 
-      {job && <LyricsSheet job={job} currentTime={currentTime} onJob={keepJob} onError={setError} />}
+      {showSong && job && <LyricsSheet job={job} currentTime={currentTime} onJob={keepJob} onError={setError} />}
 
-      {job && (
+      {showSong && job && (
         <StemsPanel
           ref={stemsRef}
           job={job}
@@ -990,7 +1013,7 @@ export default function App() {
         />
       )}
 
-      {job && ready && (
+      {showSong && job && ready && (
         <ComparePanel
           job={job}
           libraryJobs={pastJobs}
@@ -1000,9 +1023,9 @@ export default function App() {
         />
       )}
 
-      {job && ready && <AuditionPanel job={job} bpm={tempo?.payload?.bpm ?? null} />}
+      {showSong && job && ready && <AuditionPanel job={job} bpm={tempo?.payload?.bpm ?? null} />}
 
-      {job && (
+      {showSong && job && (
         <section className="json">
           <header>
             <h3>analysis.json · engine {job.engine.version}</h3>
@@ -1016,7 +1039,7 @@ export default function App() {
         </section>
       )}
 
-      {!job && !restoring && (
+      {!job && !restoring && !clientWait && (
         <p className="idle-note">
           Fast analysis is CPU, including a chord timeline estimate. Four-stem Demucs is optional
           and skippable; six-stem guitar and piano is on request. Sung lyrics are captured from the

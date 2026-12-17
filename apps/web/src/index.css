@@ -1303,6 +1303,112 @@ input {
   color: var(--muted);
 }
 
+.analysis-progress {
+  margin: 10px 0 18px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 16px 18px 14px;
+}
+
+.analysis-progress-kicker {
+  margin: 0 0 4px;
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--brass);
+}
+
+.analysis-progress h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.analysis-progress-track {
+  margin: 14px 0 6px;
+  height: 8px;
+  background: var(--panel-2);
+  border-radius: 99px;
+  overflow: hidden;
+}
+
+.analysis-progress-track .fill {
+  height: 100%;
+  background: var(--brass);
+  border-radius: 99px;
+  transition: width 0.35s ease;
+}
+
+.analysis-progress-count {
+  margin: 0 0 12px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.analysis-progress ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.analysis-progress li {
+  display: grid;
+  grid-template-columns: 18px 1fr;
+  gap: 8px;
+  align-items: start;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.analysis-progress li[data-status="running"] {
+  color: var(--ink);
+}
+
+.analysis-progress li[data-status="running"] .analysis-progress-mark {
+  animation: analysis-progress-pulse 1.4s ease-in-out infinite;
+}
+
+.analysis-progress li[data-status="complete"] {
+  color: var(--ok);
+}
+
+.analysis-progress li[data-status="failed"] {
+  color: var(--danger);
+}
+
+.analysis-progress-mark {
+  font-family: var(--mono);
+  line-height: 1.4;
+}
+
+.analysis-progress-detail,
+.analysis-progress-elapsed {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.analysis-progress-elapsed {
+  font-family: var(--mono);
+}
+
+@keyframes analysis-progress-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+
 .error {
   position: sticky;
   top: 8px;
