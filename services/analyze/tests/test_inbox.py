@@ -17,6 +17,29 @@ def test_inbox_dir_defaults_to_home(monkeypatch) -> None:
     assert config.inbox_dir() == Path.home() / "Songist-Uploads"
 
 
+def test_resolve_data_dir_env_parent(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("SONGIST_DATA_DIR", str(tmp_path / "Songist-Data"))
+    assert config.resolve_data_dir() == tmp_path / "Songist-Data" / "jobs"
+
+
+def test_resolve_data_dir_env_jobs_folder(tmp_path, monkeypatch) -> None:
+    target = tmp_path / "Songist-Data" / "jobs"
+    monkeypatch.setenv("SONGIST_DATA_DIR", str(target))
+    assert config.resolve_data_dir() == target
+
+
+def test_resolve_data_dir_mac_home(monkeypatch) -> None:
+    monkeypatch.delenv("SONGIST_DATA_DIR", raising=False)
+    monkeypatch.delenv("SONGIST_THIS_COMPUTER", raising=False)
+    assert config.resolve_data_dir(home=Path("/Users/gary")) == Path("/Users/gary/Songist-Data/jobs")
+
+
+def test_resolve_data_dir_cloud_home(monkeypatch) -> None:
+    monkeypatch.delenv("SONGIST_DATA_DIR", raising=False)
+    monkeypatch.delenv("SONGIST_THIS_COMPUTER", raising=False)
+    assert config.resolve_data_dir(home=Path("/home/ubuntu")) == config.CHECKOUT_JOBS_DIR
+
+
 def test_project_uploads_absent_when_try_live_missing(tmp_path, monkeypatch) -> None:
     monkeypatch.delenv("SONGIST_PROJECT_UPLOADS", raising=False)
     monkeypatch.setattr(config, "_TRY_LIVE_UPLOADS", tmp_path / "missing-try-live")

@@ -12,7 +12,7 @@ TARGET_SAMPLE_RATE = 44100
 ANALYSIS_SAMPLE_RATE = 44100
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
-DATA_DIR = ROOT_DIR / "data" / "jobs"
+CHECKOUT_JOBS_DIR = ROOT_DIR / "data" / "jobs"
 FIXTURES_DIR = ROOT_DIR / "fixtures"
 # Try Live project media. Only used if that folder already exists; never created here.
 _TRY_LIVE_UPLOADS = Path(
@@ -25,6 +25,36 @@ def inbox_dir() -> Path:
     if raw:
         return Path(raw).expanduser()
     return Path.home() / "Songist-Uploads"
+
+
+def _normalize_jobs_dir(path: Path) -> Path:
+    path = path.expanduser()
+    return path if path.name == "jobs" else path / "jobs"
+
+
+def resolve_data_dir(*, home: Path | None = None) -> Path:
+    """Jobs folder. Survives uvicorn restart and a new git checkout.
+
+    SONGIST_DATA_DIR wins (a `jobs` folder, or a parent that contains `jobs`).
+    Cursor cloud VMs keep checkout-relative `services/analyze/data/jobs`.
+    A Mac defaults to `~/Songist-Data/jobs` so Past is not emptied by a new clone.
+    """
+    raw = os.environ.get("SONGIST_DATA_DIR", "").strip()
+    if raw:
+        return _normalize_jobs_dir(Path(raw))
+    home_path = Path(home or Path.home()).expanduser()
+    home_posix = home_path.as_posix()
+    forced = os.environ.get("SONGIST_THIS_COMPUTER", "").strip().lower()
+    if forced in {"0", "false", "no", "cloud"}:
+        return CHECKOUT_JOBS_DIR
+    if forced in {"1", "true", "yes", "local"}:
+        return home_path / "Songist-Data" / "jobs"
+    if home_posix == "/home/ubuntu" or home_posix.startswith("/home/ubuntu/"):
+        return CHECKOUT_JOBS_DIR
+    return home_path / "Songist-Data" / "jobs"
+
+
+DATA_DIR = resolve_data_dir()
 
 
 def is_cloud_agent(*, home: Path | None = None) -> bool:

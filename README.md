@@ -8,7 +8,7 @@ The chord timeline is a CPU chroma estimate (major/minor triads, then G7 / Gm7 /
 
 ## Run locally
 
-Do this **on your computer**, in your own Chrome (or Safari). **Open file** or drag-and-drop a mix from your disk — the same picker you use in any web app. Jobs stay in `services/analyze/data/jobs` on the machine running the API. Try Live is a picture of a VM: it has no speakers, and a browser Download stays in that VM’s `~/Downloads`, not on your Mac.
+Do this **on your computer**, in your own Chrome (or Safari). **Open file** or drag-and-drop a mix from your disk — the same picker you use in any web app. Jobs stay in `~/Songist-Data/jobs` on a Mac (`SONGIST_DATA_DIR`, default from `run-api.sh`) so Past survives uvicorn restart and a new git checkout. Older checkouts used `services/analyze/data/jobs`; the API copies those folders into the stable dir once. Try Live is a picture of a VM: it has no speakers, and a browser Download stays in that VM’s `~/Downloads`, not on your Mac.
 
 Past analyses lists only mixes you opened on this computer (newest five, duplicates collapsed). Seed/demo names such as `other.wav`, `verse-take.wav`, `chorus-ref.wav`, `demo-mix.wav`, and `older-cut.wav` are not copied into the inbox or job list; leftover folders with those names are removed. Files ready lists only on localhost:5173 when the API is this computer. `Lost_5-short.wav` is a real mix and stays.
 
@@ -97,7 +97,7 @@ cd services/analyze
 Stem metrics (no Demucs) from `services/analyze`:
 
 ```bash
-PYTHONPATH=. .venv/bin/python -m pytest tests/test_inbox.py tests/test_jobs.py tests/test_compare_library.py tests/test_stem_metrics.py tests/test_other_labels.py tests/test_chords.py tests/test_tab.py tests/test_tempo.py tests/test_lyrics.py tests/test_whisper_weights.py tests/test_stems_runtime.py tests/test_drum_pocket.py tests/test_coach.py
+PYTHONPATH=. .venv/bin/python -m pytest tests/test_inbox.py tests/test_jobs.py tests/test_library.py tests/test_compare_library.py tests/test_stem_metrics.py tests/test_other_labels.py tests/test_chords.py tests/test_tab.py tests/test_tempo.py tests/test_lyrics.py tests/test_whisper_weights.py tests/test_stems_runtime.py tests/test_drum_pocket.py tests/test_coach.py
 ```
 
 ## Out of this slice

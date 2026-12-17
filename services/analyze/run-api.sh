@@ -25,4 +25,13 @@ set -a
 source .env
 set +a
 
-exec .venv/bin/python -m uvicorn songist_analyze.main:app --reload --port 8000
+# Past analyses. A new git checkout has an empty services/analyze/data/jobs.
+# Default on a Mac is ~/Songist-Data (jobs in ~/Songist-Data/jobs). Override in .env.
+if [[ -z "${SONGIST_DATA_DIR:-}" ]]; then
+  case "$(uname -s)" in
+    Darwin) export SONGIST_DATA_DIR="${HOME}/Songist-Data" ;;
+  esac
+fi
+
+# Keep job writes out of the reload watcher (they used to live under this folder).
+exec .venv/bin/python -m uvicorn songist_analyze.main:app --reload --reload-exclude data --host 127.0.0.1 --port 8000

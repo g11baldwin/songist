@@ -5,7 +5,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
-from .config import DATA_DIR, is_cloud_agent
+from .config import CHECKOUT_JOBS_DIR, DATA_DIR, is_cloud_agent
 
 DURATION_TOLERANCE_SEC = 0.15
 
@@ -42,6 +42,39 @@ def _checksum(value: Any) -> str:
 
 def is_demo_fixture(filename: Any) -> bool:
     return _filename_key(filename) in DEMO_FIXTURE_NAMES
+
+
+def migrate_checkout_jobs() -> list[str]:
+    """Copy checkout-relative jobs into the stable data dir once.
+
+    A new git clone has an empty `services/analyze/data/jobs`. Past should keep
+    mixes already analyzed on this Mac (`~/Songist-Data/jobs` by default).
+    """
+    copied: list[str] = []
+    src = CHECKOUT_JOBS_DIR
+    dest = DATA_DIR
+    if not src.is_dir():
+        return copied
+    try:
+        if dest.resolve() == src.resolve():
+            return copied
+    except OSError:
+        return copied
+    dest.mkdir(parents=True, exist_ok=True)
+    for child in src.iterdir():
+        if not child.is_dir() or not child.name.startswith("job_"):
+            continue
+        target = dest / child.name
+        if target.exists():
+            continue
+        shutil.copytree(child, target)
+        copied.append(child.name)
+    library_src = src.parent / "compare-library.json"
+    library_dest = dest.parent / "compare-library.json"
+    if library_src.is_file() and not library_dest.exists():
+        library_dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(library_src, library_dest)
+    return copied
 
 
 def purge_demo_jobs() -> list[str]:
