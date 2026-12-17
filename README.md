@@ -79,6 +79,25 @@ cd apps/web
 ./run-web.sh
 ```
 
+npm 11.21+ / 12 may warn that `esbuild` and `fsevents` have install scripts (`./run-web.sh` runs `npm install` when `node_modules` is missing). **Do not** `npm install esbuild` or `fsevents`, and **do not** run `npm approve-scripts` (that writes `allowScripts` into `package.json` and then `git pull` diverges). esbuild already comes with Vite; fsevents is an optional Mac file watcher. If `apps/web/package.json` gained an `allowScripts` block, delete it — restore the file from git, then pull:
+
+```bash
+# from the repo root
+git restore apps/web/package.json
+git pull origin main
+cd apps/web
+./run-web.sh
+```
+
+If `git pull` says the branches have diverged because you already committed that block, and you have no other local commits you need:
+
+```bash
+git fetch origin
+git reset --hard origin/main
+```
+
+Ignore the install-scripts warning. Vite still runs.
+
 After `npm run dev`, open the **Local** URL Vite prints (this checkout: [http://127.0.0.1:5174](http://127.0.0.1:5174)). Do not reuse an old :5173 tab. The Vite dev server proxies `/api` to `http://127.0.0.1:8000` (IPv4). uvicorn is `--host 127.0.0.1`, not `localhost`/`::1`; Chrome on `http://localhost:5174` should still list Past from that 8000 JSON even if the proxy 502s. The top of the dashboard is two icons: **Drop a mix from this computer** and **Past analyses**. Click either to expand a short strip — not a large block. Past: pick a song, then Open or Remove, or step newer/older. The scroller shows the newest five, then scrolls. Remove (after confirm) deletes every stored copy of that mix. Songs you opened on Try Live or another computer stayed on that machine. Optional Files ready (`~/Songist-Uploads`) lists on that Vite URL when the API is this computer. Ignore leftover Cursor/Try Live tabs.
 
 If stems still look missing, print the real probe (same binary as uvicorn) instead of guessing pip:
