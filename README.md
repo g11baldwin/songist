@@ -10,7 +10,7 @@ The chord timeline is a CPU chroma estimate (major/minor triads, then G7 / Gm7 /
 
 Do this **on your computer**, in your own Chrome (or Safari). **Open file** or drag-and-drop a mix from your disk — the same picker you use in any web app. Jobs stay in `~/Songist-Data/jobs` on a Mac (`SONGIST_DATA_DIR`, default from `run-api.sh`) so Past survives uvicorn restart and a new git checkout. Older checkouts used `services/analyze/data/jobs`; the API copies those folders into the stable dir once. Try Live is a picture of a VM: it has no speakers, and a browser Download stays in that VM’s `~/Downloads`, not on your Mac.
 
-Past analyses lists only mixes you opened on this computer (newest five, duplicates collapsed). Seed/demo names such as `other.wav`, `verse-take.wav`, `chorus-ref.wav`, `demo-mix.wav`, and `older-cut.wav` are not copied into the inbox or job list; leftover folders with those names are removed. Files ready and Past list on http://127.0.0.1:5173 or this computer’s LAN :5173 (for example http://192.168.1.140:5173) when the API is this computer — not on Cursor port 52379. `Lost_5-short.wav` is a real mix and stays.
+Past analyses lists only mixes you opened on this computer (newest five, duplicates collapsed). Seed/demo names such as `other.wav`, `verse-take.wav`, `chorus-ref.wav`, `demo-mix.wav`, and `older-cut.wav` are not copied into the inbox or job list; leftover folders with those names are removed. Files ready and Past list on the Local URL `npm run dev` prints (this checkout uses http://127.0.0.1:5174) when the API is this computer — not on a leftover Cursor/Try Live tab. `Lost_5-short.wav` is a real mix and stays.
 
 ```bash
 git clone https://github.com/g11baldwin/songist.git
@@ -26,7 +26,7 @@ lsof -nP -iTCP:8000 -sTCP:LISTEN
 kill <PID>
 ```
 
-Same idea for Vite on 5173. Then start both terminals again.
+Same idea for Vite if `npm run dev` says the port is already in use. Then start both terminals again. Open the Local URL Vite prints — do not type a port from memory.
 
 Terminal 1 — analysis API (from the repo root):
 
@@ -81,7 +81,7 @@ npm install
 npm run dev
 ```
 
-Open [http://127.0.0.1:5173](http://127.0.0.1:5173) (or this computer’s LAN address on port 5173) in a browser on this computer. The Vite dev server proxies `/api` to the FastAPI process on port 8000. The top of the dashboard is two icons: **Drop a mix from this computer** and **Past analyses**. Click either to expand a short strip — not a large block. Past: pick a song, then Open or Remove, or step newer/older. The scroller shows the newest five, then scrolls. Remove (after confirm) deletes every stored copy of that mix. Songs you opened on Try Live or another computer stayed on that machine. Optional Files ready (`~/Songist-Uploads`) lists on Vite :5173 when the API is this computer. Ignore `http://localhost:52379` (Cursor/Try Live).
+After `npm run dev`, open the **Local** URL Vite prints (this checkout: [http://127.0.0.1:5174](http://127.0.0.1:5174)). Do not reuse an old :5173 tab. The Vite dev server proxies `/api` to the FastAPI process on port 8000. The top of the dashboard is two icons: **Drop a mix from this computer** and **Past analyses**. Click either to expand a short strip — not a large block. Past: pick a song, then Open or Remove, or step newer/older. The scroller shows the newest five, then scrolls. Remove (after confirm) deletes every stored copy of that mix. Songs you opened on Try Live or another computer stayed on that machine. Optional Files ready (`~/Songist-Uploads`) lists on that Vite URL when the API is this computer. Ignore leftover Cursor/Try Live tabs.
 
 If stems still look missing, print the real probe (same binary as uvicorn) instead of guessing pip:
 

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { InboxTrack, JobSummary } from "./api";
+import { PAST_EMPTY_COPY } from "./inboxSelect";
 import { PAST_VISIBLE, indexOfJob, selectedPastId, stepIndex } from "./pastPicker";
 
 export type DockPanel = "drop" | "past" | null;
@@ -206,9 +207,8 @@ export default function DashboardDock({
       {panel === "past" && (
         <section className="dock-panel" aria-label="Past analyses on this computer">
           {jobs.length === 0 ? (
-            <p className="hint dock-empty">
-              None on this machine yet. Analyses live in <code>{libraryPath ?? "~/Songist-Data/jobs"}</code>.
-              Songs opened on Try Live stayed there.
+            <p className="hint dock-empty" data-past-empty="mac-v3">
+              {PAST_EMPTY_COPY} Folder: <code>{libraryPath ?? "~/Songist-Data/jobs"}</code>
             </p>
           ) : (
             <>

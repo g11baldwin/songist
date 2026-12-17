@@ -1,0 +1,128 @@
+import {
+  loadJobsPayload,
+  looksLikeHtml,
+  mergeJobLibraries,
+  normalizeJobsPayload,
+  pickJobsPayload,
+} from "./jobsPayload.ts";
+
+function assertEqual<T>(got: T, expected: T, label: string): void {
+  if (JSON.stringify(got) !== JSON.stringify(expected)) {
+    throw new Error(`${label}: got ${JSON.stringify(got)} expected ${JSON.stringify(expected)}`);
+  }
+}
+
+const payload = normalizeJobsPayload({
+  thisComputer: true,
+  dataPath: "/Users/g11baldwin/Songist-Data/jobs",
+  jobs: [
+    { id: "job_new", filename: "second.wav", status: "complete", createdAt: "2026-12-17T00:00:00Z" },
+    { id: "job_old", filename: "first.wav", status: "complete", createdAt: "2026-12-16T00:00:00Z" },
+  ],
+});
+assertEqual(payload.thisComputer, true, "thisComputer");
+assertEqual(payload.jobs.length, 2, "keeps both uploads");
+assertEqual(payload.jobs[0]?.filename, "second.wav", "newest first stays");
+
+const macWithoutFlag = normalizeJobsPayload({
+  dataPath: "/Users/g11baldwin/Songist-Data/jobs",
+  jobs: [{ id: "job_a", filename: "Bartender_120-8_5.wav", status: "complete" }],
+});
+assertEqual(macWithoutFlag.thisComputer, true, "Mac dataPath counts as this computer");
+
+const html = normalizeJobsPayload("<!doctype html>");
+assertEqual(html.jobs.length, 0, "HTML is not a jobs list");
+
+assertEqual(looksLikeHtml("<!doctype html><html><body>Vite</body></html>"), true, "SPA HTML");
+assertEqual(looksLikeHtml('{"jobs":[]}'), false, "jobs JSON is not HTML");
+
+const macJobs = {
+  thisComputer: true,
+  dataPath: "/Users/g11baldwin/Songist-Data/jobs",
+  jobs: [
+    { id: "job_1", filename: "Bartender_120-8_5.wav", status: "complete" },
+    { id: "job_2", filename: "CatchALittleRain.wav", status: "complete" },
+    { id: "job_3", filename: "SweetCharity.wav", status: "complete" },
+    { id: "job_4", filename: "08 - Peg.mp3", status: "complete" },
+    { id: "job_5", filename: "pleasetellme.wav", status: "complete" },
+    { id: "job_6", filename: "I'llTryJesus.wav", status: "complete" },
+    { id: "job_7", filename: "CowboysHymn.wav", status: "complete" },
+  ],
+};
+assertEqual(
+  (pickJobsPayload(["<!doctype html>", macJobs]) as { jobs: unknown[] }).jobs.length,
+  7,
+  "HTML candidate loses to Mac /jobs",
+);
+assertEqual(
+  pickJobsPayload([{ detail: "Not Found" }, macJobs]),
+  macJobs,
+  "404 JSON loses to Mac /jobs",
+);
+
+const htmlResponse = new Response("<!doctype html><html><body>Vite</body></html>", {
+  status: 200,
+  headers: { "content-type": "text/html" },
+});
+const jsonResponse = new Response(JSON.stringify(macJobs), {
+  status: 200,
+  headers: { "content-type": "application/json" },
+});
+const loaded = await loadJobsPayload(async (url) => {
+  if (String(url).includes("127.0.0.1:8000")) return jsonResponse.clone();
+  return htmlResponse.clone();
+});
+assertEqual(loaded.jobs.length, 7, "loadJobsPayload uses uvicorn when /api/jobs is HTML");
+assertEqual(loaded.jobs[0]?.filename, "Bartender_120-8_5.wav", "keeps the Mac filenames");
+
+try {
+  await loadJobsPayload(async () => htmlResponse.clone(), { attempts: 2, sleep: async () => undefined });
+  throw new Error("expected HTML-only fetch to throw");
+} catch (err) {
+  if (!(err instanceof Error) || !err.message.includes("not return JSON")) {
+    throw err;
+  }
+}
+
+let fetchCalls = 0;
+const retried = await loadJobsPayload(
+  async () => {
+    fetchCalls += 1;
+    if (fetchCalls <= 2) return htmlResponse.clone();
+    return jsonResponse.clone();
+  },
+  { sleep: async () => undefined, delayMs: 0 },
+);
+assertEqual(retried.jobs.length, 7, "retries after Vite HTML until /jobs JSON arrives");
+assertEqual(fetchCalls > 2, true, "more than one GET /jobs attempt");
+
+const firstOnly = {
+  thisComputer: true,
+  dataPath: "/Users/g11baldwin/Songist-Data/jobs",
+  jobs: [{ id: "job_old", filename: "first.wav", status: "complete" as const }],
+};
+const secondOnly = {
+  thisComputer: true,
+  dataPath: "/Users/g11baldwin/Songist-Data/jobs",
+  jobs: [{ id: "job_new", filename: "second.wav", status: "complete" as const }],
+};
+const merged = mergeJobLibraries(firstOnly, secondOnly);
+assertEqual(merged.jobs.length, 2, "merge keeps both uploads");
+assertEqual(
+  merged.jobs.map((row) => row.filename),
+  ["second.wav", "first.wav"],
+  "newest fetch first, earlier upload stays",
+);
+assertEqual(
+  mergeJobLibraries(firstOnly, { thisComputer: true, dataPath: firstOnly.dataPath, jobs: [] }).jobs.length,
+  1,
+  "empty HTML/jobs body does not wipe an upload",
+);
+assertEqual(
+  mergeJobLibraries(firstOnly, { thisComputer: true, dataPath: firstOnly.dataPath, jobs: [] }, "replace").jobs
+    .length,
+  0,
+  "replace mode is for Remove",
+);
+
+console.log("jobsPayload tests ok");

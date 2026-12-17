@@ -1,14 +1,20 @@
-import { isDemoFixture } from "./jobLibrary.ts";
+import type { JobSummary } from "./api.ts";
+import { isDemoFixture, uniqueJobSummaries } from "./jobLibrary.ts";
 
 const CLOUD_VM_HOME = "/home/ubuntu";
 
-export const LOCAL_APP_URL = "http://127.0.0.1:5173";
-export const SONGIST_UI_PORT = "5173";
+export const LOCAL_APP_URL = "http://127.0.0.1:5174";
+export const SONGIST_UI_PORT = "5174";
+/** 5174 is Songist Vite. 5173 is kept if Cursor is not occupying it. 52379 is Try Live. */
+export const SONGIST_UI_PORTS = new Set(["5174", "5173"]);
 export const LOCAL_JOBS_DIR = "~/Songist-Data/jobs";
+/** If Chrome still says services/analyze/data/jobs, this tab is leftover Cursor, not this Vite. */
+export const PAST_EMPTY_COPY =
+  "No mixes listed on this Mac yet. They live in ~/Songist-Data/jobs.";
 
-/** Shown on Try Live / preview / Cursor ports like 52379. That is not Songist on the Mac. */
+/** Shown on Try Live / preview / Cursor ports like 52379. */
 export const REMOTE_UI_MESSAGE =
-  "Ignore http://localhost:52379 — that is Cursor/Try Live, not Songist. On your Mac run uvicorn on port 8000, then npm run dev, and open http://127.0.0.1:5173.";
+  "This tab is Cursor/Try Live, not Songist. On your Mac run uvicorn on port 8000, then npm run dev in apps/web, and open the Local URL Vite prints (http://127.0.0.1:5174). Ignore http://127.0.0.1:5173 and :52379 if Cursor still owns them.";
 
 export type InboxLike = {
   thisComputer?: boolean;
@@ -24,7 +30,7 @@ export function isLocalAppHost(hostname: string): boolean {
   return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]" || hostname === "::1";
 }
 
-/** RFC1918 IPv4. Chrome on the Mac often opens http://192.168.x.x:5173, not 127.0.0.1. */
+/** RFC1918 IPv4. Chrome on the Mac may open a LAN IP, not 127.0.0.1. */
 export function isPrivateLanHost(hostname: string): boolean {
   const match = hostname.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
   if (!match) return false;
@@ -42,7 +48,7 @@ export function isSongistUiHost(hostname: string): boolean {
   return isLocalAppHost(hostname) || isPrivateLanHost(hostname);
 }
 
-/** Origin (or hostname) is loopback http(s), e.g. http://127.0.0.1:5173. */
+/** Origin (or hostname) is loopback http(s), e.g. http://127.0.0.1:5174. */
 export function isLocalOrigin(originOrHost: string): boolean {
   const raw = originOrHost.trim();
   if (!raw) return false;
@@ -54,7 +60,7 @@ export function isLocalOrigin(originOrHost: string): boolean {
   }
 }
 
-/** Songist Vite: loopback or RFC1918 on port 5173. :52379 is Cursor/Try Live, not our stack. */
+/** Songist Vite: loopback or RFC1918 on 5174 (or 5173 if Vite has it). :52379 is Cursor. */
 export function isSongistLocalOrigin(originOrHost: string): boolean {
   const raw = originOrHost.trim();
   if (!raw) return false;
@@ -62,7 +68,7 @@ export function isSongistLocalOrigin(originOrHost: string): boolean {
     const url = raw.includes("://") ? new URL(raw) : new URL(`http://${raw}`);
     if (!isSongistUiHost(url.hostname)) return false;
     const port = url.port || (url.protocol === "https:" ? "443" : "80");
-    return port === SONGIST_UI_PORT;
+    return SONGIST_UI_PORTS.has(port);
   } catch {
     return false;
   }
@@ -78,7 +84,7 @@ export function isCloudInbox(inbox: InboxLike | null | undefined): boolean {
   return blob.includes(CLOUD_VM_HOME) || blob.includes("/agent/") || blob.includes("/cursor/stores");
 }
 
-/** Files ready and Past: Vite :5173 on this computer. Fetch unless health says the API is a cloud VM. */
+/** Files ready: Songist Vite on this computer. Skip when health says the API is a cloud VM. */
 export function shouldFetchInbox(
   origin: string,
   health?: { thisComputer?: boolean } | null,
@@ -88,15 +94,28 @@ export function shouldFetchInbox(
   return true;
 }
 
-/** Same gate as Files ready — Past analyses is not a Try Live / cloud-VM list. */
-export const shouldFetchPastJobs = shouldFetchInbox;
+/** Past: fetch GET /jobs on Songist Vite even if /health is late or thisComputer is missing. */
+export function shouldFetchPastJobs(
+  origin: string,
+  _health?: { thisComputer?: boolean } | null,
+): boolean {
+  return isSongistLocalOrigin(origin);
+}
+
+/** Inspect/focus heisenbug: refetch when /health thisComputer actually arrives or flips. */
+export function shouldRefetchPastOnHealth(
+  previous: { thisComputer?: boolean } | null | undefined,
+  next: { thisComputer?: boolean } | null | undefined,
+): boolean {
+  if (next == null) return false;
+  return previous?.thisComputer !== next.thisComputer;
+}
 
 export function remoteUiMessage(
   origin: string,
-  health?: { thisComputer?: boolean } | null,
+  _health?: { thisComputer?: boolean } | null,
 ): string | null {
-  if (shouldFetchInbox(origin, health)) return null;
-  if (isSongistLocalOrigin(origin) && health == null) return null;
+  if (isSongistLocalOrigin(origin)) return null;
   return REMOTE_UI_MESSAGE;
 }
 
@@ -151,19 +170,32 @@ export type LibraryLike = {
 /** Cloud-VM /jobs. Mac UI must not list leftover agent jobs. */
 export function isCloudLibrary(library: LibraryLike | null | undefined): boolean {
   if (!library) return true;
-  if (library.thisComputer !== true) return true;
-  const path = library.dataPath ?? "";
-  return path.includes(CLOUD_VM_HOME) || path.includes("/agent/") || path.includes("/cursor/stores");
+  const path = (library.dataPath ?? "").replace(/\\/g, "/");
+  if (path.includes(CLOUD_VM_HOME) || path.includes("/agent/") || path.includes("/cursor/stores")) {
+    return true;
+  }
+  if (library.thisComputer === true) return false;
+  const macHome = path.startsWith("/Users/") || path.includes("/Songist-Data/");
+  if (macHome && (library.jobs?.length ?? 0) > 0) return false;
+  return true;
 }
 
-/** Past analyses on Songist :5173. Trust GET /jobs thisComputer, not a prior /health flag. */
+/** Past analyses on Songist Vite. Trust GET /jobs rows, not /health. */
 export function visiblePastJobs<T extends { id: string; filename?: string }>(
   library: { thisComputer?: boolean; dataPath?: string | null; jobs?: T[] } | null | undefined,
   origin?: string,
-  health?: { thisComputer?: boolean } | null,
+  _health?: { thisComputer?: boolean } | null,
 ): T[] {
   if (origin != null && !isSongistLocalOrigin(origin)) return [];
-  if (health?.thisComputer === false) return [];
   if (!library || isCloudLibrary(library)) return [];
   return (library.jobs ?? []).filter((row) => !isDemoFixture(row.filename));
+}
+
+/** Past scroller rows: visible on this Vite, demos dropped, same mix once. */
+export function uniquePastJobs(
+  library: { thisComputer?: boolean; dataPath?: string | null; jobs?: JobSummary[] } | null | undefined,
+  origin?: string,
+  health?: { thisComputer?: boolean } | null,
+): JobSummary[] {
+  return uniqueJobSummaries(visiblePastJobs(library, origin, health));
 }

@@ -1,0 +1,143 @@
+import type { JobLibrary, JobSummary } from "./api";
+import { uniqueJobSummaries } from "./jobLibrary.ts";
+
+/** uvicorn on this Mac. Used when Vite's /api proxy returns the SPA HTML. */
+export const LOCAL_ANALYZE = "http://127.0.0.1:8000";
+
+function asJobSummary(row: unknown): JobSummary | null {
+  if (!row || typeof row !== "object") return null;
+  const rec = row as Record<string, unknown>;
+  const id = typeof rec.id === "string" ? rec.id.trim() : "";
+  if (!id) return null;
+  const filename = typeof rec.filename === "string" && rec.filename.trim() ? rec.filename : id;
+  const durationSec = typeof rec.durationSec === "number" && Number.isFinite(rec.durationSec) ? rec.durationSec : null;
+  const checksumSha256 = typeof rec.checksumSha256 === "string" ? rec.checksumSha256 : null;
+  const createdAt = typeof rec.createdAt === "string" ? rec.createdAt : null;
+  const status = typeof rec.status === "string" ? rec.status : "queued";
+  return { id, filename, status, createdAt, durationSec, checksumSha256 };
+}
+
+/** Vite SPA fallback for GET /api/jobs is index.html, not JSON. */
+export function looksLikeHtml(text: string): boolean {
+  const head = text.trimStart().slice(0, 64).toLowerCase();
+  return head.startsWith("<!doctype") || head.startsWith("<html") || head.startsWith("<head");
+}
+
+function jobsArray(body: unknown): unknown[] | null {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return null;
+  const jobs = (body as { jobs?: unknown }).jobs;
+  return Array.isArray(jobs) ? jobs : null;
+}
+
+/** Prefer a real Mac /jobs list over Vite HTML or a 404 JSON body. */
+export function pickJobsPayload(candidates: unknown[]): unknown {
+  const objects = candidates.filter((row) => row && typeof row === "object" && !Array.isArray(row));
+  const withJobs = objects.filter((row) => jobsArray(row) != null);
+  const nonempty = withJobs.filter((row) => (jobsArray(row) ?? []).length > 0);
+  nonempty.sort((left, right) => (jobsArray(right)?.length ?? 0) - (jobsArray(left)?.length ?? 0));
+  if (nonempty.length) return nonempty[0];
+  if (withJobs.length) return withJobs[0];
+  return null;
+}
+
+function parseJobsBody(text: string): unknown | null {
+  if (!text || looksLikeHtml(text)) return null;
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return null;
+  }
+}
+
+/** GET /jobs body. Missing thisComputer still counts as this Mac when dataPath is under /Users. */
+export function normalizeJobsPayload(body: unknown): JobLibrary {
+  if (!body || typeof body !== "object") {
+    return { thisComputer: false, dataPath: null, jobs: [] };
+  }
+  const rec = body as Record<string, unknown>;
+  const dataPath = typeof rec.dataPath === "string" && rec.dataPath.trim() ? rec.dataPath : null;
+  const jobs = Array.isArray(rec.jobs)
+    ? rec.jobs.map(asJobSummary).filter((row): row is JobSummary => Boolean(row))
+    : [];
+  const posix = (dataPath ?? "").replace(/\\/g, "/");
+  const macHome = posix.startsWith("/Users/") || posix.includes("/Songist-Data/");
+  const thisComputer = rec.thisComputer === true || (rec.thisComputer !== false && macHome && jobs.length > 0);
+  return { thisComputer, dataPath, jobs };
+}
+
+type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
+
+async function readUrl(fetchFn: FetchLike, url: string, bust = false): Promise<string | null> {
+  const href = bust ? `${url}${url.includes("?") ? "&" : "?"}_=${Date.now()}` : url;
+  try {
+    const res = await fetchFn(href, {
+      cache: "no-store",
+      headers: { Accept: "application/json", "Cache-Control": "no-store" },
+    });
+    return await res.text();
+  } catch {
+    return null;
+  }
+}
+
+async function loadJobsPayloadOnce(fetchFn: FetchLike, bust: boolean): Promise<JobLibrary> {
+  const texts = [
+    await readUrl(fetchFn, `${LOCAL_ANALYZE}/jobs`, bust),
+    await readUrl(fetchFn, "/api/jobs", bust),
+  ];
+  const parsed = texts
+    .filter((text): text is string => typeof text === "string")
+    .map(parseJobsBody)
+    .filter((row) => row != null);
+  const picked = pickJobsPayload(parsed);
+  if (jobsArray(picked) == null) {
+    throw new Error("GET /jobs did not return JSON — Vite is not proxying to uvicorn");
+  }
+  return normalizeJobsPayload(picked);
+}
+
+/**
+ * Load GET /jobs. Try uvicorn first: Vite GET /api/jobs often returns index.html
+ * (SPA fallback) while POST /api/jobs still proxies. Retry — opening Inspect
+ * used to be the only thing that made the second GET succeed.
+ */
+export async function loadJobsPayload(
+  fetchFn: FetchLike = fetch,
+  options?: {
+    attempts?: number;
+    delayMs?: number;
+    sleep?: (ms: number) => Promise<void>;
+  },
+): Promise<JobLibrary> {
+  const attempts = Math.max(1, options?.attempts ?? 3);
+  const delayMs = options?.delayMs ?? 120;
+  const sleep = options?.sleep ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)));
+  let lastError: Error | null = null;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    try {
+      const loaded = await loadJobsPayloadOnce(fetchFn, attempt > 0);
+      if (loaded.jobs.length > 0 || attempt === attempts - 1) return loaded;
+    } catch (err) {
+      lastError = err instanceof Error ? err : new Error(String(err));
+    }
+    if (attempt < attempts - 1) await sleep(delayMs * (attempt + 1));
+  }
+  throw lastError ?? new Error("GET /jobs did not return JSON — Vite is not proxying to uvicorn");
+}
+
+/** Keep listed mixes across a late /jobs JSON. Never replace two uploads with one empty HTML body. */
+export function mergeJobLibraries(
+  current: JobLibrary | null | undefined,
+  next: JobLibrary,
+  mode: "merge" | "replace" = "merge",
+): JobLibrary {
+  if (mode === "replace") return next;
+  if (current?.jobs?.length && next.jobs.length === 0) return current;
+  const jobs = uniqueJobSummaries([...(next.jobs ?? []), ...(current?.jobs ?? [])]);
+  const dataPath = next.dataPath ?? current?.dataPath ?? null;
+  const posix = (dataPath ?? "").replace(/\\/g, "/");
+  const macHome = posix.startsWith("/Users/") || posix.includes("/Songist-Data/");
+  const thisComputer =
+    next.thisComputer === true || current?.thisComputer === true || (macHome && jobs.length > 0);
+  return { thisComputer, dataPath, jobs };
+}

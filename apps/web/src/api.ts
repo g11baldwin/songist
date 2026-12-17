@@ -1,6 +1,40 @@
 import { JobNotFoundError } from "./lastJob";
+import { loadJobsPayload, looksLikeHtml, LOCAL_ANALYZE } from "./jobsPayload";
 import type { CompareSnapshot } from "./compareSnapshot";
 import type { AnalysisJob } from "./types";
+
+export { LOCAL_ANALYZE };
+
+function isJsonResponse(res: Response): boolean {
+  return (res.headers.get("content-type") || "").includes("json");
+}
+
+function jsonHeaders(init?: RequestInit): Headers {
+  const headers = new Headers(init?.headers);
+  if (!headers.has("Accept")) headers.set("Accept", "application/json");
+  return headers;
+}
+
+async function fetchAnalyze(path: string, init?: RequestInit): Promise<Response> {
+  const opts: RequestInit = { cache: "no-store", ...init, headers: jsonHeaders(init) };
+  const urls = [`${LOCAL_ANALYZE}${path}`, `/api${path}`];
+  let fallback: Response | null = null;
+  for (const url of urls) {
+    try {
+      const res = await fetch(url, opts);
+      if (res.ok && isJsonResponse(res)) return res;
+      if (res.ok) {
+        const text = await res.clone().text();
+        if (!looksLikeHtml(text)) return res;
+      }
+      fallback = res;
+    } catch {
+      /* try the other URL */
+    }
+  }
+  if (fallback) return fallback;
+  throw new Error("Analyze API is not reachable at 127.0.0.1:8000");
+}
 
 function detailFromBody(body: unknown, fallback: string): string {
   if (!body || typeof body !== "object") return fallback;
@@ -62,7 +96,7 @@ export function createJob(file: File, onProgress?: (fraction: number) => void): 
 }
 
 export async function getJob(id: string): Promise<AnalysisJob> {
-  const res = await fetch(`/api/jobs/${id}`, { cache: "no-store" });
+  const res = await fetchAnalyze(`/jobs/${id}`);
   if (res.status === 404) throw new JobNotFoundError(id);
   if (!res.ok) throw new Error(await readError(res));
   return res.json();
@@ -84,9 +118,7 @@ export type JobLibrary = {
 };
 
 export async function listJobs(): Promise<JobLibrary> {
-  const res = await fetch("/api/jobs", { cache: "no-store" });
-  if (!res.ok) throw new Error(await readError(res));
-  return res.json();
+  return loadJobsPayload();
 }
 
 export type DeleteJobResult = {
@@ -227,13 +259,13 @@ export type Health = {
 };
 
 export async function getInbox(): Promise<Inbox> {
-  const res = await fetch("/api/inbox", { cache: "no-store" });
+  const res = await fetchAnalyze("/inbox");
   if (!res.ok) throw new Error(await readError(res));
   return res.json();
 }
 
 export async function getHealth(): Promise<Health> {
-  const res = await fetch("/api/health", { cache: "no-store" });
+  const res = await fetchAnalyze("/health");
   if (!res.ok) throw new Error(await readError(res));
   return res.json();
 }
