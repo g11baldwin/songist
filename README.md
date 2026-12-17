@@ -81,6 +81,26 @@ npm install
 npm run dev
 ```
 
+npm 11.21+ / 12 may warn that `esbuild` and `fsevents` have install scripts. **Do not** `npm install esbuild` or `fsevents`, and **do not** run `npm approve-scripts` (that writes `allowScripts` into `package.json` and then `git pull` diverges). esbuild already comes with Vite; fsevents is an optional Mac file watcher. If `apps/web/package.json` gained an `allowScripts` block, delete it — restore the file from git, then pull:
+
+```bash
+# from the repo root
+git restore apps/web/package.json
+git pull origin main
+cd apps/web
+npm install
+npm run dev
+```
+
+If `git pull` says the branches have diverged because you already committed that block, and you have no other local commits you need:
+
+```bash
+git fetch origin
+git reset --hard origin/main
+```
+
+Ignore the install-scripts warning. Vite still runs.
+
 Open [http://127.0.0.1:5173](http://127.0.0.1:5173) in a browser on this computer. The Vite dev server proxies `/api` to the FastAPI process on port 8000. The top of the dashboard is two icons: **Drop a mix from this computer** and **Past analyses**. Click either to expand a short strip — not a large block. Past: pick a song, then Open or Remove, or step newer/older. The scroller shows the newest five, then scrolls. Remove (after confirm) deletes every stored copy of that mix. Songs you opened on Try Live or another computer stayed on that machine. Optional Files ready (`~/Songist-Uploads`) lists only on localhost:5173 when the API is this computer. Ignore `http://localhost:52379` (Cursor/Try Live).
 
 Whisper weights live outside git (`services/analyze/models/whisper/base.pt`, ~140MB). Capture lyrics uses that file and does not need HTTPS once it is there. `WHISPER_CACHE` is a folder of `.pt` files; `SONGIST_WHISPER_MODEL` is a single checkpoint. If download fails with `CERTIFICATE_VERIFY_FAILED` (self-signed in the chain), copy `base.pt` into the cache or run `scripts/fetch_whisper_model.py` with `SONGIST_SSL_CA_FILE` pointing at your private CA. Coach uses the same PEM for HTTPS to OpenAI. Do not set `PYTHONHTTPSVERIFY=0`.
