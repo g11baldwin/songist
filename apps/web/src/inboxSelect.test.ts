@@ -13,6 +13,7 @@ import {
   remoteUiMessage,
   shouldFetchInbox,
   shouldFetchPastJobs,
+  shouldRefetchPastOnHealth,
   uniquePastJobs,
   visibleInboxTracks,
   visiblePastJobs,
@@ -258,6 +259,26 @@ assertEqual(
   shouldFetchPastJobs("http://127.0.0.1:5173", null),
   true,
   "Past fetches /jobs on loopback without waiting on health",
+);
+assertEqual(
+  shouldRefetchPastOnHealth(null, { thisComputer: true }),
+  true,
+  "refetch Past when health first says this computer",
+);
+assertEqual(
+  shouldRefetchPastOnHealth({ thisComputer: true }, { thisComputer: true }),
+  false,
+  "do not refetch Past on every identical health poll",
+);
+assertEqual(
+  shouldRefetchPastOnHealth({ thisComputer: false }, { thisComputer: true }),
+  true,
+  "refetch Past when health.thisComputer flips to this Mac",
+);
+assertEqual(
+  shouldRefetchPastOnHealth({ thisComputer: true }, null),
+  false,
+  "missing health does not refetch",
 );
 
 assertEqual(

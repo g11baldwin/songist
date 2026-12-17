@@ -102,6 +102,15 @@ export function shouldFetchPastJobs(
   return isSongistLocalOrigin(origin);
 }
 
+/** Inspect/focus heisenbug: refetch when /health thisComputer actually arrives or flips. */
+export function shouldRefetchPastOnHealth(
+  previous: { thisComputer?: boolean } | null | undefined,
+  next: { thisComputer?: boolean } | null | undefined,
+): boolean {
+  if (next == null) return false;
+  return previous?.thisComputer !== next.thisComputer;
+}
+
 export function remoteUiMessage(
   origin: string,
   _health?: { thisComputer?: boolean } | null,

@@ -1,4 +1,5 @@
 import type { JobLibrary, JobSummary } from "./api";
+import { uniqueJobSummaries } from "./jobLibrary.ts";
 
 /** uvicorn on this Mac. Used when Vite's /api proxy returns the SPA HTML. */
 export const LOCAL_ANALYZE = "http://127.0.0.1:8000";
@@ -66,11 +67,12 @@ export function normalizeJobsPayload(body: unknown): JobLibrary {
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
-async function readUrl(fetchFn: FetchLike, url: string): Promise<string | null> {
+async function readUrl(fetchFn: FetchLike, url: string, bust = false): Promise<string | null> {
+  const href = bust ? `${url}${url.includes("?") ? "&" : "?"}_=${Date.now()}` : url;
   try {
-    const res = await fetchFn(url, {
+    const res = await fetchFn(href, {
       cache: "no-store",
-      headers: { Accept: "application/json" },
+      headers: { Accept: "application/json", "Cache-Control": "no-store" },
     });
     return await res.text();
   } catch {
@@ -78,14 +80,10 @@ async function readUrl(fetchFn: FetchLike, url: string): Promise<string | null> 
   }
 }
 
-/**
- * Load GET /jobs. Try uvicorn first: Vite GET /api/jobs often returns index.html
- * (SPA fallback) while POST /api/jobs still proxies.
- */
-export async function loadJobsPayload(fetchFn: FetchLike = fetch): Promise<JobLibrary> {
+async function loadJobsPayloadOnce(fetchFn: FetchLike, bust: boolean): Promise<JobLibrary> {
   const texts = [
-    await readUrl(fetchFn, `${LOCAL_ANALYZE}/jobs`),
-    await readUrl(fetchFn, "/api/jobs"),
+    await readUrl(fetchFn, `${LOCAL_ANALYZE}/jobs`, bust),
+    await readUrl(fetchFn, "/api/jobs", bust),
   ];
   const parsed = texts
     .filter((text): text is string => typeof text === "string")
@@ -96,4 +94,50 @@ export async function loadJobsPayload(fetchFn: FetchLike = fetch): Promise<JobLi
     throw new Error("GET /jobs did not return JSON — Vite is not proxying to uvicorn");
   }
   return normalizeJobsPayload(picked);
+}
+
+/**
+ * Load GET /jobs. Try uvicorn first: Vite GET /api/jobs often returns index.html
+ * (SPA fallback) while POST /api/jobs still proxies. Retry — opening Inspect
+ * used to be the only thing that made the second GET succeed.
+ */
+export async function loadJobsPayload(
+  fetchFn: FetchLike = fetch,
+  options?: {
+    attempts?: number;
+    delayMs?: number;
+    sleep?: (ms: number) => Promise<void>;
+  },
+): Promise<JobLibrary> {
+  const attempts = Math.max(1, options?.attempts ?? 3);
+  const delayMs = options?.delayMs ?? 120;
+  const sleep = options?.sleep ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)));
+  let lastError: Error | null = null;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    try {
+      const loaded = await loadJobsPayloadOnce(fetchFn, attempt > 0);
+      if (loaded.jobs.length > 0 || attempt === attempts - 1) return loaded;
+    } catch (err) {
+      lastError = err instanceof Error ? err : new Error(String(err));
+    }
+    if (attempt < attempts - 1) await sleep(delayMs * (attempt + 1));
+  }
+  throw lastError ?? new Error("GET /jobs did not return JSON — Vite is not proxying to uvicorn");
+}
+
+/** Keep listed mixes across a late /jobs JSON. Never replace two uploads with one empty HTML body. */
+export function mergeJobLibraries(
+  current: JobLibrary | null | undefined,
+  next: JobLibrary,
+  mode: "merge" | "replace" = "merge",
+): JobLibrary {
+  if (mode === "replace") return next;
+  if (current?.jobs?.length && next.jobs.length === 0) return current;
+  const jobs = uniqueJobSummaries([...(next.jobs ?? []), ...(current?.jobs ?? [])]);
+  const dataPath = next.dataPath ?? current?.dataPath ?? null;
+  const posix = (dataPath ?? "").replace(/\\/g, "/");
+  const macHome = posix.startsWith("/Users/") || posix.includes("/Songist-Data/");
+  const thisComputer =
+    next.thisComputer === true || current?.thisComputer === true || (macHome && jobs.length > 0);
+  return { thisComputer, dataPath, jobs };
 }

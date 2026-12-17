@@ -1,6 +1,7 @@
 import {
   loadJobsPayload,
   looksLikeHtml,
+  mergeJobLibraries,
   normalizeJobsPayload,
   pickJobsPayload,
 } from "./jobsPayload.ts";
@@ -75,12 +76,53 @@ assertEqual(loaded.jobs.length, 7, "loadJobsPayload uses uvicorn when /api/jobs 
 assertEqual(loaded.jobs[0]?.filename, "Bartender_120-8_5.wav", "keeps the Mac filenames");
 
 try {
-  await loadJobsPayload(async () => htmlResponse.clone());
+  await loadJobsPayload(async () => htmlResponse.clone(), { attempts: 2, sleep: async () => undefined });
   throw new Error("expected HTML-only fetch to throw");
 } catch (err) {
   if (!(err instanceof Error) || !err.message.includes("not return JSON")) {
     throw err;
   }
 }
+
+let fetchCalls = 0;
+const retried = await loadJobsPayload(
+  async () => {
+    fetchCalls += 1;
+    if (fetchCalls <= 2) return htmlResponse.clone();
+    return jsonResponse.clone();
+  },
+  { sleep: async () => undefined, delayMs: 0 },
+);
+assertEqual(retried.jobs.length, 7, "retries after Vite HTML until /jobs JSON arrives");
+assertEqual(fetchCalls > 2, true, "more than one GET /jobs attempt");
+
+const firstOnly = {
+  thisComputer: true,
+  dataPath: "/Users/g11baldwin/Songist-Data/jobs",
+  jobs: [{ id: "job_old", filename: "first.wav", status: "complete" as const }],
+};
+const secondOnly = {
+  thisComputer: true,
+  dataPath: "/Users/g11baldwin/Songist-Data/jobs",
+  jobs: [{ id: "job_new", filename: "second.wav", status: "complete" as const }],
+};
+const merged = mergeJobLibraries(firstOnly, secondOnly);
+assertEqual(merged.jobs.length, 2, "merge keeps both uploads");
+assertEqual(
+  merged.jobs.map((row) => row.filename),
+  ["second.wav", "first.wav"],
+  "newest fetch first, earlier upload stays",
+);
+assertEqual(
+  mergeJobLibraries(firstOnly, { thisComputer: true, dataPath: firstOnly.dataPath, jobs: [] }).jobs.length,
+  1,
+  "empty HTML/jobs body does not wipe an upload",
+);
+assertEqual(
+  mergeJobLibraries(firstOnly, { thisComputer: true, dataPath: firstOnly.dataPath, jobs: [] }, "replace").jobs
+    .length,
+  0,
+  "replace mode is for Remove",
+);
 
 console.log("jobsPayload tests ok");

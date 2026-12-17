@@ -11,6 +11,7 @@ import {
   listJobs,
   spectrogramUrl,
 } from "./api";
+import { mergeJobLibraries } from "./jobsPayload";
 import type { Health, Inbox, JobLibrary, JobSummary } from "./api";
 import AnalysisProgress from "./AnalysisProgress";
 import { analysisProgress, type ClientWait } from "./analysisProgress";
@@ -21,6 +22,7 @@ import {
   remoteUiMessage,
   shouldFetchInbox,
   shouldFetchPastJobs,
+  shouldRefetchPastOnHealth,
   uniquePastJobs,
   visibleInboxTracks,
 } from "./inboxSelect";
@@ -134,6 +136,7 @@ export default function App() {
   const [duration, setDuration] = useState(0);
   const [inbox, setInbox] = useState<Inbox | null>(null);
   const [library, setLibrary] = useState<JobLibrary | null>(null);
+  const healthComputerRef = useRef<boolean | undefined>(undefined);
   const [listenStems, setListenStems] = useState<StemName[]>([]);
   const [playSpeed, setPlaySpeed] = useState<PlaySpeed>(1);
   const playSpeedRef = useRef<PlaySpeed>(1);
@@ -261,13 +264,13 @@ export default function App() {
     if (event.time != null) setCurrentTime(event.time);
   };
 
-  const refreshLibrary = useCallback(async () => {
+  const refreshLibrary = useCallback(async (mode: "merge" | "replace" = "merge") => {
     const origin = window.location.origin;
     if (!shouldFetchPastJobs(origin, health)) {
       return;
     }
     const next = await listJobs();
-    setLibrary(next);
+    setLibrary((current) => mergeJobLibraries(current, next, mode));
   }, [health]);
 
   const beginJob = useCallback(
@@ -365,7 +368,7 @@ export default function App() {
         if (viewingThisMix(row, deletedIds)) {
           closeOpenJob();
         }
-        await refreshLibrary();
+        await refreshLibrary("replace");
       } catch (err) {
         if (isMissingJobError(err)) {
           setConfirmRemoveId(null);
@@ -373,7 +376,7 @@ export default function App() {
           if (viewingThisMix(row)) {
             closeOpenJob();
           }
-          await refreshLibrary().catch(() => undefined);
+          await refreshLibrary("replace").catch(() => undefined);
           return;
         }
         setError(err instanceof Error ? err.message : "Could not remove that analysis");
@@ -416,7 +419,7 @@ export default function App() {
           try {
             const next = await listJobs();
             listed = next;
-            if (!cancelled) setLibrary(listed);
+            if (!cancelled) setLibrary((current) => mergeJobLibraries(current, next));
           } catch {
             listed = null;
           }
@@ -504,19 +507,36 @@ export default function App() {
       if (shouldFetchPastJobs(origin, nextHealth)) {
         try {
           const next = await listJobs();
-          if (!cancelled) setLibrary(next);
+          if (!cancelled) setLibrary((current) => mergeJobLibraries(current, next));
         } catch {
           /* keep whatever Past we already listed — do not wipe on a failed poll */
         }
       }
     };
+    const onShow = () => {
+      void tick();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") onShow();
+    };
     void tick();
     const handle = window.setInterval(tick, 2000);
+    window.addEventListener("focus", onShow);
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       cancelled = true;
       window.clearInterval(handle);
+      window.removeEventListener("focus", onShow);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, []);
+
+  useEffect(() => {
+    const previous = { thisComputer: healthComputerRef.current };
+    healthComputerRef.current = health?.thisComputer;
+    if (!shouldRefetchPastOnHealth(previous, health)) return;
+    void refreshLibrary().catch(() => undefined);
+  }, [health, refreshLibrary]);
 
   useEffect(() => {
     if (!job) return;
