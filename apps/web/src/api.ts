@@ -227,13 +227,13 @@ export type Health = {
 };
 
 export async function getInbox(): Promise<Inbox> {
-  const res = await fetch("/api/inbox");
+  const res = await fetch("/api/inbox", { cache: "no-store" });
   if (!res.ok) throw new Error(await readError(res));
   return res.json();
 }
 
 export async function getHealth(): Promise<Health> {
-  const res = await fetch("/api/health");
+  const res = await fetch("/api/health", { cache: "no-store" });
   if (!res.ok) throw new Error(await readError(res));
   return res.json();
 }

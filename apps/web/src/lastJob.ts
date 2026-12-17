@@ -35,6 +35,17 @@ export function shouldDropStaleRestore(id: string, jobs: Array<{ id: string }> |
   return !jobIdOnThisMachine(id, jobs);
 }
 
+/** Open this id if it is still listed; otherwise the newest Past row. Always GET that id. */
+export function pickRestoreJobId(
+  requestedId: string,
+  jobs: Array<{ id: string }> | null | undefined,
+): string {
+  if (jobs && jobs.some((row) => row.id === requestedId)) return requestedId;
+  const newest = jobs?.[0]?.id;
+  if (newest) return newest;
+  return requestedId;
+}
+
 export function jobIdFromSearch(search: string): string | null {
   const raw = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search).get("job");
   const id = raw?.trim() ?? "";

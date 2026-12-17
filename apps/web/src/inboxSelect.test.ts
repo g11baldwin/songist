@@ -7,6 +7,7 @@ import {
   isPrivateLanHost,
   isSongistLocalOrigin,
   libraryPathLabel,
+  LOCAL_JOBS_DIR,
   REMOTE_UI_MESSAGE,
   remoteUiMessage,
   shouldFetchInbox,
@@ -71,8 +72,8 @@ assertEqual(
 );
 assertEqual(
   shouldFetchInbox("http://127.0.0.1:5173", {}),
-  false,
-  "missing thisComputer is not a Mac API",
+  true,
+  "loopback Vite fetches Past even if health omitted thisComputer",
 );
 assertEqual(
   shouldFetchInbox("https://preview.cursor.com", { thisComputer: true }),
@@ -81,8 +82,8 @@ assertEqual(
 );
 assertEqual(
   shouldFetchInbox("http://127.0.0.1:5173", null),
-  false,
-  "do not fetch inbox before health.thisComputer is true",
+  true,
+  "loopback Vite fetches /jobs before health returns",
 );
 assertEqual(
   shouldFetchInbox("http://localhost:52379", { thisComputer: true }),
@@ -281,6 +282,22 @@ assertEqual(
   assertEqual(listed.length, 1, "Mac LAN Vite lists Past after restart");
   assertEqual(listed[0]?.filename, "Lost_5-short.wav", "LAN Past keeps the real mix");
 }
+{
+  const listed = visiblePastJobs(
+    {
+      thisComputer: true,
+      dataPath: "/Users/g11baldwin/Songist-Data/jobs",
+      jobs: [
+        { id: "job_bar", filename: "Bartender_120-8_5.wav" },
+        { id: "job_rain", filename: "CatchALittleRain.wav" },
+      ],
+    },
+    "http://127.0.0.1:5173",
+    null,
+  );
+  assertEqual(listed.length, 2, "loopback Past lists GET /jobs while health is still loading");
+  assertEqual(listed[0]?.filename, "Bartender_120-8_5.wav", "loopback keeps the Mac dataPath jobs");
+}
 assertEqual(
   remoteUiMessage("http://192.168.1.140:5173", { thisComputer: true }),
   null,
@@ -317,7 +334,7 @@ assertEqual(
 
 assertEqual(
   libraryPathLabel("/agent/repos/songist/services/analyze/data/jobs"),
-  "services/analyze/data/jobs",
+  LOCAL_JOBS_DIR,
   "cloud jobs path never shown",
 );
 assertEqual(
@@ -325,5 +342,12 @@ assertEqual(
   "~/songist/services/analyze/data/jobs",
   "Mac jobs path is local",
 );
+assertEqual(libraryPathLabel(""), LOCAL_JOBS_DIR, "empty Past copy is Songist-Data not checkout");
+assertEqual(
+  libraryPathLabel("/Users/g11baldwin/Songist-Data/jobs"),
+  "~/Songist-Data/jobs",
+  "Mac stable jobs dir",
+);
+assertEqual(LOCAL_JOBS_DIR, "~/Songist-Data/jobs", "empty-state default");
 
 console.log("inboxSelect tests ok");
