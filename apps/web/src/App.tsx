@@ -162,6 +162,26 @@ export default function App() {
     const merged = overlayLyricEdits(next, readLastJobSnapshot(), readLyricEdits());
     if (merged.analyses.lyrics?.payload?.edited) rememberLyricEdit(merged);
     setJob(merged);
+    const row = summaryFromJob(merged);
+    setLibrary((current) => {
+      const origin = window.location.origin;
+      const jobs = uniqueJobSummaries(
+        visiblePastJobs(
+          {
+            thisComputer: true,
+            dataPath: current?.dataPath ?? null,
+            jobs: [row, ...(current?.jobs ?? [])],
+          },
+          origin,
+          { thisComputer: true },
+        ),
+      );
+      return {
+        thisComputer: true,
+        dataPath: current?.dataPath ?? null,
+        jobs,
+      };
+    });
   }, []);
 
   useEffect(() => {
@@ -246,7 +266,6 @@ export default function App() {
   const refreshLibrary = useCallback(async () => {
     const origin = window.location.origin;
     if (!shouldFetchPastJobs(origin, health)) {
-      setLibrary({ thisComputer: false, dataPath: null, jobs: [] });
       return;
     }
     const next = await listJobs();
@@ -500,10 +519,8 @@ export default function App() {
             });
           }
         } catch {
-          /* library is optional until the API is up */
+          /* keep whatever Past we already listed — do not wipe on a failed poll */
         }
-      } else if (!cancelled) {
-        setLibrary({ thisComputer: false, dataPath: null, jobs: [] });
       }
     };
     void tick();

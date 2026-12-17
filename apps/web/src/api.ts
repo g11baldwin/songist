@@ -1,6 +1,35 @@
 import { JobNotFoundError } from "./lastJob";
+import { normalizeJobsPayload } from "./jobsPayload";
 import type { CompareSnapshot } from "./compareSnapshot";
 import type { AnalysisJob } from "./types";
+
+/** uvicorn on this Mac. Used when Vite's /api proxy returns HTML or fails. */
+export const LOCAL_ANALYZE = "http://127.0.0.1:8000";
+
+function isJsonResponse(res: Response): boolean {
+  return (res.headers.get("content-type") || "").includes("json");
+}
+
+async function fetchAnalyze(path: string, init?: RequestInit): Promise<Response> {
+  const opts: RequestInit = { cache: "no-store", ...init };
+  let proxied: Response | null = null;
+  try {
+    proxied = await fetch(`/api${path}`, opts);
+    if (proxied.ok && isJsonResponse(proxied)) return proxied;
+  } catch {
+    proxied = null;
+  }
+  try {
+    const direct = await fetch(`${LOCAL_ANALYZE}${path}`, opts);
+    if (direct.ok && isJsonResponse(direct)) return direct;
+    if (direct.ok) return direct;
+    if (proxied?.ok) return proxied;
+    return direct;
+  } catch {
+    if (proxied) return proxied;
+    throw new Error("Analyze API is not reachable at 127.0.0.1:8000");
+  }
+}
 
 function detailFromBody(body: unknown, fallback: string): string {
   if (!body || typeof body !== "object") return fallback;
@@ -62,7 +91,7 @@ export function createJob(file: File, onProgress?: (fraction: number) => void): 
 }
 
 export async function getJob(id: string): Promise<AnalysisJob> {
-  const res = await fetch(`/api/jobs/${id}`, { cache: "no-store" });
+  const res = await fetchAnalyze(`/jobs/${id}`);
   if (res.status === 404) throw new JobNotFoundError(id);
   if (!res.ok) throw new Error(await readError(res));
   return res.json();
@@ -84,9 +113,13 @@ export type JobLibrary = {
 };
 
 export async function listJobs(): Promise<JobLibrary> {
-  const res = await fetch("/api/jobs", { cache: "no-store" });
+  const res = await fetchAnalyze("/jobs");
   if (!res.ok) throw new Error(await readError(res));
-  return res.json();
+  const type = res.headers.get("content-type") || "";
+  if (!type.includes("json")) {
+    throw new Error("GET /jobs did not return JSON — Vite is not proxying to uvicorn");
+  }
+  return normalizeJobsPayload(await res.json());
 }
 
 export type DeleteJobResult = {
@@ -227,13 +260,13 @@ export type Health = {
 };
 
 export async function getInbox(): Promise<Inbox> {
-  const res = await fetch("/api/inbox", { cache: "no-store" });
+  const res = await fetchAnalyze("/inbox");
   if (!res.ok) throw new Error(await readError(res));
   return res.json();
 }
 
 export async function getHealth(): Promise<Health> {
-  const res = await fetch("/api/health", { cache: "no-store" });
+  const res = await fetchAnalyze("/health");
   if (!res.ok) throw new Error(await readError(res));
   return res.json();
 }

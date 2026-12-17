@@ -5,6 +5,9 @@ const CLOUD_VM_HOME = "/home/ubuntu";
 export const LOCAL_APP_URL = "http://127.0.0.1:5173";
 export const SONGIST_UI_PORT = "5173";
 export const LOCAL_JOBS_DIR = "~/Songist-Data/jobs";
+/** If Chrome still says services/analyze/data/jobs, this tab is a Vite from before #44. */
+export const PAST_EMPTY_COPY =
+  "No mixes listed on this Mac yet. They live in ~/Songist-Data/jobs. After git pull, kill the process on port 5173 and run npm run dev again.";
 
 /** Shown on Try Live / preview / Cursor ports like 52379. That is not Songist on the Mac. */
 export const REMOTE_UI_MESSAGE =
@@ -78,7 +81,7 @@ export function isCloudInbox(inbox: InboxLike | null | undefined): boolean {
   return blob.includes(CLOUD_VM_HOME) || blob.includes("/agent/") || blob.includes("/cursor/stores");
 }
 
-/** Files ready and Past: Vite :5173 on this computer. Fetch unless health says the API is a cloud VM. */
+/** Files ready: Vite :5173 on this computer. Skip when health says the API is a cloud VM. */
 export function shouldFetchInbox(
   origin: string,
   health?: { thisComputer?: boolean } | null,
@@ -88,15 +91,19 @@ export function shouldFetchInbox(
   return true;
 }
 
-/** Same gate as Files ready — Past analyses is not a Try Live / cloud-VM list. */
-export const shouldFetchPastJobs = shouldFetchInbox;
+/** Past: fetch GET /jobs on Vite :5173 even if /health is late or thisComputer is missing. */
+export function shouldFetchPastJobs(
+  origin: string,
+  _health?: { thisComputer?: boolean } | null,
+): boolean {
+  return isSongistLocalOrigin(origin);
+}
 
 export function remoteUiMessage(
   origin: string,
-  health?: { thisComputer?: boolean } | null,
+  _health?: { thisComputer?: boolean } | null,
 ): string | null {
-  if (shouldFetchInbox(origin, health)) return null;
-  if (isSongistLocalOrigin(origin) && health == null) return null;
+  if (isSongistLocalOrigin(origin)) return null;
   return REMOTE_UI_MESSAGE;
 }
 
@@ -156,14 +163,13 @@ export function isCloudLibrary(library: LibraryLike | null | undefined): boolean
   return path.includes(CLOUD_VM_HOME) || path.includes("/agent/") || path.includes("/cursor/stores");
 }
 
-/** Past analyses on Songist :5173. Trust GET /jobs thisComputer, not a prior /health flag. */
+/** Past analyses on Songist :5173. Trust GET /jobs thisComputer, not /health. */
 export function visiblePastJobs<T extends { id: string; filename?: string }>(
   library: { thisComputer?: boolean; dataPath?: string | null; jobs?: T[] } | null | undefined,
   origin?: string,
-  health?: { thisComputer?: boolean } | null,
+  _health?: { thisComputer?: boolean } | null,
 ): T[] {
   if (origin != null && !isSongistLocalOrigin(origin)) return [];
-  if (health?.thisComputer === false) return [];
   if (!library || isCloudLibrary(library)) return [];
   return (library.jobs ?? []).filter((row) => !isDemoFixture(row.filename));
 }

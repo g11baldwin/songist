@@ -8,6 +8,7 @@ import {
   isSongistLocalOrigin,
   libraryPathLabel,
   LOCAL_JOBS_DIR,
+  PAST_EMPTY_COPY,
   REMOTE_UI_MESSAGE,
   remoteUiMessage,
   shouldFetchInbox,
@@ -101,6 +102,16 @@ assertEqual(
   "LAN Vite must not fetch a cloud-VM inbox",
 );
 assertEqual(
+  shouldFetchPastJobs("http://127.0.0.1:5173", { thisComputer: false }),
+  true,
+  "Past still fetches /jobs on loopback even if health.thisComputer is false",
+);
+assertEqual(
+  shouldFetchPastJobs("http://localhost:52379", { thisComputer: true }),
+  false,
+  "Cursor port still must not fetch Past",
+);
+assertEqual(
   shouldFetchInbox("http://192.168.1.140:52379", { thisComputer: true }),
   false,
   "LAN Try Live must not fetch Past",
@@ -113,8 +124,8 @@ assertEqual(
 );
 assertEqual(
   remoteUiMessage("http://127.0.0.1:5173", { thisComputer: false }),
-  REMOTE_UI_MESSAGE,
-  "localhost UI against a cloud API is not the Mac",
+  null,
+  "loopback Vite 5173 is Songist — do not show the Try Live 52379 hint",
 );
 assertEqual(
   remoteUiMessage("http://127.0.0.1:5173", { thisComputer: true }),
@@ -211,7 +222,11 @@ assertEqual(
   "cloud API never lists Files ready on localhost",
 );
 
-assertEqual(shouldFetchPastJobs, shouldFetchInbox, "Past analyses uses the Files ready gate");
+assertEqual(
+  shouldFetchPastJobs("http://127.0.0.1:5173", null),
+  true,
+  "Past fetches /jobs on loopback without waiting on health",
+);
 
 assertEqual(
   isCloudLibrary({ thisComputer: false, jobs: [{ id: "job_x", filename: "c-major-120bpm.wav" }] }),
@@ -298,6 +313,18 @@ assertEqual(
   assertEqual(listed.length, 2, "loopback Past lists GET /jobs while health is still loading");
   assertEqual(listed[0]?.filename, "Bartender_120-8_5.wav", "loopback keeps the Mac dataPath jobs");
 }
+{
+  const listed = visiblePastJobs(
+    {
+      thisComputer: true,
+      dataPath: "/Users/g11baldwin/Songist-Data/jobs",
+      jobs: [{ id: "job_bar", filename: "Bartender_120-8_5.wav" }],
+    },
+    "http://127.0.0.1:5173",
+    { thisComputer: false },
+  );
+  assertEqual(listed.length, 1, "health.thisComputer false must not hide a thisComputer /jobs payload");
+}
 assertEqual(
   remoteUiMessage("http://192.168.1.140:5173", { thisComputer: true }),
   null,
@@ -349,5 +376,11 @@ assertEqual(
   "Mac stable jobs dir",
 );
 assertEqual(LOCAL_JOBS_DIR, "~/Songist-Data/jobs", "empty-state default");
+if (PAST_EMPTY_COPY.includes("services/analyze/data/jobs")) {
+  throw new Error("empty Past copy must not name the old checkout jobs dir");
+}
+if (!PAST_EMPTY_COPY.includes("~/Songist-Data/jobs")) {
+  throw new Error("empty Past copy must name ~/Songist-Data/jobs");
+}
 
 console.log("inboxSelect tests ok");
