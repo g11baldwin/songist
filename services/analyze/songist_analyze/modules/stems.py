@@ -3,6 +3,7 @@ from __future__ import annotations
 import gc
 import math
 import os
+import sys
 import threading
 from pathlib import Path
 from collections.abc import Callable
@@ -207,25 +208,46 @@ def skip_requested(job_id: str) -> bool:
         return job_id in _skip_ids
 
 
+def _format_import_error(exc: BaseException) -> str:
+    text = f"{type(exc).__name__}: {exc}".strip()
+    return text[:500]
+
+
+def _python_probe() -> tuple[str, list[str]]:
+    path: list[str] = []
+    for entry in sys.path[:8]:
+        text = str(entry)
+        path.append(text[:197] + "..." if len(text) > 200 else text)
+    return sys.executable, path
+
+
 def describe_stems_runtime(
     *,
     demucs_ok: bool,
     torch_ok: bool,
     cuda: bool,
     demucs_version: str | None,
+    demucs_error: str | None = None,
+    torch_error: str | None = None,
+    python: str | None = None,
+    sys_path: list[str] | None = None,
 ) -> dict[str, Any]:
     available = bool(demucs_ok and torch_ok)
     device = "cuda" if torch_ok and cuda else "cpu"
     cpu_slow = available and device != "cuda"
+    probe = " · ".join(part for part in (demucs_error, torch_error) if part)
     if not available:
         warning = STEMS_MISSING_WARNING
-        warning6 = STEMS_MISSING_WARNING
+        if probe:
+            warning = f"{STEMS_MISSING_WARNING} Import: {probe}"
+        warning6 = warning
     elif cpu_slow:
         warning = CPU_STEMS_WARNING
         warning6 = CPU_STEMS_6_WARNING
     else:
         warning = None
         warning6 = None
+    executable, snippet = _python_probe()
     return {
         "available": available,
         "device": device,
@@ -233,6 +255,10 @@ def describe_stems_runtime(
         "models": [STEMS_MODEL, STEMS_MODEL_6],
         "cpuSlow": cpu_slow,
         "demucsVersion": demucs_version if demucs_ok else None,
+        "demucsError": None if demucs_ok else demucs_error,
+        "torchError": None if torch_ok else torch_error,
+        "python": python or executable,
+        "sysPath": list(sys_path) if sys_path is not None else snippet,
         "warning": warning,
         "warning6": warning6,
     }
@@ -246,26 +272,30 @@ def _runtime_fields(runtime: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _probe_imports() -> tuple[bool, bool, bool, str | None]:
+def _probe_imports() -> tuple[bool, bool, bool, str | None, str | None, str | None]:
     demucs_ok = False
     torch_ok = False
     cuda = False
     demucs_version = None
+    demucs_error = None
+    torch_error = None
     try:
         import demucs  # type: ignore
 
         demucs_ok = True
         demucs_version = getattr(demucs, "__version__", None)
-    except Exception:
+    except Exception as exc:
         demucs_ok = False
+        demucs_error = _format_import_error(exc)
     try:
         import torch
 
         torch_ok = True
         cuda = bool(torch.cuda.is_available())
-    except Exception:
+    except Exception as exc:
         torch_ok = False
-    return demucs_ok, torch_ok, cuda, demucs_version
+        torch_error = _format_import_error(exc)
+    return demucs_ok, torch_ok, cuda, demucs_version, demucs_error, torch_error
 
 
 def stems_runtime() -> dict[str, Any]:
@@ -273,12 +303,17 @@ def stems_runtime() -> dict[str, Any]:
     with _runtime_lock:
         if _runtime is not None and _runtime.get("available"):
             return dict(_runtime)
-        demucs_ok, torch_ok, cuda, demucs_version = _probe_imports()
+        python, sys_path = _python_probe()
+        demucs_ok, torch_ok, cuda, demucs_version, demucs_error, torch_error = _probe_imports()
         _runtime = describe_stems_runtime(
             demucs_ok=demucs_ok,
             torch_ok=torch_ok,
             cuda=cuda,
             demucs_version=demucs_version,
+            demucs_error=demucs_error,
+            torch_error=torch_error,
+            python=python,
+            sys_path=sys_path,
         )
         return dict(_runtime)
 

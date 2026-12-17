@@ -10,7 +10,7 @@ The chord timeline is a CPU chroma estimate (major/minor triads, then G7 / Gm7 /
 
 Do this **on your computer**, in your own Chrome (or Safari). **Open file** or drag-and-drop a mix from your disk — the same picker you use in any web app. Jobs stay in `~/Songist-Data/jobs` on a Mac (`SONGIST_DATA_DIR`, default from `run-api.sh`) so Past survives uvicorn restart and a new git checkout. Older checkouts used `services/analyze/data/jobs`; the API copies those folders into the stable dir once. Try Live is a picture of a VM: it has no speakers, and a browser Download stays in that VM’s `~/Downloads`, not on your Mac.
 
-Past analyses lists only mixes you opened on this computer (newest five, duplicates collapsed). Seed/demo names such as `other.wav`, `verse-take.wav`, `chorus-ref.wav`, `demo-mix.wav`, and `older-cut.wav` are not copied into the inbox or job list; leftover folders with those names are removed. Files ready lists only on localhost:5173 when the API is this computer. `Lost_5-short.wav` is a real mix and stays.
+Past analyses lists only mixes you opened on this computer (newest five, duplicates collapsed). Seed/demo names such as `other.wav`, `verse-take.wav`, `chorus-ref.wav`, `demo-mix.wav`, and `older-cut.wav` are not copied into the inbox or job list; leftover folders with those names are removed. Files ready and Past list on http://127.0.0.1:5173 or this computer’s LAN :5173 (for example http://192.168.1.140:5173) when the API is this computer — not on Cursor port 52379. `Lost_5-short.wav` is a real mix and stays.
 
 ```bash
 git clone https://github.com/g11baldwin/songist.git
@@ -81,7 +81,16 @@ npm install
 npm run dev
 ```
 
-Open [http://127.0.0.1:5173](http://127.0.0.1:5173) in a browser on this computer. The Vite dev server proxies `/api` to the FastAPI process on port 8000. The top of the dashboard is two icons: **Drop a mix from this computer** and **Past analyses**. Click either to expand a short strip — not a large block. Past: pick a song, then Open or Remove, or step newer/older. The scroller shows the newest five, then scrolls. Remove (after confirm) deletes every stored copy of that mix. Songs you opened on Try Live or another computer stayed on that machine. Optional Files ready (`~/Songist-Uploads`) lists only on localhost:5173 when the API is this computer. Ignore `http://localhost:52379` (Cursor/Try Live).
+Open [http://127.0.0.1:5173](http://127.0.0.1:5173) (or this computer’s LAN address on port 5173) in a browser on this computer. The Vite dev server proxies `/api` to the FastAPI process on port 8000. The top of the dashboard is two icons: **Drop a mix from this computer** and **Past analyses**. Click either to expand a short strip — not a large block. Past: pick a song, then Open or Remove, or step newer/older. The scroller shows the newest five, then scrolls. Remove (after confirm) deletes every stored copy of that mix. Songs you opened on Try Live or another computer stayed on that machine. Optional Files ready (`~/Songist-Uploads`) lists on Vite :5173 when the API is this computer. Ignore `http://localhost:52379` (Cursor/Try Live).
+
+If stems still look missing, print the real probe (same binary as uvicorn) instead of guessing pip:
+
+```bash
+cd services/analyze
+.venv/bin/python scripts/doctor_stems.py
+```
+
+`GET /health` includes `python`, `dataDir`, `stems.demucsError`, and `stems.torchError`.
 
 Whisper weights live outside git (`services/analyze/models/whisper/base.pt`, ~140MB). Capture lyrics uses that file and does not need HTTPS once it is there. `WHISPER_CACHE` is a folder of `.pt` files; `SONGIST_WHISPER_MODEL` is a single checkpoint. If download fails with `CERTIFICATE_VERIFY_FAILED` (self-signed in the chain), copy `base.pt` into the cache or run `scripts/fetch_whisper_model.py` with `SONGIST_SSL_CA_FILE` pointing at your private CA. Coach uses the same PEM for HTTPS to OpenAI. Do not set `PYTHONHTTPSVERIFY=0`.
 

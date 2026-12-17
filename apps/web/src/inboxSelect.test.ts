@@ -4,8 +4,10 @@ import {
   isCloudLibrary,
   isLocalAppHost,
   isLocalOrigin,
+  isPrivateLanHost,
   isSongistLocalOrigin,
   libraryPathLabel,
+  LOCAL_JOBS_DIR,
   REMOTE_UI_MESSAGE,
   remoteUiMessage,
   shouldFetchInbox,
@@ -48,6 +50,15 @@ assertEqual(isSongistLocalOrigin("http://127.0.0.1:5173"), true, "5173 is Songis
 assertEqual(isSongistLocalOrigin("http://localhost:5173"), true, "localhost:5173 is Songist");
 assertEqual(isSongistLocalOrigin("http://localhost:52379"), false, "52379 is not Songist");
 assertEqual(isSongistLocalOrigin("http://127.0.0.1:52379"), false, "52379 on loopback is still Cursor");
+assertEqual(isPrivateLanHost("192.168.1.140"), true, "home LAN");
+assertEqual(isPrivateLanHost("10.0.0.5"), true, "10/8 LAN");
+assertEqual(isPrivateLanHost("172.16.0.2"), true, "172.16/12 LAN");
+assertEqual(isPrivateLanHost("8.8.8.8"), false, "public IPv4 is not LAN");
+assertEqual(isPrivateLanHost("preview.cursor.com"), false, "hostname is not LAN");
+assertEqual(isSongistLocalOrigin("http://192.168.1.140:5173"), true, "LAN Vite is this Mac's UI");
+assertEqual(isSongistLocalOrigin("http://192.168.1.140:52379"), false, "LAN Try Live is still Cursor");
+assertEqual(isSongistLocalOrigin("http://10.0.0.5:5173"), true, "10.x Vite is this computer");
+assertEqual(isSongistLocalOrigin("http://8.8.8.8:5173"), false, "public IP Vite is not this computer");
 
 assertEqual(
   shouldFetchInbox("http://127.0.0.1:5173", { thisComputer: true }),
@@ -61,8 +72,8 @@ assertEqual(
 );
 assertEqual(
   shouldFetchInbox("http://127.0.0.1:5173", {}),
-  false,
-  "missing thisComputer is not a Mac API",
+  true,
+  "loopback Vite fetches Past even if health omitted thisComputer",
 );
 assertEqual(
   shouldFetchInbox("https://preview.cursor.com", { thisComputer: true }),
@@ -71,13 +82,28 @@ assertEqual(
 );
 assertEqual(
   shouldFetchInbox("http://127.0.0.1:5173", null),
-  false,
-  "do not fetch inbox before health.thisComputer is true",
+  true,
+  "loopback Vite fetches /jobs before health returns",
 );
 assertEqual(
   shouldFetchInbox("http://localhost:52379", { thisComputer: true }),
   false,
   "Cursor port 52379 must not fetch inbox even if the API looks local",
+);
+assertEqual(
+  shouldFetchInbox("http://192.168.1.140:5173", { thisComputer: true }),
+  true,
+  "LAN Vite + local API may fetch inbox and Past",
+);
+assertEqual(
+  shouldFetchInbox("http://192.168.1.140:5173", { thisComputer: false }),
+  false,
+  "LAN Vite must not fetch a cloud-VM inbox",
+);
+assertEqual(
+  shouldFetchInbox("http://192.168.1.140:52379", { thisComputer: true }),
+  false,
+  "LAN Try Live must not fetch Past",
 );
 
 assertEqual(
@@ -247,6 +273,45 @@ assertEqual(
   const listed = visiblePastJobs(
     {
       thisComputer: true,
+      dataPath: "/Users/gary/Songist-Data/jobs",
+      jobs: [{ id: "job_a", filename: "Lost_5-short.wav" }],
+    },
+    "http://192.168.1.140:5173",
+    { thisComputer: true },
+  );
+  assertEqual(listed.length, 1, "Mac LAN Vite lists Past after restart");
+  assertEqual(listed[0]?.filename, "Lost_5-short.wav", "LAN Past keeps the real mix");
+}
+{
+  const listed = visiblePastJobs(
+    {
+      thisComputer: true,
+      dataPath: "/Users/g11baldwin/Songist-Data/jobs",
+      jobs: [
+        { id: "job_bar", filename: "Bartender_120-8_5.wav" },
+        { id: "job_rain", filename: "CatchALittleRain.wav" },
+      ],
+    },
+    "http://127.0.0.1:5173",
+    null,
+  );
+  assertEqual(listed.length, 2, "loopback Past lists GET /jobs while health is still loading");
+  assertEqual(listed[0]?.filename, "Bartender_120-8_5.wav", "loopback keeps the Mac dataPath jobs");
+}
+assertEqual(
+  remoteUiMessage("http://192.168.1.140:5173", { thisComputer: true }),
+  null,
+  "LAN Vite on this computer has no Try Live hint",
+);
+assertEqual(
+  remoteUiMessage("http://192.168.1.140:52379", { thisComputer: true }),
+  REMOTE_UI_MESSAGE,
+  "LAN Cursor port still tells Gary to use Vite 5173",
+);
+{
+  const listed = visiblePastJobs(
+    {
+      thisComputer: true,
       jobs: [
         { id: "job_other", filename: "other.wav" },
         { id: "job_verse", filename: "verse-take.wav" },
@@ -269,7 +334,7 @@ assertEqual(
 
 assertEqual(
   libraryPathLabel("/agent/repos/songist/services/analyze/data/jobs"),
-  "services/analyze/data/jobs",
+  LOCAL_JOBS_DIR,
   "cloud jobs path never shown",
 );
 assertEqual(
@@ -277,5 +342,12 @@ assertEqual(
   "~/songist/services/analyze/data/jobs",
   "Mac jobs path is local",
 );
+assertEqual(libraryPathLabel(""), LOCAL_JOBS_DIR, "empty Past copy is Songist-Data not checkout");
+assertEqual(
+  libraryPathLabel("/Users/g11baldwin/Songist-Data/jobs"),
+  "~/Songist-Data/jobs",
+  "Mac stable jobs dir",
+);
+assertEqual(LOCAL_JOBS_DIR, "~/Songist-Data/jobs", "empty-state default");
 
 console.log("inboxSelect tests ok");

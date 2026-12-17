@@ -4,6 +4,7 @@ const CLOUD_VM_HOME = "/home/ubuntu";
 
 export const LOCAL_APP_URL = "http://127.0.0.1:5173";
 export const SONGIST_UI_PORT = "5173";
+export const LOCAL_JOBS_DIR = "~/Songist-Data/jobs";
 
 /** Shown on Try Live / preview / Cursor ports like 52379. That is not Songist on the Mac. */
 export const REMOTE_UI_MESSAGE =
@@ -23,6 +24,24 @@ export function isLocalAppHost(hostname: string): boolean {
   return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]" || hostname === "::1";
 }
 
+/** RFC1918 IPv4. Chrome on the Mac often opens http://192.168.x.x:5173, not 127.0.0.1. */
+export function isPrivateLanHost(hostname: string): boolean {
+  const match = hostname.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (!match) return false;
+  const octets = match.slice(1).map(Number);
+  if (octets.some((n) => n > 255)) return false;
+  const [a, b] = octets;
+  if (a === 10) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  return false;
+}
+
+/** Loopback or this computer's LAN IP — still not a Cursor preview host. */
+export function isSongistUiHost(hostname: string): boolean {
+  return isLocalAppHost(hostname) || isPrivateLanHost(hostname);
+}
+
 /** Origin (or hostname) is loopback http(s), e.g. http://127.0.0.1:5173. */
 export function isLocalOrigin(originOrHost: string): boolean {
   const raw = originOrHost.trim();
@@ -35,13 +54,13 @@ export function isLocalOrigin(originOrHost: string): boolean {
   }
 }
 
-/** Songist Vite only: loopback on port 5173. :52379 is Cursor/Try Live, not our stack. */
+/** Songist Vite: loopback or RFC1918 on port 5173. :52379 is Cursor/Try Live, not our stack. */
 export function isSongistLocalOrigin(originOrHost: string): boolean {
   const raw = originOrHost.trim();
   if (!raw) return false;
   try {
     const url = raw.includes("://") ? new URL(raw) : new URL(`http://${raw}`);
-    if (!isLocalAppHost(url.hostname)) return false;
+    if (!isSongistUiHost(url.hostname)) return false;
     const port = url.port || (url.protocol === "https:" ? "443" : "80");
     return port === SONGIST_UI_PORT;
   } catch {
@@ -59,12 +78,14 @@ export function isCloudInbox(inbox: InboxLike | null | undefined): boolean {
   return blob.includes(CLOUD_VM_HOME) || blob.includes("/agent/") || blob.includes("/cursor/stores");
 }
 
-/** Files ready and Past analyses: http://127.0.0.1:5173 (or localhost:5173) with a local API. */
+/** Files ready and Past: Vite :5173 on this computer. Fetch unless health says the API is a cloud VM. */
 export function shouldFetchInbox(
   origin: string,
   health?: { thisComputer?: boolean } | null,
 ): boolean {
-  return isSongistLocalOrigin(origin) && health?.thisComputer === true;
+  if (!isSongistLocalOrigin(origin)) return false;
+  if (health?.thisComputer === false) return false;
+  return true;
 }
 
 /** Same gate as Files ready — Past analyses is not a Try Live / cloud-VM list. */
@@ -79,17 +100,17 @@ export function remoteUiMessage(
   return REMOTE_UI_MESSAGE;
 }
 
-/** Jobs folder label. Never an ubuntu /agent /cursor path. */
+/** Jobs folder label. Mac default is ~/Songist-Data/jobs. Never an ubuntu /agent /cursor path. */
 export function libraryPathLabel(path: string | null | undefined): string {
   const raw = (path ?? "").trim();
-  if (!raw) return "services/analyze/data/jobs";
+  if (!raw) return LOCAL_JOBS_DIR;
   const posix = raw.replace(/\\/g, "/");
   if (
     posix.includes(CLOUD_VM_HOME) ||
     posix.includes("/agent/") ||
     posix.includes("/cursor/stores")
   ) {
-    return "services/analyze/data/jobs";
+    return LOCAL_JOBS_DIR;
   }
   return inboxFolderLabel(posix);
 }
@@ -115,7 +136,8 @@ export function visibleInboxTracks(
   origin?: string,
   health?: { thisComputer?: boolean } | null,
 ): Array<{ filename: string; bytes: number; mtime: number }> {
-  if (origin != null && !shouldFetchInbox(origin, health)) return [];
+  if (origin != null && !isSongistLocalOrigin(origin)) return [];
+  if (health?.thisComputer === false) return [];
   if (!inbox || isCloudInbox(inbox)) return [];
   return (inbox.tracks ?? []).filter((track) => !isDemoFixture(track.filename));
 }
@@ -123,7 +145,7 @@ export function visibleInboxTracks(
 export type LibraryLike = {
   thisComputer?: boolean;
   dataPath?: string | null;
-  jobs?: Array<{ id: string; filename: string }>;
+  jobs?: Array<{ id: string; filename?: string }>;
 };
 
 /** Cloud-VM /jobs. Mac UI must not list leftover agent jobs. */
@@ -134,13 +156,14 @@ export function isCloudLibrary(library: LibraryLike | null | undefined): boolean
   return path.includes(CLOUD_VM_HOME) || path.includes("/agent/") || path.includes("/cursor/stores");
 }
 
-/** Past analyses only on localhost:5173 with a this-computer API. No placeholders. */
+/** Past analyses on Songist :5173. Trust GET /jobs thisComputer, not a prior /health flag. */
 export function visiblePastJobs<T extends { id: string; filename?: string }>(
   library: { thisComputer?: boolean; dataPath?: string | null; jobs?: T[] } | null | undefined,
   origin?: string,
   health?: { thisComputer?: boolean } | null,
 ): T[] {
-  if (origin != null && !shouldFetchPastJobs(origin, health)) return [];
+  if (origin != null && !isSongistLocalOrigin(origin)) return [];
+  if (health?.thisComputer === false) return [];
   if (!library || isCloudLibrary(library)) return [];
   return (library.jobs ?? []).filter((row) => !isDemoFixture(row.filename));
 }

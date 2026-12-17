@@ -195,6 +195,8 @@ export type Health = {
   engine: string;
   version: string;
   thisComputer?: boolean;
+  python?: string | null;
+  dataDir?: string | null;
   stems: {
     available: boolean;
     device: string;
@@ -202,6 +204,10 @@ export type Health = {
     cpuSlow: boolean;
     warning: string | null;
     warning6?: string | null;
+    demucsError?: string | null;
+    torchError?: string | null;
+    python?: string | null;
+    sysPath?: string[];
   };
   lyrics?: {
     available: boolean;
@@ -221,13 +227,13 @@ export type Health = {
 };
 
 export async function getInbox(): Promise<Inbox> {
-  const res = await fetch("/api/inbox");
+  const res = await fetch("/api/inbox", { cache: "no-store" });
   if (!res.ok) throw new Error(await readError(res));
   return res.json();
 }
 
 export async function getHealth(): Promise<Health> {
-  const res = await fetch("/api/health");
+  const res = await fetch("/api/health", { cache: "no-store" });
   if (!res.ok) throw new Error(await readError(res));
   return res.json();
 }

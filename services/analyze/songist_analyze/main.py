@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import secrets
 import shutil
+import sys
 import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -178,6 +179,8 @@ def health() -> dict:
         "engine": "songist-analyze",
         "version": ENGINE_VERSION,
         "thisComputer": not is_cloud_agent(),
+        "python": sys.executable,
+        "dataDir": None if is_cloud_agent() else str(DATA_DIR),
         "stems": runtime,
         "lyrics": lyrics,
         "coach": coach_mod.coach_runtime(),

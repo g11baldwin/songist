@@ -207,7 +207,7 @@ export default function DashboardDock({
         <section className="dock-panel" aria-label="Past analyses on this computer">
           {jobs.length === 0 ? (
             <p className="hint dock-empty">
-              None on this machine yet. Analyses live in <code>{libraryPath ?? "services/analyze/data/jobs"}</code>.
+              None on this machine yet. Analyses live in <code>{libraryPath ?? "~/Songist-Data/jobs"}</code>.
               Songs opened on Try Live stayed there.
             </p>
           ) : (

@@ -40,10 +40,10 @@ import {
   forgetLastJob,
   isMissingJobError,
   MISSING_JOB_MESSAGE,
+  pickRestoreJobId,
   readLastJobSnapshot,
   rememberJob,
   resolveRestoreJobId,
-  shouldDropStaleRestore,
   syncJobUrl,
 } from "./lastJob";
 import { forgetLyricEditsFor, overlayLyricEdits, readLyricEdits, rememberLyricEdit } from "./lyricEdit";
@@ -391,7 +391,13 @@ export default function App() {
         }
         if (!shouldFetchPastJobs(origin, nextHealth)) {
           listed = { thisComputer: false, dataPath: null, jobs: [] };
-          if (!cancelled) setLibrary(listed);
+          if (!cancelled) {
+            setLibrary(listed);
+            forgetLastJob();
+            syncJobUrl(null);
+            setJob(null);
+          }
+          return;
         } else {
           try {
             const next = await listJobs();
@@ -405,14 +411,36 @@ export default function App() {
           }
         }
         if (cancelled) return;
-        if (shouldDropStaleRestore(id, listed == null ? null : listed.jobs)) {
-          dropMissingJob();
-          return;
+        const shown = listed?.jobs ?? [];
+        const target = pickRestoreJobId(id, shown);
+        try {
+          const next = await getJob(target);
+          if (cancelled) return;
+          keepJob(next);
+          setError(null);
+        } catch (err) {
+          if (cancelled) return;
+          if (isMissingJobError(err) && shown.length && shown[0].id !== target) {
+            const next = await getJob(shown[0].id);
+            if (cancelled) return;
+            keepJob(next);
+            setError(null);
+            return;
+          }
+          if (isMissingJobError(err)) {
+            if (shown.length) {
+              forgetLastJob();
+              syncJobUrl(null);
+              setJob(null);
+              setError(null);
+              return;
+            }
+            dropMissingJob();
+            return;
+          }
+          setJob(null);
+          setError(err instanceof Error ? err.message : "Could not load job");
         }
-        const next = await getJob(id);
-        if (cancelled) return;
-        keepJob(next);
-        setError(null);
       } catch (err) {
         if (cancelled) return;
         if (isMissingJobError(err)) {

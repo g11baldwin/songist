@@ -3,6 +3,7 @@ import {
   isMissingJobError,
   jobIdFromSearch,
   jobIdOnThisMachine,
+  pickRestoreJobId,
   shouldDropStaleRestore,
 } from "./lastJob.ts";
 
@@ -33,3 +34,19 @@ assertEqual(shouldDropStaleRestore("job_e27139819fd3", []), true, "empty disk af
 assertEqual(shouldDropStaleRestore("job_e27139819fd3", [{ id: "job_other" }]), true, "other jobs only");
 assertEqual(shouldDropStaleRestore("job_e27139819fd3", [{ id: "job_e27139819fd3" }]), false, "still on disk");
 assertEqual(shouldDropStaleRestore("job_e27139819fd3", null), false, "list failed — try GET");
+
+assertEqual(
+  pickRestoreJobId("job_old", [
+    { id: "job_bar" },
+    { id: "job_rain" },
+  ]),
+  "job_bar",
+  "stale lastJob opens newest Past row instead of toasting",
+);
+assertEqual(
+  pickRestoreJobId("job_rain", [{ id: "job_bar" }, { id: "job_rain" }]),
+  "job_rain",
+  "listed lastJob stays",
+);
+assertEqual(pickRestoreJobId("job_old", []), "job_old", "empty list still tries GET");
+assertEqual(pickRestoreJobId("job_old", null), "job_old", "unknown list still tries GET");
