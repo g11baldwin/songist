@@ -245,29 +245,34 @@ def _runtime_fields(runtime: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _probe_imports() -> tuple[bool, bool, bool, str | None]:
+    demucs_ok = False
+    torch_ok = False
+    cuda = False
+    demucs_version = None
+    try:
+        import demucs  # type: ignore
+
+        demucs_ok = True
+        demucs_version = getattr(demucs, "__version__", None)
+    except Exception:
+        demucs_ok = False
+    try:
+        import torch
+
+        torch_ok = True
+        cuda = bool(torch.cuda.is_available())
+    except Exception:
+        torch_ok = False
+    return demucs_ok, torch_ok, cuda, demucs_version
+
+
 def stems_runtime() -> dict[str, Any]:
     global _runtime
     with _runtime_lock:
-        if _runtime is not None:
+        if _runtime is not None and _runtime.get("available"):
             return dict(_runtime)
-        demucs_ok = False
-        torch_ok = False
-        cuda = False
-        demucs_version = None
-        try:
-            import demucs  # type: ignore
-
-            demucs_ok = True
-            demucs_version = getattr(demucs, "__version__", None)
-        except Exception:
-            demucs_ok = False
-        try:
-            import torch
-
-            torch_ok = True
-            cuda = bool(torch.cuda.is_available())
-        except Exception:
-            torch_ok = False
+        demucs_ok, torch_ok, cuda, demucs_version = _probe_imports()
         _runtime = describe_stems_runtime(
             demucs_ok=demucs_ok,
             torch_ok=torch_ok,
