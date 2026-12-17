@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from songist_analyze.config import CPU_STEMS_WARNING, STEMS_MISSING_WARNING
 from songist_analyze.jobs import new_document, write_document
+from songist_analyze.modules import stems as stems_mod
 from songist_analyze.modules.stems import describe_stems_runtime
 from songist_analyze.pipeline import fail_lyrics_unavailable, fail_stems_unavailable
 from songist_analyze import jobs as jobs_mod
@@ -20,6 +21,10 @@ def test_describe_missing_demucs_is_not_cpu_slow() -> None:
     assert runtime["warning"] == STEMS_MISSING_WARNING
     assert runtime["warning6"] == STEMS_MISSING_WARNING
     assert CPU_STEMS_WARNING not in (runtime["warning"] or "")
+    assert ".venv/bin/pip" in STEMS_MISSING_WARNING
+    assert "refresh the browser" in STEMS_MISSING_WARNING
+    assert "macOS" in STEMS_MISSING_WARNING
+    assert STEMS_MISSING_WARNING.startswith("Demucs is not installed")
 
 
 def test_describe_cpu_torch_is_slow_not_missing() -> None:
@@ -47,6 +52,31 @@ def test_describe_cuda_has_no_warning() -> None:
     assert runtime["device"] == "cuda"
     assert runtime["warning"] is None
     assert runtime["warning6"] is None
+
+
+def test_stems_runtime_reprobes_when_missing(monkeypatch) -> None:
+    previous = stems_mod._runtime
+    try:
+        stems_mod._runtime = describe_stems_runtime(
+            demucs_ok=False,
+            torch_ok=False,
+            cuda=False,
+            demucs_version=None,
+        )
+        monkeypatch.setattr(stems_mod, "_probe_imports", lambda: (True, True, False, "4.0.1"))
+        runtime = stems_mod.stems_runtime()
+        assert runtime["available"] is True
+        assert runtime["cpuSlow"] is True
+        assert runtime["demucsVersion"] == "4.0.1"
+
+        def _must_not_reprobe() -> tuple[bool, bool, bool, str | None]:
+            raise AssertionError("available runtime should stay cached")
+
+        monkeypatch.setattr(stems_mod, "_probe_imports", _must_not_reprobe)
+        again = stems_mod.stems_runtime()
+        assert again["available"] is True
+    finally:
+        stems_mod._runtime = previous
 
 
 def test_fail_stems_unavailable_stamps_failed(tmp_path, monkeypatch) -> None:
