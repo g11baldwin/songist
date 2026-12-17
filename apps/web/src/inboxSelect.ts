@@ -1,4 +1,5 @@
-import { isDemoFixture } from "./jobLibrary.ts";
+import type { JobSummary } from "./api.ts";
+import { isDemoFixture, uniqueJobSummaries } from "./jobLibrary.ts";
 
 const CLOUD_VM_HOME = "/home/ubuntu";
 
@@ -9,7 +10,7 @@ export const SONGIST_UI_PORTS = new Set(["5174", "5173"]);
 export const LOCAL_JOBS_DIR = "~/Songist-Data/jobs";
 /** If Chrome still says services/analyze/data/jobs, this tab is leftover Cursor, not this Vite. */
 export const PAST_EMPTY_COPY =
-  "No mixes listed on this Mac yet. They live in ~/Songist-Data/jobs. Open the Local URL npm run dev printed (http://127.0.0.1:5174) — not a leftover Cursor tab on :5173.";
+  "No mixes listed on this Mac yet. They live in ~/Songist-Data/jobs.";
 
 /** Shown on Try Live / preview / Cursor ports like 52379. */
 export const REMOTE_UI_MESSAGE =
@@ -160,12 +161,17 @@ export type LibraryLike = {
 /** Cloud-VM /jobs. Mac UI must not list leftover agent jobs. */
 export function isCloudLibrary(library: LibraryLike | null | undefined): boolean {
   if (!library) return true;
-  if (library.thisComputer !== true) return true;
-  const path = library.dataPath ?? "";
-  return path.includes(CLOUD_VM_HOME) || path.includes("/agent/") || path.includes("/cursor/stores");
+  const path = (library.dataPath ?? "").replace(/\\/g, "/");
+  if (path.includes(CLOUD_VM_HOME) || path.includes("/agent/") || path.includes("/cursor/stores")) {
+    return true;
+  }
+  if (library.thisComputer === true) return false;
+  const macHome = path.startsWith("/Users/") || path.includes("/Songist-Data/");
+  if (macHome && (library.jobs?.length ?? 0) > 0) return false;
+  return true;
 }
 
-/** Past analyses on Songist Vite. Trust GET /jobs thisComputer, not /health. */
+/** Past analyses on Songist Vite. Trust GET /jobs rows, not /health. */
 export function visiblePastJobs<T extends { id: string; filename?: string }>(
   library: { thisComputer?: boolean; dataPath?: string | null; jobs?: T[] } | null | undefined,
   origin?: string,
@@ -174,4 +180,13 @@ export function visiblePastJobs<T extends { id: string; filename?: string }>(
   if (origin != null && !isSongistLocalOrigin(origin)) return [];
   if (!library || isCloudLibrary(library)) return [];
   return (library.jobs ?? []).filter((row) => !isDemoFixture(row.filename));
+}
+
+/** Past scroller rows: visible on this Vite, demos dropped, same mix once. */
+export function uniquePastJobs(
+  library: { thisComputer?: boolean; dataPath?: string | null; jobs?: JobSummary[] } | null | undefined,
+  origin?: string,
+  health?: { thisComputer?: boolean } | null,
+): JobSummary[] {
+  return uniqueJobSummaries(visiblePastJobs(library, origin, health));
 }

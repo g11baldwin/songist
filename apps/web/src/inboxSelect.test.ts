@@ -13,6 +13,7 @@ import {
   remoteUiMessage,
   shouldFetchInbox,
   shouldFetchPastJobs,
+  uniquePastJobs,
   visibleInboxTracks,
   visiblePastJobs,
 } from "./inboxSelect.ts";
@@ -402,6 +403,36 @@ assertEqual(
   "no placeholder rows while the library is empty",
 );
 
+{
+  const macSeven = {
+    thisComputer: true,
+    dataPath: "/Users/g11baldwin/Songist-Data/jobs",
+    jobs: [
+      { id: "job_1", filename: "Bartender_120-8_5.wav", status: "complete" },
+      { id: "job_2", filename: "CatchALittleRain.wav", status: "complete" },
+      { id: "job_3", filename: "SweetCharity.wav", status: "complete" },
+      { id: "job_4", filename: "08 - Peg.mp3", status: "complete" },
+      { id: "job_5", filename: "pleasetellme.wav", status: "complete" },
+      { id: "job_6", filename: "I'llTryJesus.wav", status: "complete" },
+      { id: "job_7", filename: "CowboysHymn.wav", status: "complete" },
+    ],
+  };
+  assertEqual(
+    uniquePastJobs(macSeven, "http://127.0.0.1:5173", { thisComputer: true }).length,
+    7,
+    "Vite :5173 lists all seven Mac jobs",
+  );
+  assertEqual(
+    uniquePastJobs(
+      { ...macSeven, thisComputer: false },
+      "http://127.0.0.1:5173",
+      { thisComputer: false },
+    ).length,
+    7,
+    "Mac dataPath jobs still list on :5173 if thisComputer is false",
+  );
+}
+
 assertEqual(
   libraryPathLabel("/agent/repos/songist/services/analyze/data/jobs"),
   LOCAL_JOBS_DIR,
@@ -425,11 +456,8 @@ if (PAST_EMPTY_COPY.includes("services/analyze/data/jobs")) {
 if (!PAST_EMPTY_COPY.includes("~/Songist-Data/jobs")) {
   throw new Error("empty Past copy must name ~/Songist-Data/jobs");
 }
-if (!PAST_EMPTY_COPY.includes("127.0.0.1:5174")) {
-  throw new Error("empty Past copy must point at 5174");
-}
-if (!PAST_EMPTY_COPY.includes("npm run dev")) {
-  throw new Error("empty Past copy must say to open the npm run dev URL");
+if (PAST_EMPTY_COPY.includes("5173") || PAST_EMPTY_COPY.includes("5174")) {
+  throw new Error("empty Past copy must not send Gary off the Vite tab he is on");
 }
 
 console.log("inboxSelect tests ok");

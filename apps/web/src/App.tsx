@@ -21,10 +21,10 @@ import {
   remoteUiMessage,
   shouldFetchInbox,
   shouldFetchPastJobs,
+  uniquePastJobs,
   visibleInboxTracks,
-  visiblePastJobs,
 } from "./inboxSelect";
-import { matchingJobIds, sameMix, summaryFromJob, uniqueJobSummaries } from "./jobLibrary";
+import { matchingJobIds, sameMix, summaryFromJob } from "./jobLibrary";
 import LyricsPanel, { LyricsSheet } from "./LyricsPanel";
 import ScoreLanes from "./ScoreLanes";
 import StemsPanel from "./StemsPanel";
@@ -165,16 +165,14 @@ export default function App() {
     const row = summaryFromJob(merged);
     setLibrary((current) => {
       const origin = window.location.origin;
-      const jobs = uniqueJobSummaries(
-        visiblePastJobs(
-          {
-            thisComputer: true,
-            dataPath: current?.dataPath ?? null,
-            jobs: [row, ...(current?.jobs ?? [])],
-          },
-          origin,
-          { thisComputer: true },
-        ),
+      const jobs = uniquePastJobs(
+        {
+          thisComputer: true,
+          dataPath: current?.dataPath ?? null,
+          jobs: [row, ...(current?.jobs ?? [])],
+        },
+        origin,
+        { thisComputer: true },
       );
       return {
         thisComputer: true,
@@ -269,10 +267,7 @@ export default function App() {
       return;
     }
     const next = await listJobs();
-    setLibrary({
-      ...next,
-      jobs: uniqueJobSummaries(visiblePastJobs(next, origin, health)),
-    });
+    setLibrary(next);
   }, [health]);
 
   const beginJob = useCallback(
@@ -420,10 +415,7 @@ export default function App() {
         } else {
           try {
             const next = await listJobs();
-            listed = {
-              ...next,
-              jobs: uniqueJobSummaries(visiblePastJobs(next, origin, nextHealth)),
-            };
+            listed = next;
             if (!cancelled) setLibrary(listed);
           } catch {
             listed = null;
@@ -512,12 +504,7 @@ export default function App() {
       if (shouldFetchPastJobs(origin, nextHealth)) {
         try {
           const next = await listJobs();
-          if (!cancelled) {
-            setLibrary({
-              ...next,
-              jobs: uniqueJobSummaries(visiblePastJobs(next, origin, nextHealth)),
-            });
-          }
+          if (!cancelled) setLibrary(next);
         } catch {
           /* keep whatever Past we already listed — do not wipe on a failed poll */
         }
@@ -687,7 +674,7 @@ export default function App() {
 
   const origin = typeof window === "undefined" ? "" : window.location.origin;
   const inboxTracks = visibleInboxTracks(inbox, origin, health);
-  const pastJobs = uniqueJobSummaries(visiblePastJobs(library, origin, health));
+  const pastJobs = uniquePastJobs(library, origin, health);
   const remoteMessage = remoteUiMessage(origin, health);
 
   return (

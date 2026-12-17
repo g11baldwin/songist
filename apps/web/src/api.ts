@@ -1,34 +1,39 @@
 import { JobNotFoundError } from "./lastJob";
-import { normalizeJobsPayload } from "./jobsPayload";
+import { loadJobsPayload, looksLikeHtml, LOCAL_ANALYZE } from "./jobsPayload";
 import type { CompareSnapshot } from "./compareSnapshot";
 import type { AnalysisJob } from "./types";
 
-/** uvicorn on this Mac. Used when Vite's /api proxy returns HTML or fails. */
-export const LOCAL_ANALYZE = "http://127.0.0.1:8000";
+export { LOCAL_ANALYZE };
 
 function isJsonResponse(res: Response): boolean {
   return (res.headers.get("content-type") || "").includes("json");
 }
 
+function jsonHeaders(init?: RequestInit): Headers {
+  const headers = new Headers(init?.headers);
+  if (!headers.has("Accept")) headers.set("Accept", "application/json");
+  return headers;
+}
+
 async function fetchAnalyze(path: string, init?: RequestInit): Promise<Response> {
-  const opts: RequestInit = { cache: "no-store", ...init };
-  let proxied: Response | null = null;
-  try {
-    proxied = await fetch(`/api${path}`, opts);
-    if (proxied.ok && isJsonResponse(proxied)) return proxied;
-  } catch {
-    proxied = null;
+  const opts: RequestInit = { cache: "no-store", ...init, headers: jsonHeaders(init) };
+  const urls = [`${LOCAL_ANALYZE}${path}`, `/api${path}`];
+  let fallback: Response | null = null;
+  for (const url of urls) {
+    try {
+      const res = await fetch(url, opts);
+      if (res.ok && isJsonResponse(res)) return res;
+      if (res.ok) {
+        const text = await res.clone().text();
+        if (!looksLikeHtml(text)) return res;
+      }
+      fallback = res;
+    } catch {
+      /* try the other URL */
+    }
   }
-  try {
-    const direct = await fetch(`${LOCAL_ANALYZE}${path}`, opts);
-    if (direct.ok && isJsonResponse(direct)) return direct;
-    if (direct.ok) return direct;
-    if (proxied?.ok) return proxied;
-    return direct;
-  } catch {
-    if (proxied) return proxied;
-    throw new Error("Analyze API is not reachable at 127.0.0.1:8000");
-  }
+  if (fallback) return fallback;
+  throw new Error("Analyze API is not reachable at 127.0.0.1:8000");
 }
 
 function detailFromBody(body: unknown, fallback: string): string {
@@ -113,13 +118,7 @@ export type JobLibrary = {
 };
 
 export async function listJobs(): Promise<JobLibrary> {
-  const res = await fetchAnalyze("/jobs");
-  if (!res.ok) throw new Error(await readError(res));
-  const type = res.headers.get("content-type") || "";
-  if (!type.includes("json")) {
-    throw new Error("GET /jobs did not return JSON — Vite is not proxying to uvicorn");
-  }
-  return normalizeJobsPayload(await res.json());
+  return loadJobsPayload();
 }
 
 export type DeleteJobResult = {
