@@ -39,6 +39,7 @@ from .jobs import (
     read_document,
     set_module_engine_status,
     update_document,
+    utc_now,
     write_document,
 )
 from .library import is_demo_fixture, jobs_payload, purge_demo_jobs
@@ -46,7 +47,7 @@ from .modules import frequency
 from .modules import coach as coach_mod
 from .modules import drum_pocket as drum_pocket_mod
 from .modules.lyrics import lyrics_runtime
-from .modules.stems import known_stem, requested_stem_model, stems_runtime
+from .modules.stems import known_stem, requested_stem_model, stem_names_for, stems_runtime
 from .pipeline import (
     fail_lyrics_unavailable,
     fail_stems_unavailable,
@@ -338,10 +339,14 @@ def start_stems(
         )
 
     def stamp(current: dict) -> None:
+        stem_n = len(stem_names_for(requested))
         for name in ("stems", "instrumentation", "vocals"):
             module = dict(current["analyses"].get(name) or {})
             module["status"] = "running"
             module["error"] = None
+            module["startedAt"] = utc_now()
+            if name == "stems":
+                module["progress"] = f"Starting {stem_n}-stem {requested}…"
             current["analyses"][name] = module
             set_module_engine_status(current, name, "running")
         current["analyses"]["stems"]["requestedModel"] = requested

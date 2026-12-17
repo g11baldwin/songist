@@ -5,6 +5,7 @@ import math
 import os
 import threading
 from pathlib import Path
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
@@ -396,10 +397,15 @@ def separate_to_wavs(
     out_dir: Path,
     device: str,
     model_name: str = STEMS_MODEL,
+    on_progress: Callable[[str], None] | None = None,
 ) -> dict[str, Path]:
     """Run Hybrid Demucs and write stem WAVs. Lazy-imports torch."""
     import torch
     from demucs.apply import apply_model
+
+    def note(message: str) -> None:
+        if on_progress:
+            on_progress(message)
 
     wanted = stem_names_for(model_name)
     torch.set_num_threads(max(1, min(4, os.cpu_count() or 1)))
@@ -416,9 +422,11 @@ def separate_to_wavs(
         wav = resample(wav, sr, 44100)
         sr = 44100
 
+    note(f"Loading {model_name}…")
     model = _load_model(device, model_name)
     mix = wav.unsqueeze(0)
     segment = 6 if device == "cpu" else None
+    note(f"Separating {len(wanted)} stems with {model_name}…")
     with torch.inference_mode():
         sources = apply_model(
             model,
@@ -436,6 +444,7 @@ def separate_to_wavs(
     out_dir.mkdir(parents=True, exist_ok=True)
     names = list(model.sources)
     written: dict[str, Path] = {}
+    note("Writing stem WAVs…")
     for index, name in enumerate(names):
         if name not in wanted:
             continue

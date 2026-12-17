@@ -13,10 +13,11 @@ from .modules.stems import pending_stems_modules, stems_runtime
 
 _lock = threading.Lock()
 
+DECODE_MODULE_NAMES = ("decode",)
 FAST_MODULE_NAMES = ("frequencyTimeline", "tempo", "key", "stereo", "loudness", "chords")
 STEM_MODULE_NAMES = ("stems", "instrumentation", "vocals")
 LYRICS_MODULE_NAMES = ("lyrics",)
-MODULE_NAMES = FAST_MODULE_NAMES + STEM_MODULE_NAMES + LYRICS_MODULE_NAMES
+MODULE_NAMES = DECODE_MODULE_NAMES + FAST_MODULE_NAMES + STEM_MODULE_NAMES + LYRICS_MODULE_NAMES
 
 
 def utc_now() -> str:
@@ -108,6 +109,7 @@ def new_document(job_id: str, filename: str) -> dict[str, Any]:
             ],
         },
         "analyses": {
+            "decode": pending_module(),
             "frequencyTimeline": pending_module(),
             "tempo": pending_module(),
             "key": pending_module(),
@@ -159,3 +161,12 @@ def set_module_engine_status(doc: dict[str, Any], name: str, status: str) -> Non
     doc["engine"]["modules"].append(
         {"name": name, "version": ENGINE_VERSION, "status": status}
     )
+
+
+def set_module_progress(doc: dict[str, Any], name: str, label: str | None) -> None:
+    module = dict(doc["analyses"].get(name) or pending_module())
+    if label is None:
+        module.pop("progress", None)
+    else:
+        module["progress"] = label
+    doc["analyses"][name] = module

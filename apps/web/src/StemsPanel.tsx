@@ -329,7 +329,10 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
       )}
 
       {status === "running" && (
-        <p className="hint">Separating stems with {stems?.engine?.name ?? "htdemucs"} on {stems?.engine?.device ?? "cpu"}…</p>
+        <p className="hint">
+          {stems?.progress ??
+            `Separating stems with ${stems?.engine?.name ?? "htdemucs"} on ${stems?.engine?.device ?? "cpu"}…`}
+        </p>
       )}
 
       {status === "skipped" && (
