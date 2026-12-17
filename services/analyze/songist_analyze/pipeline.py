@@ -180,6 +180,71 @@ def fail_lyrics_unavailable(job_id: str, message: str) -> dict:
     return update_document(job_id, mutator)
 
 
+def _edited_lyrics_payload(current: dict, lines: list[dict], text: str | None) -> dict:
+    payload = dict(current)
+    cleaned: list[dict] = []
+    for item in lines:
+        start = float(item.get("startSec") or 0.0)
+        end = float(item.get("endSec") or start)
+        if end < start:
+            end = start
+        cleaned.append(
+            {
+                "startSec": round(start, 3),
+                "endSec": round(end, 3),
+                "text": str(item.get("text") or "").replace("\n", " ").strip(),
+            }
+        )
+    payload["lines"] = cleaned
+    joined = " ".join(line["text"] for line in cleaned if line["text"]).strip()
+    payload["text"] = (text or "").strip() or joined or str(payload.get("text") or "")
+    payload["edited"] = True
+    return payload
+
+
+def _stamp_edited_lyrics(doc: dict, payload: dict) -> bool:
+    lyrics = dict(doc.get("analyses", {}).get("lyrics") or {})
+    if lyrics.get("status") != "complete" or not isinstance(lyrics.get("payload"), dict):
+        return False
+    lyrics["payload"] = {**lyrics["payload"], **payload, "edited": True}
+    lyrics["error"] = None
+    _apply_lyrics(doc, lyrics)
+    return True
+
+
+def save_lyric_edits(job_id: str, lines: list[dict], text: str | None = None) -> dict:
+    """Write Whisper-line fixes onto this job and every stored copy of the same mix."""
+    doc = read_document(job_id)
+    if doc is None:
+        raise KeyError(job_id)
+    lyrics = (doc.get("analyses") or {}).get("lyrics") or {}
+    if lyrics.get("status") != "complete" or not isinstance(lyrics.get("payload"), dict):
+        raise ValueError("Lyrics are not captured yet")
+    payload = _edited_lyrics_payload(lyrics["payload"], lines, text)
+
+    def mutator(current: dict, payload=payload) -> None:
+        if not _stamp_edited_lyrics(current, payload):
+            raise ValueError("Lyrics are not captured yet")
+
+    update_document(job_id, mutator)
+    from .library import matching_job_dir_names
+
+    for name in matching_job_dir_names(job_id):
+        if name == job_id:
+            continue
+        copy = read_document(name)
+        if copy is None:
+            continue
+        copy_lyrics = (copy.get("analyses") or {}).get("lyrics") or {}
+        if copy_lyrics.get("status") != "complete" or not isinstance(copy_lyrics.get("payload"), dict):
+            continue
+        update_document(name, lambda current, payload=payload: _stamp_edited_lyrics(current, payload))
+    saved = read_document(job_id)
+    if saved is None:
+        raise KeyError(job_id)
+    return saved
+
+
 def skip_stems(job_id: str, reason: str = "Skipped by user") -> dict:
     stems_mod.request_skip(job_id)
 

@@ -44,7 +44,7 @@ import {
   shouldDropStaleRestore,
   syncJobUrl,
 } from "./lastJob";
-import { overlayLyricEdits } from "./lyricEdit";
+import { forgetLyricEditsFor, overlayLyricEdits, readLyricEdits, rememberLyricEdit } from "./lyricEdit";
 import { applyPlaySpeed, formatPlaySpeed, listenLabel, PLAY_SPEEDS, wirePlaySpeed, type PlaySpeed } from "./playbackSpeed";
 import { graphView, toggleGraphStem } from "./stemGraph";
 import type { AnalysisJob, Band, StemName } from "./types";
@@ -156,7 +156,9 @@ export default function App() {
 
   const keepJob = useCallback((next: AnalysisJob) => {
     discardJobRef.current = false;
-    setJob(overlayLyricEdits(next, readLastJobSnapshot()));
+    const merged = overlayLyricEdits(next, readLastJobSnapshot(), readLyricEdits());
+    if (merged.analyses.lyrics?.payload?.edited) rememberLyricEdit(merged);
+    setJob(merged);
   }, []);
 
   useEffect(() => {
@@ -329,6 +331,7 @@ export default function App() {
         const result = await deleteJob(row.id);
         setConfirmRemoveId(null);
         const deletedIds = result.deleted?.length ? result.deleted : matchingJobIds(library?.jobs ?? [], row);
+        forgetLyricEditsFor(deletedIds);
         if (viewingThisMix(row, deletedIds)) {
           closeOpenJob();
         }
@@ -336,6 +339,7 @@ export default function App() {
       } catch (err) {
         if (isMissingJobError(err)) {
           setConfirmRemoveId(null);
+          forgetLyricEditsFor(matchingJobIds(library?.jobs ?? [], row));
           if (viewingThisMix(row)) {
             closeOpenJob();
           }
@@ -957,7 +961,7 @@ export default function App() {
         />
       )}
 
-      {job && <LyricsSheet job={job} currentTime={currentTime} onJob={keepJob} />}
+      {job && <LyricsSheet job={job} currentTime={currentTime} onJob={keepJob} onError={setError} />}
 
       {job && (
         <StemsPanel

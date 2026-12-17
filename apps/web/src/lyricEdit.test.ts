@@ -1,4 +1,4 @@
-import { applyLyricLineEdits, overlayLyricEdits } from "./lyricEdit.ts";
+import { applyLyricLineEdits, lyricEditKeys, overlayLyricEdits } from "./lyricEdit.ts";
 import type { AnalysisJob, LyricsPayload, ModuleStatus } from "./types.ts";
 
 function assertEqual<T>(got: T, expected: T, label: string): void {
@@ -89,6 +89,27 @@ assertEqual(
 
 const pending = jobWithLyrics("job_a", null, "running");
 assertEqual(overlayLyricEdits(pending, saved).analyses.lyrics?.payload, null, "do not overlay onto running capture");
+
+const otherSong = jobWithLyrics("job_b", lyricsPayload());
+assertEqual(
+  overlayLyricEdits(apiAgain, otherSong, {
+    job_a: { jobId: "job_a", payload: saved.analyses.lyrics!.payload! },
+  }).analyses.lyrics?.payload?.lines[1].text,
+  "my old pal",
+  "per-job store survives lastJob becoming another song",
+);
+
+const sameMix = jobWithLyrics("job_d", lyricsPayload());
+sameMix.audio.checksumSha256 = "abc123";
+assertEqual(
+  overlayLyricEdits(sameMix, otherSong, {
+    "sha:abc123": { jobId: "job_a", checksumSha256: "abc123", payload: saved.analyses.lyrics!.payload! },
+  }).analyses.lyrics?.payload?.lines[1].text,
+  "my old pal",
+  "checksum store follows the mix",
+);
+
+assertEqual(lyricEditKeys(sameMix).includes("sha:abc123"), true, "checksum key");
 
 const textOnly = jobWithLyrics("job_a", lyricsPayload({ lines: [], text: "Hello darkness" }));
 const textSaved = applyLyricLineEdits(textOnly, ["Hello darkness my old pal"]);

@@ -124,6 +124,19 @@ export async function startLyrics(id: string): Promise<AnalysisJob> {
   return res.json();
 }
 
+export async function saveLyrics(
+  id: string,
+  payload: { lines: { startSec: number; endSec: number; text: string }[]; text: string },
+): Promise<AnalysisJob> {
+  const res = await fetch(`/api/jobs/${id}/lyrics`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ lines: payload.lines, text: payload.text }),
+  });
+  if (!res.ok) throw new Error(await readError(res));
+  return res.json();
+}
+
 export type InboxTrack = {
   filename: string;
   bytes: number;
