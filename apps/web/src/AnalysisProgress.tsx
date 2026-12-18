@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { AnalysisProgressView, ProgressStage } from "./analysisProgress";
+import type { AnalysisProgressView, ProgressStage } from "./analysisProgressModel";
 import type { ModuleStatus } from "./types";
 
 function mark(status: ModuleStatus): string {
