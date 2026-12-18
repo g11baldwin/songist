@@ -35,6 +35,14 @@ import StemsPanel from "./StemsPanel";
 import type { StemTransport } from "./StemsPanel";
 import { minChordDurationSec, simplifyChords } from "./chordDetail";
 import type { ChordDetail } from "./chordDetail";
+import { beatGrid } from "./measures";
+import {
+  displayChordLabel,
+  keyTonic,
+  readChordNotation,
+  rememberChordNotation,
+  type ChordNotation,
+} from "./nashville";
 import {
   mergeAdjacentBubbles,
   mergeChordSnapshot,
@@ -155,6 +163,10 @@ export default function App() {
   const [graphStems, setGraphStems] = useState<StemName[]>([]);
   const [followPlayGraph, setFollowPlayGraph] = useState(true);
   const [chordDetail, setChordDetail] = useState<ChordDetail>("less");
+  const [chordNotation, setChordNotation] = useState<ChordNotation>(() =>
+    typeof window === "undefined" ? "concert" : readChordNotation(),
+  );
+  const [showMeasures, setShowMeasures] = useState(true);
   const [selectedChordKey, setSelectedChordKey] = useState<{ startSec: number; endSec: number } | null>(null);
   const [chordBusy, setChordBusy] = useState(false);
   const [zoom, setZoom] = useState(1);
@@ -510,7 +522,8 @@ export default function App() {
     if (!job) return;
     rememberJob(job);
     syncJobUrl(job.id);
-  }, [job]);
+    rememberChordNotation(chordNotation);
+  }, [job, chordNotation]);
 
   useEffect(() => {
     let cancelled = false;
@@ -707,8 +720,15 @@ export default function App() {
     );
     return covering >= 0 ? covering : null;
   }, [chordSegments, selectedChordKey]);
-  const beats = tempo?.payload?.beatTimesSec ?? [];
+  const detectedBeats = tempo?.payload?.beatTimesSec ?? [];
+  const beats = beatGrid(detectedBeats, tempo?.payload?.bpm, durationSec);
+  const chordTonic = keyTonic(key?.payload) ?? keyTonic(chords?.payload?.keyHint ?? null);
   const chordDisclaimer = chords?.payload?.disclaimer ?? CHORD_DISCLAIMER;
+  const selectedChord = selectedChordIndex != null ? chordSegments[selectedChordIndex] : null;
+  const selectedNashville =
+    selectedChord && chordNotation === "nashville"
+      ? displayChordLabel(selectedChord, "nashville", chordTonic)
+      : null;
 
   const progress = useMemo(
     () => analysisProgress({ wait: clientWait, job, health }),
@@ -876,7 +896,7 @@ export default function App() {
             durationSec={durationSec}
             currentTime={currentTime}
             playing={playing}
-            beats={beats}
+            beats={detectedBeats}
             listenStems={listenStems}
             zoom={zoom}
             pan={pan}
@@ -903,6 +923,10 @@ export default function App() {
             pan={pan}
             selectedStartSec={selectedChordIndex != null ? chordSegments[selectedChordIndex]?.startSec : null}
             selectedEndSec={selectedChordIndex != null ? chordSegments[selectedChordIndex]?.endSec : null}
+            notation={chordNotation}
+            tonic={chordTonic}
+            showMeasures={showMeasures && beats.length > 0}
+            beats={beats}
             onSelectChord={(seg) => setSelectedChordKey(seg ? { startSec: seg.startSec, endSec: seg.endSec } : null)}
             onSeek={seekTo}
             onZoomPan={handleZoomPan}
@@ -913,6 +937,7 @@ export default function App() {
                 selectedIndex={selectedChordIndex}
                 currentTime={currentTime}
                 busy={chordBusy}
+                notationLabel={selectedNashville}
                 onRelabel={editRelabel}
                 onMerge={editMerge}
                 onSplit={editSplit}
@@ -926,8 +951,46 @@ export default function App() {
               {chordDetail === "less"
                 ? " Less detail hides short passing chords."
                 : " More detail shows brief transitions."}{" "}
+              {chordNotation === "nashville"
+                ? chordTonic
+                  ? ` Nashville from ${chordTonic}${key?.payload?.scale ? ` ${key.payload.scale}` : ""} · 57 is five-seven, 4m is four-minor.`
+                  : " Nashville needs a detected key — showing concert labels until one lands."
+                : ""}{" "}
               Zoom follows the spectrogram time window so the chosen density stays readable.
             </p>
+            <div className="chord-detail" role="group" aria-label="Chord labels">
+              <button
+                type="button"
+                className={chordNotation === "concert" ? "chip on" : "chip"}
+                onClick={() => {
+                  setChordNotation("concert");
+                  rememberChordNotation("concert");
+                }}
+              >
+                Concert key
+              </button>
+              <button
+                type="button"
+                className={chordNotation === "nashville" ? "chip on" : "chip"}
+                onClick={() => {
+                  setChordNotation("nashville");
+                  rememberChordNotation("nashville");
+                }}
+              >
+                Nashville
+              </button>
+            </div>
+            <div className="chord-detail" role="group" aria-label="Measure marks">
+              <button
+                type="button"
+                className={showMeasures ? "chip on" : "chip"}
+                disabled={beats.length < 2}
+                title={beats.length < 2 ? "Need beats or tempo from this analysis" : "Show measure numbers with the chords"}
+                onClick={() => setShowMeasures((on) => !on)}
+              >
+                Measures
+              </button>
+            </div>
             <div className="chord-detail" role="group" aria-label="Chord timeline detail">
               <button
                 type="button"
