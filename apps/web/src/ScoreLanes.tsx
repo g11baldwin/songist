@@ -1,8 +1,10 @@
 import { useEffect, useRef, type PointerEvent, type ReactNode } from "react";
 import {
   applyTimelineWheel,
+  LANE_DRAG_PX,
   fmtWindow,
   laneBox,
+  lanePointerIntent,
   maxZoomFor,
   panToPlaceTime,
   playheadOffscreen,
@@ -95,6 +97,7 @@ export default function ScoreLanes({
   const laneScrub = useRef(false);
   const skipClickSeek = useRef(false);
   const ignoreChordClick = useRef(false);
+  const pendingChord = useRef<ChordSegment | null>(null);
   zoomRef.current = zoom;
   panRef.current = pan;
   durationRef.current = durationSec;
@@ -158,7 +161,7 @@ export default function ScoreLanes({
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (scrubbing.current) return;
-    (event.currentTarget as HTMLDivElement).setPointerCapture(event.pointerId);
+    // Do not capture yet — capturing on down swallows click on chord bubbles.
     ignoreChordClick.current = false;
     drag.current = { x: event.clientX, moved: false };
   };
@@ -166,7 +169,7 @@ export default function ScoreLanes({
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
     if (scrubbing.current || !drag.current) return;
     const dx = event.clientX - drag.current.x;
-    if (Math.abs(dx) > 3) {
+    if (Math.abs(dx) > LANE_DRAG_PX) {
       drag.current.moved = true;
       ignoreChordClick.current = true;
     }
@@ -174,6 +177,11 @@ export default function ScoreLanes({
     const ratio = ratioFromEvent(event.clientX, event.currentTarget);
     if (!laneScrub.current) {
       laneScrub.current = true;
+      try {
+        event.currentTarget.setPointerCapture(event.pointerId);
+      } catch {
+        /* released */
+      }
       edgeScrub.start(ratio);
       onSeek(timeAtRatio(ratio, zoom, pan, durationSec));
       return;
@@ -181,17 +189,28 @@ export default function ScoreLanes({
     edgeScrub.move(ratio);
   };
 
-  const endLanePointer = (event: PointerEvent<HTMLDivElement>, seekIfClick: boolean) => {
+  const endLanePointer = (event: PointerEvent<HTMLDivElement>, commitTap: boolean) => {
     if (scrubbing.current) return;
     const info = drag.current;
     drag.current = null;
-    const skip = skipClickSeek.current;
+    const startedOnChord = skipClickSeek.current;
     skipClickSeek.current = false;
     if (laneScrub.current) {
       laneScrub.current = false;
       edgeScrub.stop();
     }
-    if (!seekIfClick || !info || info.moved || skip) return;
+    if (!commitTap || !info) {
+      pendingChord.current = null;
+      return;
+    }
+    const intent = lanePointerIntent(startedOnChord, info.moved);
+    const hit = pendingChord.current;
+    pendingChord.current = null;
+    if (intent === "scrub") return;
+    if (intent === "select") {
+      if (hit) onSelectChord?.(hit);
+      return;
+    }
     seekFromEvent(event.clientX, event.currentTarget);
   };
 
@@ -315,6 +334,7 @@ export default function ScoreLanes({
                   }}
                   onPointerDown={() => {
                     skipClickSeek.current = true;
+                    pendingChord.current = seg;
                   }}
                   onClick={(event) => {
                     event.stopPropagation();
