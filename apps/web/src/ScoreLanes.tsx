@@ -15,6 +15,8 @@ import {
 } from "./freqZoom";
 import { useEdgeScrub } from "./useEdgeScrub";
 import { lineAtTime } from "./LyricsPanel";
+import { beatMarks, measureMarks, showInnerBeats } from "./measures";
+import { displayChordLabel, type ChordNotation } from "./nashville";
 import type { ChordSegment, LyricLine, ModuleStatus } from "./types";
 
 const PITCH_CLASSES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
@@ -62,6 +64,10 @@ type Props = {
   pan: number;
   selectedStartSec?: number | null;
   selectedEndSec?: number | null;
+  notation?: ChordNotation;
+  tonic?: string | null;
+  showMeasures?: boolean;
+  beats?: number[];
   onSelectChord?: (seg: ChordSegment | null) => void;
   onSeek: (time: number) => void;
   onZoomPan: (next: { zoom: number; pan: number }) => void;
@@ -80,6 +86,10 @@ export default function ScoreLanes({
   pan,
   selectedStartSec = null,
   selectedEndSec = null,
+  notation = "concert",
+  tonic = null,
+  showMeasures = false,
+  beats = [],
   onSelectChord,
   onSeek,
   onZoomPan,
@@ -118,6 +128,10 @@ export default function ScoreLanes({
   const currentChord = chordAtTime(chords, currentTime);
   const currentLyric = lineAtTime(lyrics, currentTime);
   const nowLyric = lyricHint(lyricsStatus, currentLyric, stemsMissing);
+  const nowChordLabel = currentChord ? displayChordLabel(currentChord, notation, tonic) : null;
+  const measures = showMeasures ? measureMarks(beats) : [];
+  const innerBeats = showMeasures && showInnerBeats(beats, view.start, view.end);
+  const beatOverlay = showMeasures ? beatMarks(beats) : [];
 
   useEffect(() => {
     const els = [chordBodyRef.current, lyricBodyRef.current].filter(
@@ -276,8 +290,8 @@ export default function ScoreLanes({
   return (
     <div className="score">
       <div className="score-now" aria-live="polite">
-        <div className="score-now-chord" title={currentChord?.label ?? "No chord"}>
-          {currentChord?.label ?? "—"}
+        <div className="score-now-chord" title={nowChordLabel ?? currentChord?.label ?? "No chord"}>
+          {nowChordLabel ?? "—"}
         </div>
         <div className="score-now-lyric" title={nowLyric}>
           {nowLyric}
@@ -308,8 +322,36 @@ export default function ScoreLanes({
             );
           })}
         </div>
-        <div className="score-lane chord-lane">
-          <span className="score-lane-tag">Chords</span>
+        <div className={`score-lane chord-lane${showMeasures ? " with-measures" : ""}`}>
+          {!showMeasures && <span className="score-lane-tag">Chords</span>}
+          {ready &&
+            beatOverlay.map((mark, i) => {
+              if (!mark.downbeat && !innerBeats) return null;
+              const box = laneBox(mark.startSec, mark.startSec + 1e-6, view.start, view.end);
+              if (!box) return null;
+              return (
+                <span
+                  key={`beat-${mark.startSec}-${i}`}
+                  className={`score-beat${mark.downbeat ? " down" : ""}`}
+                  style={{ left: `${box.leftPct}%` }}
+                  aria-hidden="true"
+                />
+              );
+            })}
+          {ready &&
+            measures.map((mark) => {
+              const box = laneBox(mark.startSec, mark.startSec + 1e-6, view.start, view.end);
+              if (!box) return null;
+              return (
+                <span
+                  key={`bar-${mark.number}-${mark.startSec}`}
+                  className="score-measure"
+                  style={{ left: `${box.leftPct}%` }}
+                >
+                  {mark.number}
+                </span>
+              );
+            })}
           {ready &&
             chords.map((seg, i) => {
               const box = laneBox(seg.startSec, seg.endSec, view.start, view.end);
@@ -320,13 +362,15 @@ export default function ScoreLanes({
                 selectedEndSec != null &&
                 Math.abs(seg.startSec - selectedStartSec) < 1e-6 &&
                 Math.abs(seg.endSec - selectedEndSec) < 1e-6;
+              const shown = displayChordLabel(seg, notation, tonic);
+              const concertHint = notation === "nashville" && shown !== seg.label ? ` · ${seg.label}` : "";
               return (
                 <div
                   key={`${seg.startSec}-${seg.label}-${i}`}
                   role="button"
                   tabIndex={0}
                   className={`chord-seg${active ? " active" : ""}${selected ? " selected" : ""}`}
-                  title={`${seg.label} · ${seg.startSec.toFixed(1)}s–${seg.endSec.toFixed(1)}s · click to edit`}
+                  title={`${shown}${concertHint} · ${seg.startSec.toFixed(1)}s–${seg.endSec.toFixed(1)}s · click to edit`}
                   style={{
                     left: `${box.leftPct}%`,
                     width: `${Math.max(box.widthPct, 0.35)}%`,
@@ -351,7 +395,7 @@ export default function ScoreLanes({
                     }
                   }}
                 >
-                  {box.widthPct > 4 ? seg.label : ""}
+                  {box.widthPct > 4 ? shown : ""}
                 </div>
               );
             })}
