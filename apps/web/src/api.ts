@@ -1,5 +1,5 @@
 import { JobNotFoundError } from "./lastJob";
-import { loadJobsPayload, looksLikeHtml, LOCAL_ANALYZE } from "./jobsPayload";
+import { loadJobsPayload, looksLikeHtml, LOCAL_ANALYZE, shouldProxyJobs } from "./jobsPayload";
 import type { CompareSnapshot } from "./compareSnapshot";
 import type { AnalysisJob, ChordSegment } from "./types";
 
@@ -17,7 +17,9 @@ function jsonHeaders(init?: RequestInit): Headers {
 
 async function fetchAnalyze(path: string, init?: RequestInit): Promise<Response> {
   const opts: RequestInit = { cache: "no-store", ...init, headers: jsonHeaders(init) };
-  const urls = [`${LOCAL_ANALYZE}${path}`, `/api${path}`];
+  const urls = shouldProxyJobs()
+    ? [`${LOCAL_ANALYZE}${path}`, `/api${path}`]
+    : [`${LOCAL_ANALYZE}${path}`];
   let fallback: Response | null = null;
   for (const url of urls) {
     try {

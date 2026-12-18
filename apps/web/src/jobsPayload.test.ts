@@ -3,7 +3,9 @@ import {
   looksLikeHtml,
   mergeJobLibraries,
   normalizeJobsPayload,
+  originIsLoopback,
   pickJobsPayload,
+  shouldProxyJobs,
 } from "./jobsPayload.ts";
 
 function assertEqual<T>(got: T, expected: T, label: string): void {
@@ -109,6 +111,60 @@ try {
   }
 }
 assertEqual(apiCalls, 1, "502 /api/jobs is not retried");
+
+assertEqual(originIsLoopback("http://localhost:5174"), true, "localhost is loopback");
+assertEqual(originIsLoopback("http://127.0.0.1:5174"), true, "127.0.0.1 is loopback");
+assertEqual(originIsLoopback("http://[::1]:5174"), true, "::1 is loopback");
+assertEqual(originIsLoopback("http://192.168.1.140:5174"), false, "LAN is not loopback");
+assertEqual(shouldProxyJobs("http://localhost:5174"), false, "localhost never proxies /api/jobs");
+assertEqual(shouldProxyJobs("http://192.168.1.140:5174"), true, "LAN may use Vite /api");
+
+const loopbackUrls: string[] = [];
+try {
+  await loadJobsPayload(
+    async (url) => {
+      loopbackUrls.push(String(url).split("?")[0]);
+      throw new Error("uvicorn fetch failed");
+    },
+    { attempts: 3, sleep: async () => undefined, delayMs: 0, origin: "http://localhost:5174" },
+  );
+  throw new Error("expected localhost poll to throw without /api/jobs");
+} catch (err) {
+  if (!(err instanceof Error) || !err.message.includes("not return JSON")) {
+    throw err;
+  }
+}
+assertEqual(
+  loopbackUrls.some((url) => url.includes("127.0.0.1:8000")),
+  true,
+  "localhost poll still hits 127.0.0.1:8000",
+);
+assertEqual(
+  loopbackUrls.some((url) => url === "/api/jobs" || url.endsWith("/api/jobs")),
+  false,
+  "localhost poll never GET /api/jobs even if 8000 fetch fails",
+);
+
+const ipv6Urls: string[] = [];
+try {
+  await loadJobsPayload(
+    async (url) => {
+      ipv6Urls.push(String(url).split("?")[0]);
+      return htmlResponse.clone();
+    },
+    { attempts: 2, sleep: async () => undefined, delayMs: 0, origin: "http://[::1]:5174" },
+  );
+  throw new Error("expected ::1 poll to throw without /api/jobs");
+} catch (err) {
+  if (!(err instanceof Error) || !err.message.includes("not return JSON")) {
+    throw err;
+  }
+}
+assertEqual(
+  ipv6Urls.some((url) => url === "/api/jobs" || url.endsWith("/api/jobs")),
+  false,
+  "IPv6 localhost never GET /api/jobs",
+);
 
 try {
   await loadJobsPayload(async () => htmlResponse.clone(), { attempts: 2, sleep: async () => undefined });
