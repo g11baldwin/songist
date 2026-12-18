@@ -1,6 +1,6 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { skipStems, startStemTab, startStems, stemUrl, type Health } from "./api";
-import { applyPlaySpeed, wirePlaySpeed, type PlaySpeed } from "./playbackSpeed";
+import { applyPlaySpeed, mediaDurationSec, wirePlaySpeed, type PlaySpeed } from "./playbackSpeed";
 import StemTab from "./StemTab";
 import { readStemNotation, rememberStemNotation, type StemNotationMode } from "./stemNotation";
 import type { AnalysisJob, StemName } from "./types";
@@ -32,17 +32,6 @@ function audible(name: StemName, muted: Record<StemName, boolean>, solos: StemNa
   return !muted[name];
 }
 
-let sharedAudioCtx: AudioContext | null = null;
-
-async function unlockAudio(): Promise<void> {
-  const AC =
-    window.AudioContext ||
-    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-  if (!AC) return;
-  if (!sharedAudioCtx) sharedAudioCtx = new AC();
-  if (sharedAudioCtx.state === "suspended") await sharedAudioCtx.resume();
-}
-
 type Props = {
   job: AnalysisJob;
   health?: Health | null;
@@ -72,6 +61,7 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
   const instrumentation = job.analyses.instrumentation;
   const vocals = job.analyses.vocals;
   const names = stemNamesOf(job);
+  const namesKey = names.join(",");
   const sixStem = stems?.payload?.model === "htdemucs_6s";
   const [muted, setMuted] = useState<Record<StemName, boolean>>(() => muteMap(STEM_NAMES));
   const [solos, setSolos] = useState<StemName[]>([]);
@@ -136,7 +126,7 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
         }
       },
     }),
-    [muted, solos, names, playSpeed],
+    [muted, solos, namesKey, playSpeed],
   );
 
   const hearStems = (stack: StemName[]) => {
@@ -150,7 +140,10 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
     const resumeAt = Number.isFinite(currentTime) ? currentTime : 0;
     void (async () => {
       try {
-        await unlockAudio();
+        // Play the stem WAV on the row's <audio>. Do not create an AudioContext
+        // here: an unused context can reroute HTMLMediaElement through Web
+        // Audio's pitch-shifter (one locked tone per isolated stem). Staff and
+        // note labels are display-only and never change src.
         for (const name of names) {
           const el = audioRefs.current[name];
           if (!el) continue;
@@ -161,7 +154,7 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
           }
           el.muted = false;
           el.volume = 1;
-          const length = el.duration || durationSec;
+          const length = mediaDurationSec(el.duration, durationSec);
           if (el.ended || (length && resumeAt >= length - 0.05)) el.currentTime = 0;
           else if (Number.isFinite(resumeAt) && resumeAt > 0) {
             try {
@@ -191,7 +184,7 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
       const el = audioRefs.current[name];
       if (el) applyPlaySpeed(el, playSpeed);
     }
-  }, [playSpeed, names]);
+  }, [playSpeed, namesKey]);
 
   useEffect(() => {
     const stops = names.map((name) => {
@@ -201,7 +194,7 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
     return () => {
       for (const stop of stops) stop();
     };
-  }, [names, job.id, stems?.status]);
+  }, [namesKey, job.id, stems?.status]);
 
   const toggleMute = (name: StemName) => {
     const nextMuted = !muted[name];
@@ -449,6 +442,7 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
                     preload="auto"
                     crossOrigin="anonymous"
                     src={stemUrl(job.id, name)}
+                    data-stem-wav={name}
                     ref={(el) => {
                       audioRefs.current[name] = el;
                     }}
