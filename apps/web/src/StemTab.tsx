@@ -1,6 +1,14 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import StemStaff, { StaffGutter } from "./StemStaff";
+import {
+  buildStaffModel,
+  clefForTab,
+  finiteDurationSec,
+  timeTicks,
+  type StemNotationMode,
+} from "./stemNotation";
 import { defaultTabSensitivity, filterTabNotes, type TabSensitivity } from "./tabSensitivity";
-import type { TabNote, StemTabResult } from "./types";
+import type { KeyPayload, TabNote, StemTabResult } from "./types";
 
 const PX_MIN = 40;
 const PX_MAX = 160;
@@ -15,6 +23,11 @@ type Props = {
   currentTime: number;
   playing: boolean;
   onSeek: (time: number) => void;
+  notation: StemNotationMode;
+  onNotation: (mode: StemNotationMode) => void;
+  bpm?: number | null;
+  beatTimesSec?: number[] | null;
+  concertKey?: KeyPayload | { key: string; scale: string } | null;
 };
 
 function fmt(sec: number): string {
@@ -41,7 +54,18 @@ function pitchRows(notes: TabNote[]): number[] {
   return [...new Set(midis)].sort((a, b) => b - a);
 }
 
-export default function StemTab({ tab, durationSec, currentTime, playing, onSeek }: Props) {
+export default function StemTab({
+  tab,
+  durationSec,
+  currentTime,
+  playing,
+  onSeek,
+  notation,
+  onNotation,
+  bpm,
+  beatTimesSec,
+  concertKey,
+}: Props) {
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const autoScroll = useRef(false);
   const [pxPerSec, setPxPerSec] = useState(DEFAULT_PX);
@@ -52,6 +76,19 @@ export default function StemTab({ tab, durationSec, currentTime, playing, onSeek
   const notes = useMemo(() => filterTabNotes(captured, sensitivity), [captured, sensitivity]);
   const isVoice = tab.instrument === "voice" || tab.instrument === "piano" || tab.stem === "vocals";
   const rows = useMemo(() => (isVoice ? pitchRows(notes) : []), [isVoice, notes]);
+  const staff = notation === "staff";
+  const spanSec = finiteDurationSec(durationSec);
+  const staffModel = useMemo(
+    () =>
+      buildStaffModel(notes, {
+        durationSec: spanSec,
+        bpm,
+        beatTimesSec,
+        key: concertKey,
+        clef: clefForTab(tab),
+      }),
+    [notes, spanSec, bpm, beatTimesSec, concertKey, tab.instrument, tab.stem],
+  );
 
   useEffect(() => {
     const el = scrollerRef.current;
@@ -86,11 +123,10 @@ export default function StemTab({ tab, durationSec, currentTime, playing, onSeek
   }
 
   const strings = tab.strings ?? [];
-  const widthPx = Math.max(durationSec * pxPerSec, 120);
+  const widthPx = Math.max(spanSec * pxPerSec, 120);
   const now = notes.find((n) => currentTime >= n.startSec && currentTime < n.endSec);
   const tickEvery = pxPerSec >= 70 ? 1 : 2;
-  const ticks: number[] = [];
-  for (let t = 0; t <= durationSec + 0.01; t += tickEvery) ticks.push(t);
+  const ticks = timeTicks(spanSec, tickEvery);
   const nowTitle = now
     ? isVoice
       ? now.name
@@ -101,7 +137,7 @@ export default function StemTab({ tab, durationSec, currentTime, playing, onSeek
   const seekFromClick = (event: MouseEvent<HTMLDivElement>) => {
     const canvas = event.currentTarget;
     const x = event.clientX - canvas.getBoundingClientRect().left;
-    const time = Math.min(durationSec, Math.max(0, x / pxPerSec));
+    const time = Math.min(spanSec, Math.max(0, x / pxPerSec));
     onSeek(time);
     setFollow(true);
   };
@@ -123,17 +159,24 @@ export default function StemTab({ tab, durationSec, currentTime, playing, onSeek
   };
 
   return (
-    <div className={`tab-block${isVoice ? " voice" : ""}`}>
+    <div className={`tab-block${isVoice && !staff ? " voice" : ""}${staff ? " score" : ""}`}>
       <div className="tab-now" title={nowTitle}>
-        {now ? now.name : "—"}
+        {now ? now.name : staff ? "" : "—"}
       </div>
-      <div className="tab-staff" aria-label={`${tab.stem} ${isVoice ? "sung pitch" : `${tab.instrument ?? ""} tab`}`}>
-        <div className="tab-names">
-          <span className="tab-ruler-spacer" />
-          {lineLabels.map((label, index) => (
-            <span key={`${label}-${index}`}>{label}</span>
-          ))}
-        </div>
+      <div
+        className="tab-staff"
+        aria-label={`${tab.stem} ${staff ? `${staffModel.clef} staff` : isVoice ? "sung pitch" : `${tab.instrument ?? ""} tab`}`}
+      >
+        {staff ? (
+          <StaffGutter model={staffModel} />
+        ) : (
+          <div className="tab-names">
+            <span className="tab-ruler-spacer" />
+            {lineLabels.map((label, index) => (
+              <span key={`${label}-${index}`}>{label}</span>
+            ))}
+          </div>
+        )}
         <div
           className="tab-scroll"
           ref={scrollerRef}
@@ -141,34 +184,48 @@ export default function StemTab({ tab, durationSec, currentTime, playing, onSeek
             if (!autoScroll.current) setFollow(false);
           }}
         >
-          <div className="tab-canvas" style={{ width: `${widthPx}px` }} onClick={seekFromClick}>
-            <div className="tab-ruler">
-              {ticks.map((t) => (
-                <span key={t} className="tab-tick" style={{ left: `${t * pxPerSec}px` }}>
-                  {fmt(t)}
-                </span>
-              ))}
-            </div>
-            {isVoice
-              ? rows.map((midi) => (
-                  <div
-                    className={`tab-string-line${midi % 12 === 0 ? " tab-c" : ""}`}
-                    key={midi}
-                  >
-                    {notes
-                      .filter((note) => note.midi === midi)
-                      .map((note, i) => renderNote(note, i, midiLabel(midi), now === note))}
-                  </div>
-                ))
-              : strings.map((string, index) => (
-                  <div className="tab-string-line" key={`${string.label}-${index}`}>
-                    {notes
-                      .filter((note) => note.string === index)
-                      .map((note, i) => renderNote(note, i, `${string.label} string`, now === note))}
-                  </div>
+          {staff ? (
+            <StemStaff
+              model={staffModel}
+              widthPx={widthPx}
+              pxPerSec={pxPerSec}
+              durationSec={spanSec}
+              playheadX={playheadX}
+              ticks={ticks}
+              nowStartSec={now?.startSec ?? null}
+              fmt={fmt}
+              onSeekClick={seekFromClick}
+            />
+          ) : (
+            <div className="tab-canvas" style={{ width: `${widthPx}px` }} onClick={seekFromClick}>
+              <div className="tab-ruler">
+                {ticks.map((t) => (
+                  <span key={t} className="tab-tick" style={{ left: `${t * pxPerSec}px` }}>
+                    {fmt(t)}
+                  </span>
                 ))}
-            <div className="playhead" style={{ left: `${playheadX}px` }} />
-          </div>
+              </div>
+              {isVoice
+                ? rows.map((midi) => (
+                    <div
+                      className={`tab-string-line${midi % 12 === 0 ? " tab-c" : ""}`}
+                      key={midi}
+                    >
+                      {notes
+                        .filter((note) => note.midi === midi)
+                        .map((note, i) => renderNote(note, i, midiLabel(midi), now === note))}
+                    </div>
+                  ))
+                : strings.map((string, index) => (
+                    <div className="tab-string-line" key={`${string.label}-${index}`}>
+                      {notes
+                        .filter((note) => note.string === index)
+                        .map((note, i) => renderNote(note, i, `${string.label} string`, now === note))}
+                    </div>
+                  ))}
+              <div className="playhead" style={{ left: `${playheadX}px` }} />
+            </div>
+          )}
         </div>
       </div>
       <div className="tab-tools">
@@ -191,8 +248,28 @@ export default function StemTab({ tab, durationSec, currentTime, playing, onSeek
         >
           +
         </button>
+        <span className="tab-notation" role="group" aria-label={`${tab.stem} note format`}>
+          <button
+            type="button"
+            className={notation === "labels" ? "chip on" : "chip"}
+            onClick={() => onNotation("labels")}
+          >
+            Note labels
+          </button>
+          <button
+            type="button"
+            className={notation === "staff" ? "chip on" : "chip"}
+            onClick={() => onNotation("staff")}
+          >
+            Staff
+          </button>
+        </span>
         <span className="hint">
-          {isVoice ? "Sung pitches · " : ""}
+          {staff
+            ? `${staffModel.clef === "bass" ? "Bass clef · written 8va · " : "Treble clef · "}durations from tempo · `
+            : isVoice
+              ? "Sung pitches · "
+              : ""}
           {notes.length === captured.length
             ? `${notes.length} notes · ${fmt(currentTime)}`
             : `${notes.length} of ${captured.length} notes · ${fmt(currentTime)}`}
