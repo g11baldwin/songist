@@ -290,7 +290,7 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
   const warning = missing
     ? (health?.stems.warning ??
       stems?.warning ??
-      "Demucs is not installed in the analyze venv. From services/analyze: .venv/bin/pip install torch torchaudio && .venv/bin/pip install -r requirements-stems.txt, then restart the analyze API and refresh the browser.")
+      "Demucs is not installed in the analyze venv. On a Mac, from services/analyze: source .venv/bin/activate && pip install torch torchaudio && pip install -r requirements-stems.txt, then restart the analyze API and refresh the browser.")
     : stems?.warning;
 
   return (
