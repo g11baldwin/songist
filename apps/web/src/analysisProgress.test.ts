@@ -1,4 +1,4 @@
-import { analysisProgress } from "./analysisProgress.ts";
+import { analysisProgress } from "./analysisProgressModel.ts";
 import type { AnalysisJob, ModuleStatus } from "./types.ts";
 
 function assertEqual<T>(got: T, expected: T, label: string): void {

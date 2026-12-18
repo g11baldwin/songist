@@ -15,7 +15,7 @@ import {
 import { mergeJobLibraries } from "./jobsPayload";
 import type { Health, Inbox, JobLibrary, JobSummary } from "./api";
 import AnalysisProgress from "./AnalysisProgress";
-import { analysisProgress, type ClientWait } from "./analysisProgress";
+import { analysisProgress, type ClientWait } from "./analysisProgressModel";
 import ChordEditor from "./ChordEditor";
 import DashboardDock from "./DashboardDock";
 import {
