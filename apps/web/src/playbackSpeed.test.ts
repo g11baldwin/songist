@@ -1,4 +1,4 @@
-import { applyPlaySpeed, clampPlaySpeed, formatPlaySpeed, listenLabel, PLAY_SPEEDS, wirePlaySpeed } from "./playbackSpeed.ts";
+import { applyPlaySpeed, clampPlaySpeed, formatPlaySpeed, listenLabel, mediaDurationSec, PLAY_SPEEDS, wirePlaySpeed } from "./playbackSpeed.ts";
 
 function assertEqual<T>(got: T, expected: T, label: string): void {
   if (got !== expected) {
@@ -24,6 +24,11 @@ assertEqual(formatPlaySpeed(2), "2×", "double label");
 assertEqual(listenLabel([], "mix.wav"), "mix.wav", "mix");
 assertEqual(listenLabel(["vocals"], "mix.wav"), "vocals stem", "single");
 assertEqual(listenLabel(["vocals", "drums"], "mix.wav"), "vocals + drums", "stack");
+assertEqual(mediaDurationSec(12.5, 8), 12.5, "element duration wins");
+assertEqual(mediaDurationSec(Number.POSITIVE_INFINITY, 8), 8, "infinite duration falls back");
+assertEqual(mediaDurationSec(Number.NaN, 8), 8, "nan duration falls back");
+assertEqual(mediaDurationSec(0, 8), 8, "zero duration falls back");
+assertEqual(mediaDurationSec(Number.NaN, 0), 0, "no duration");
 
 const fake = {
   playbackRate: 1,
@@ -35,6 +40,11 @@ const fake = {
   webkitPreservesPitch?: boolean;
   mozPreservesPitch?: boolean;
 };
+applyPlaySpeed(fake, 1);
+assertEqual(fake.preservesPitch, false, "1× plays PCM, no stretcher");
+assertEqual(fake.webkitPreservesPitch, false, "webkit stretcher off at 1×");
+assertEqual(fake.mozPreservesPitch, false, "moz stretcher off at 1×");
+assertEqual(fake.playbackRate, 1, "identity rate");
 applyPlaySpeed(fake, 0.5);
 assertEqual(fake.preservesPitch, true, "preserve pitch before rate");
 assertEqual(fake.webkitPreservesPitch, true, "webkit preserve pitch");
@@ -44,6 +54,14 @@ assertEqual(fake.playbackRate, 0.5, "rate");
 applyPlaySpeed(fake, 1.5);
 assertEqual(fake.playbackRate, 1.5, "faster rate");
 assertEqual(fake.preservesPitch, true, "pitch still held at 1.5");
+applyPlaySpeed(fake, 1);
+assertEqual(fake.preservesPitch, false, "back to 1× drops stretcher");
+assertEqual(fake.playbackRate, 1, "back to identity rate");
+fake.playbackRate = 1;
+fake.defaultPlaybackRate = 1;
+fake.preservesPitch = false;
+applyPlaySpeed(fake, 1);
+assertEqual(fake.playbackRate, 1, "noop at 1× leaves rate");
 
 const listeners: Record<string, () => void> = {};
 const wired = {

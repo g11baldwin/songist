@@ -24,13 +24,30 @@ export function formatPlaySpeed(speed: PlaySpeed): string {
   return speed === 1 ? "1×" : `${speed}×`;
 }
 
+export function mediaDurationSec(elDuration: number, fallback: number): number {
+  if (Number.isFinite(elDuration) && elDuration > 0) return elDuration;
+  if (Number.isFinite(fallback) && fallback > 0) return fallback;
+  return 0;
+}
+
 export function applyPlaySpeed(el: HTMLMediaElement, speed: PlaySpeed): void {
   const node = el as PitchMedia;
-  // Pitch flags must be set before rate. Some engines time-stretch only when
-  // these are already true; WebKit/Firefox still use the prefixed names.
-  node.preservesPitch = true;
-  node.webkitPreservesPitch = true;
-  node.mozPreservesPitch = true;
+  // At 1× leave the stretcher off so the stem WAV plays as PCM. Holding
+  // preservesPitch while reassigning playbackRate=1 re-inits WebKit/Blink's
+  // phase vocoder, which on an isolated stem locks onto one fundamental.
+  const holdPitch = speed !== 1;
+  if (
+    node.playbackRate === speed &&
+    node.defaultPlaybackRate === speed &&
+    node.preservesPitch === holdPitch
+  ) {
+    return;
+  }
+  // Pitch flags must be set before rate when slowing/speeding. Prefixed
+  // names still matter on WebKit/Firefox.
+  node.preservesPitch = holdPitch;
+  node.webkitPreservesPitch = holdPitch;
+  node.mozPreservesPitch = holdPitch;
   node.defaultPlaybackRate = speed;
   node.playbackRate = speed;
 }
