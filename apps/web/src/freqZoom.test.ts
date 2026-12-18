@@ -1,6 +1,7 @@
 import {
   applyTimelineWheel,
   clampPan,
+  lanePointerIntent,
   edgeScrollVelocity,
   fmtWindow,
   laneBox,
@@ -157,5 +158,10 @@ const fullSong = laneBox(10, 11.2, 0, 120);
 assertClose(fullSong!.widthPct, 1, "1.2s chord is 1% of the whole song");
 const closeUp = laneBox(10, 11.2, 0, 15);
 assertClose(closeUp!.widthPct, 8, "same chord is 8% of an 8× / 15s window — past the 4% label threshold");
+
+assertEqual(lanePointerIntent(true, false), "select", "tap on chord selects, does not seek");
+assertEqual(lanePointerIntent(false, false), "seek", "tap on empty lane seeks");
+assertEqual(lanePointerIntent(true, true), "scrub", "drag from a chord still seeks");
+assertEqual(lanePointerIntent(false, true), "scrub", "drag on empty lane seeks");
 
 console.log("freqZoom.test.ts ok");

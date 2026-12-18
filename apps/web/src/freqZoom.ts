@@ -186,6 +186,14 @@ export function applyTimelineWheel(
   return zoomAround(zoom, pan, factor, pivot, maxZoom);
 }
 
+export const LANE_DRAG_PX = 3;
+
+/** Tap a chord bubble to edit; drag the lane to seek. Capture only after a drag. */
+export function lanePointerIntent(startedOnChord: boolean, moved: boolean): "select" | "seek" | "scrub" {
+  if (moved) return "scrub";
+  return startedOnChord ? "select" : "seek";
+}
+
 /** Fraction of the visible window treated as a hold-to-scroll edge. */
 export const EDGE_SCROLL_MARGIN = 0.08;
 const EDGE_SCROLL_MAX_WINDOWS_PER_SEC = 1.0;
