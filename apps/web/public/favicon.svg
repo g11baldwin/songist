@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Songist">
+  <rect width="64" height="64" rx="14" fill="#0a0b0d"/>
+  <g transform="translate(0 64) scale(1 -1)">
+    <!-- G-clef stem through the S -->
+    <path
+      fill="none"
+      stroke="#d4a45a"
+      stroke-width="2.3"
+      stroke-linecap="round"
+      d="M32.2 14.8 L32.2 53.6"
+    />
+    <!-- S that spirals like a treble clef (vertically flipped) -->
+    <path
+      fill="none"
+      stroke="#d4a45a"
+      stroke-width="5.1"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      d="M33.1 17.8
+         C37.2 17.8 39.1 22.2 35.4 25.3
+         C32.1 28.2 26.3 26.1 26.2 20.5
+         C26 13.4 33.6 9.3 40.4 13.4
+         C47.2 17.6 47.6 27.8 38.4 33.4
+         C32 37.6 27.1 40.8 27.2 46.4
+         C27.3 53.4 34.8 57.4 41.2 53.1
+         C45 50.5 45.3 45.4 41 43.8"
+    />
+    <circle cx="33.1" cy="17.8" r="2.5" fill="#d4a45a"/>
+    <circle cx="41.7" cy="49.4" r="2.5" fill="#d4a45a"/>
+    <circle cx="20.4" cy="34.4" r="2.2" fill="#d4a45a"/>
+    <circle cx="43.8" cy="34.4" r="2.2" fill="#d4a45a"/>
+  </g>
+</svg>
