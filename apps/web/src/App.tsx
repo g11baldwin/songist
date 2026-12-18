@@ -906,7 +906,20 @@ export default function App() {
             onSelectChord={(seg) => setSelectedChordKey(seg ? { startSec: seg.startSec, endSec: seg.endSec } : null)}
             onSeek={seekTo}
             onZoomPan={handleZoomPan}
-          />
+          >
+            {ready && chords?.status === "complete" && (
+              <ChordEditor
+                displayed={chordSegments}
+                selectedIndex={selectedChordIndex}
+                currentTime={currentTime}
+                busy={chordBusy}
+                onRelabel={editRelabel}
+                onMerge={editMerge}
+                onSplit={editSplit}
+                onClear={() => setSelectedChordKey(null)}
+              />
+            )}
+          </ScoreLanes>
           <div className="chord-meta">
             <p className="chord-disclaimer">
               {chordDisclaimer}
@@ -932,18 +945,6 @@ export default function App() {
               </button>
             </div>
           </div>
-          {ready && chords?.status === "complete" && (
-            <ChordEditor
-              displayed={chordSegments}
-              selectedIndex={selectedChordIndex}
-              currentTime={currentTime}
-              busy={chordBusy}
-              onRelabel={editRelabel}
-              onMerge={editMerge}
-              onSplit={editSplit}
-              onClear={() => setSelectedChordKey(null)}
-            />
-          )}
           <LyricsPanel job={job} health={health} onJob={keepJob} onError={setError} />
           <div className="transport">
             <button
