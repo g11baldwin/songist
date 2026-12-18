@@ -3,7 +3,16 @@ import { surfaceUrl } from "./api";
 import FreqSurface from "./FreqSurface";
 import type { FreqProbe } from "./FreqSurface";
 import { STEM_COLOR } from "./StemsPanel";
-import { clampPan, fmtWindow, maxZoomFor, MIN_ZOOM, nowPivot, visibleRange, zoomAround } from "./freqZoom";
+import {
+  applyTimelineWheel,
+  clampPan,
+  fmtWindow,
+  maxZoomFor,
+  MIN_ZOOM,
+  visibleRange,
+  zoomAnchor,
+  zoomAround,
+} from "./freqZoom";
 import type { GraphView } from "./stemGraph";
 import type { FrequencyPayload, StemFrequencyPayload, StemName } from "./types";
 
@@ -96,10 +105,12 @@ export default function FreqView({
   const zoomRef = useRef(zoom);
   const panRef = useRef(pan);
   const durationRef = useRef(durationSec);
+  const currentTimeRef = useRef(currentTime);
   const onZoomPanRef = useRef(onZoomPan);
   zoomRef.current = zoom;
   panRef.current = pan;
   durationRef.current = durationSec;
+  currentTimeRef.current = currentTime;
   onZoomPanRef.current = onZoomPan;
 
   const srcKey = view.mode === "mix" ? "mix" : view.stems.join("+");
@@ -199,7 +210,7 @@ export default function FreqView({
 
   const applyZoom = (factor: number, pivot?: number) => {
     const view = visibleRange(zoom, pan, durationSec);
-    const around = pivot ?? nowPivot(currentTime, view.start, view.end) ?? 0.5;
+    const around = pivot ?? zoomAnchor(currentTime, view.start, view.end, durationSec);
     onZoomPan(zoomAround(zoom, pan, factor, around, capZoom));
   };
 
@@ -223,15 +234,19 @@ export default function FreqView({
     const onWheel = (event: WheelEvent) => {
       event.preventDefault();
       const rect = el.getBoundingClientRect();
-      const pivot = (event.clientX - rect.left) / Math.max(1, rect.width);
-      const next = zoomAround(
-        zoomRef.current,
-        panRef.current,
-        event.deltaY < 0 ? 1.18 : 1 / 1.18,
-        pivot,
-        maxZoomFor(durationRef.current),
+      const pointer = (event.clientX - rect.left) / Math.max(1, rect.width);
+      onZoomPanRef.current(
+        applyTimelineWheel(
+          zoomRef.current,
+          panRef.current,
+          durationRef.current,
+          currentTimeRef.current,
+          event,
+          pointer,
+          rect.width,
+          maxZoomFor(durationRef.current),
+        ),
       );
-      onZoomPanRef.current(next);
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
@@ -388,9 +403,9 @@ export default function FreqView({
             : ""}
           {mode === "3d"
             ? dragMode === "rotate"
-              ? " · drag rotate · drag gold now to scrub · hold now at an edge to scroll"
-              : " · drag pan · drag gold now to scrub · hold now at an edge to scroll"
-            : " · scroll zoom · chords and lyrics follow this window"}
+              ? " · drag rotate · drag gold now to scrub · hold now at an edge to scroll · shift or sideways scroll pans"
+              : " · drag pan · drag gold now to scrub · hold now at an edge to scroll · shift or sideways scroll pans"
+            : " · scroll zoom · shift or sideways scroll pans · chords and lyrics follow this window"}
         </span>
       </div>
       {mode === "2d" && view.mode !== "stack" && (
