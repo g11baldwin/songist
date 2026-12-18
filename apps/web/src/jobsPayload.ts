@@ -4,6 +4,28 @@ import { uniqueJobSummaries } from "./jobLibrary.ts";
 /** uvicorn on this Mac (--host 127.0.0.1). Prefer this over Vite's /api proxy. */
 export const LOCAL_ANALYZE = "http://127.0.0.1:8000";
 
+/** Chrome `localhost` is often ::1; analyze JSON is always this IPv4 origin. */
+export function originIsLoopback(origin: string): boolean {
+  const raw = origin.trim();
+  if (!raw) return false;
+  try {
+    const host = (raw.includes("://") ? new URL(raw) : new URL(`http://${raw}`)).hostname;
+    return host === "localhost" || host === "127.0.0.1" || host === "[::1]" || host === "::1";
+  } catch {
+    return false;
+  }
+}
+
+export function pageOrigin(): string {
+  if (typeof globalThis.location?.origin === "string") return globalThis.location.origin;
+  return "";
+}
+
+/** LAN tabs may use Vite /api. Loopback Chrome must never GET /api/jobs (502 spam). */
+export function shouldProxyJobs(origin = pageOrigin()): boolean {
+  return !originIsLoopback(origin);
+}
+
 function asJobSummary(row: unknown): JobSummary | null {
   if (!row || typeof row !== "object") return null;
   const rec = row as Record<string, unknown>;
@@ -80,7 +102,7 @@ async function readUrl(fetchFn: FetchLike, url: string, bust = false): Promise<R
   try {
     const res = await fetchFn(href, {
       cache: "no-store",
-      headers: { Accept: "application/json", "Cache-Control": "no-store" },
+      headers: { Accept: "application/json" },
     });
     return { text: await res.text(), status: res.status };
   } catch {
@@ -95,9 +117,10 @@ function libraryFromText(text: string | undefined): JobLibrary | null {
 }
 
 /**
- * Load GET /jobs. Try uvicorn first and skip Vite /api/jobs when that JSON is
- * valid — Chrome on localhost:5174 was logging 502 every poll because both URLs
- * were always fetched. /api is only a fallback (LAN tabs, HTML SPA).
+ * Load GET /jobs from http://127.0.0.1:8000. On localhost / 127.0.0.1 / ::1,
+ * never GET Vite /api/jobs — that path 502s in Chrome when leftover Vite still
+ * proxies IPv6 localhost, even while uvicorn on 8000 is healthy. /api is only
+ * a fallback for LAN tabs that cannot open this Mac's 127.0.0.1.
  */
 async function loadJobsPayloadOnce(
   fetchFn: FetchLike,
@@ -127,13 +150,14 @@ export async function loadJobsPayload(
     attempts?: number;
     delayMs?: number;
     sleep?: (ms: number) => Promise<void>;
+    origin?: string;
   },
 ): Promise<JobLibrary> {
   const attempts = Math.max(1, options?.attempts ?? 3);
   const delayMs = options?.delayMs ?? 120;
   const sleep = options?.sleep ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)));
   let lastError: Error | null = null;
-  let useProxy = true;
+  let useProxy = shouldProxyJobs(options?.origin ?? pageOrigin());
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     try {
       const loaded = await loadJobsPayloadOnce(fetchFn, attempt > 0, useProxy);
