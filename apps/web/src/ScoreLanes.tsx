@@ -59,6 +59,9 @@ type Props = {
   currentTime: number;
   zoom: number;
   pan: number;
+  selectedStartSec?: number | null;
+  selectedEndSec?: number | null;
+  onSelectChord?: (seg: ChordSegment | null) => void;
   onSeek: (time: number) => void;
   onZoomPan: (next: { zoom: number; pan: number }) => void;
 };
@@ -73,6 +76,9 @@ export default function ScoreLanes({
   currentTime,
   zoom,
   pan,
+  selectedStartSec = null,
+  selectedEndSec = null,
+  onSelectChord,
   onSeek,
   onZoomPan,
 }: Props) {
@@ -231,15 +237,35 @@ export default function ScoreLanes({
               const box = laneBox(seg.startSec, seg.endSec, view.start, view.end);
               if (!box) return null;
               const active = currentChord === seg;
+              const selected =
+                selectedStartSec != null &&
+                selectedEndSec != null &&
+                Math.abs(seg.startSec - selectedStartSec) < 1e-6 &&
+                Math.abs(seg.endSec - selectedEndSec) < 1e-6;
               return (
                 <div
                   key={`${seg.startSec}-${seg.label}-${i}`}
-                  className={`chord-seg${active ? " active" : ""}`}
-                  title={`${seg.label} · ${seg.startSec.toFixed(1)}s–${seg.endSec.toFixed(1)}s · ${Math.round(seg.confidence * 100)}%`}
+                  role="button"
+                  tabIndex={0}
+                  className={`chord-seg${active ? " active" : ""}${selected ? " selected" : ""}`}
+                  title={`${seg.label} · ${seg.startSec.toFixed(1)}s–${seg.endSec.toFixed(1)}s · click to edit`}
                   style={{
                     left: `${box.leftPct}%`,
                     width: `${Math.max(box.widthPct, 0.35)}%`,
                     background: chordFill(seg.root, seg.quality),
+                  }}
+                  onPointerDown={(event) => {
+                    event.stopPropagation();
+                  }}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onSelectChord?.(seg);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      onSelectChord?.(seg);
+                    }
                   }}
                 >
                   {box.widthPct > 4 ? seg.label : ""}
