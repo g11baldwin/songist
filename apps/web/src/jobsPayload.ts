@@ -1,7 +1,7 @@
 import type { JobLibrary, JobSummary } from "./api";
 import { uniqueJobSummaries } from "./jobLibrary.ts";
 
-/** uvicorn on this Mac. Used when Vite's /api proxy returns the SPA HTML. */
+/** uvicorn on this Mac (--host 127.0.0.1). Prefer this over Vite's /api proxy. */
 export const LOCAL_ANALYZE = "http://127.0.0.1:8000";
 
 function asJobSummary(row: unknown): JobSummary | null {
@@ -49,6 +49,10 @@ function parseJobsBody(text: string): unknown | null {
   }
 }
 
+function isProxyDead(status: number | undefined): boolean {
+  return status === 502 || status === 503 || status === 504;
+}
+
 /** GET /jobs body. Missing thisComputer still counts as this Mac when dataPath is under /Users. */
 export function normalizeJobsPayload(body: unknown): JobLibrary {
   if (!body || typeof body !== "object") {
@@ -67,40 +71,56 @@ export function normalizeJobsPayload(body: unknown): JobLibrary {
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
-async function readUrl(fetchFn: FetchLike, url: string, bust = false): Promise<string | null> {
+type ReadResult = { text: string; status: number } | null;
+
+const JOBS_JSON_ERROR = "GET /jobs did not return JSON — analyze API at 127.0.0.1:8000 is not reachable";
+
+async function readUrl(fetchFn: FetchLike, url: string, bust = false): Promise<ReadResult> {
   const href = bust ? `${url}${url.includes("?") ? "&" : "?"}_=${Date.now()}` : url;
   try {
     const res = await fetchFn(href, {
       cache: "no-store",
       headers: { Accept: "application/json", "Cache-Control": "no-store" },
     });
-    return await res.text();
+    return { text: await res.text(), status: res.status };
   } catch {
     return null;
   }
 }
 
-async function loadJobsPayloadOnce(fetchFn: FetchLike, bust: boolean): Promise<JobLibrary> {
-  const texts = [
-    await readUrl(fetchFn, `${LOCAL_ANALYZE}/jobs`, bust),
-    await readUrl(fetchFn, "/api/jobs", bust),
-  ];
-  const parsed = texts
-    .filter((text): text is string => typeof text === "string")
-    .map(parseJobsBody)
-    .filter((row) => row != null);
-  const picked = pickJobsPayload(parsed);
-  if (jobsArray(picked) == null) {
-    throw new Error("GET /jobs did not return JSON — Vite is not proxying to uvicorn");
-  }
-  return normalizeJobsPayload(picked);
+function libraryFromText(text: string | undefined): JobLibrary | null {
+  const parsed = parseJobsBody(text ?? "");
+  if (jobsArray(parsed) == null) return null;
+  return normalizeJobsPayload(parsed);
 }
 
 /**
- * Load GET /jobs. Try uvicorn first: Vite GET /api/jobs often returns index.html
- * (SPA fallback) while POST /api/jobs still proxies. Retry — opening Inspect
- * used to be the only thing that made the second GET succeed.
+ * Load GET /jobs. Try uvicorn first and skip Vite /api/jobs when that JSON is
+ * valid — Chrome on localhost:5174 was logging 502 every poll because both URLs
+ * were always fetched. /api is only a fallback (LAN tabs, HTML SPA).
  */
+async function loadJobsPayloadOnce(
+  fetchFn: FetchLike,
+  bust: boolean,
+  useProxy: boolean,
+): Promise<{ library: JobLibrary; proxyStatus?: number }> {
+  const direct = await readUrl(fetchFn, `${LOCAL_ANALYZE}/jobs`, bust);
+  const fromDirect = libraryFromText(direct?.text);
+  if (fromDirect) return { library: fromDirect };
+
+  if (!useProxy) {
+    throw new Error(JOBS_JSON_ERROR);
+  }
+
+  const proxied = await readUrl(fetchFn, "/api/jobs", bust);
+  const fromProxy = libraryFromText(proxied?.text);
+  if (fromProxy) return { library: fromProxy, proxyStatus: proxied?.status };
+
+  const err = new Error(JOBS_JSON_ERROR) as Error & { proxyStatus?: number };
+  err.proxyStatus = proxied?.status;
+  throw err;
+}
+
 export async function loadJobsPayload(
   fetchFn: FetchLike = fetch,
   options?: {
@@ -113,16 +133,20 @@ export async function loadJobsPayload(
   const delayMs = options?.delayMs ?? 120;
   const sleep = options?.sleep ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)));
   let lastError: Error | null = null;
+  let useProxy = true;
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     try {
-      const loaded = await loadJobsPayloadOnce(fetchFn, attempt > 0);
-      if (loaded.jobs.length > 0 || attempt === attempts - 1) return loaded;
+      const loaded = await loadJobsPayloadOnce(fetchFn, attempt > 0, useProxy);
+      if (isProxyDead(loaded.proxyStatus)) useProxy = false;
+      if (loaded.library.jobs.length > 0 || attempt === attempts - 1) return loaded.library;
     } catch (err) {
       lastError = err instanceof Error ? err : new Error(String(err));
+      const status = (err as { proxyStatus?: number }).proxyStatus;
+      if (isProxyDead(status)) useProxy = false;
     }
     if (attempt < attempts - 1) await sleep(delayMs * (attempt + 1));
   }
-  throw lastError ?? new Error("GET /jobs did not return JSON — Vite is not proxying to uvicorn");
+  throw lastError ?? new Error(JOBS_JSON_ERROR);
 }
 
 /** Keep listed mixes across a late /jobs JSON. Never replace two uploads with one empty HTML body. */

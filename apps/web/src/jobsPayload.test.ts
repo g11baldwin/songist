@@ -68,12 +68,47 @@ const jsonResponse = new Response(JSON.stringify(macJobs), {
   status: 200,
   headers: { "content-type": "application/json" },
 });
+const loadedUrls: string[] = [];
 const loaded = await loadJobsPayload(async (url) => {
+  loadedUrls.push(String(url).split("?")[0]);
   if (String(url).includes("127.0.0.1:8000")) return jsonResponse.clone();
-  return htmlResponse.clone();
+  throw new Error("should not GET /api/jobs when uvicorn JSON works");
 });
 assertEqual(loaded.jobs.length, 7, "loadJobsPayload uses uvicorn when /api/jobs is HTML");
 assertEqual(loaded.jobs[0]?.filename, "Bartender_120-8_5.wav", "keeps the Mac filenames");
+assertEqual(
+  loadedUrls.some((url) => url === "/api/jobs" || url.endsWith("/api/jobs")),
+  false,
+  "does not GET /api/jobs when 127.0.0.1:8000 already returned JSON",
+);
+
+const lan = await loadJobsPayload(async (url) => {
+  if (String(url).includes("127.0.0.1:8000")) throw new Error("uvicorn unreachable from this tab");
+  return jsonResponse.clone();
+});
+assertEqual(lan.jobs.length, 7, "falls back to /api/jobs when uvicorn is unreachable");
+
+const gateway = new Response(JSON.stringify({ detail: "Analyze API is not reachable at 127.0.0.1:8000" }), {
+  status: 502,
+  headers: { "content-type": "application/json" },
+});
+let apiCalls = 0;
+try {
+  await loadJobsPayload(
+    async (url) => {
+      if (String(url).includes("127.0.0.1:8000")) return htmlResponse.clone();
+      apiCalls += 1;
+      return gateway.clone();
+    },
+    { attempts: 3, sleep: async () => undefined, delayMs: 0 },
+  );
+  throw new Error("expected 502 /api/jobs to throw");
+} catch (err) {
+  if (!(err instanceof Error) || !err.message.includes("not return JSON")) {
+    throw err;
+  }
+}
+assertEqual(apiCalls, 1, "502 /api/jobs is not retried");
 
 try {
   await loadJobsPayload(async () => htmlResponse.clone(), { attempts: 2, sleep: async () => undefined });
