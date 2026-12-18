@@ -613,7 +613,10 @@ export default function App() {
     const onTime = () => {
       if (!listenStemsRef.current.length) setCurrentTime(audio.currentTime);
     };
-    const onMeta = () => setDuration(audio.duration || fallbackDuration);
+    const onMeta = () => {
+      const fromFile = audio.duration;
+      setDuration(Number.isFinite(fromFile) && fromFile > 0 ? fromFile : fallbackDuration);
+    };
     const onPlay = () => setPlaying(true);
     const onPause = () => {
       if (!listenStemsRef.current.length) setPlaying(false);

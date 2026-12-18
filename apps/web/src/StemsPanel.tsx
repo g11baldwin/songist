@@ -2,6 +2,7 @@ import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState }
 import { skipStems, startStemTab, startStems, stemUrl, type Health } from "./api";
 import { applyPlaySpeed, wirePlaySpeed, type PlaySpeed } from "./playbackSpeed";
 import StemTab from "./StemTab";
+import { readStemNotation, rememberStemNotation, type StemNotationMode } from "./stemNotation";
 import type { AnalysisJob, StemName } from "./types";
 import { STEM_NAMES, stemNamesOf } from "./types";
 
@@ -76,6 +77,7 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
   const [solos, setSolos] = useState<StemName[]>([]);
   const [busy, setBusy] = useState(false);
   const [tabBusy, setTabBusy] = useState<StemName | null>(null);
+  const [notation, setNotation] = useState<StemNotationMode>(() => readStemNotation());
   const audioRefs = useRef<Partial<Record<StemName, HTMLAudioElement | null>>>({});
   const listenStemsLocal = useRef<StemName[]>([]);
   listenStemsLocal.current = listenStems;
@@ -502,6 +504,14 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
                       currentTime={currentTime}
                       playing={playing}
                       onSeek={onSeek}
+                      notation={notation}
+                      onNotation={(mode) => {
+                        rememberStemNotation(mode);
+                        setNotation(mode);
+                      }}
+                      bpm={job.analyses.tempo?.payload?.bpm ?? null}
+                      beatTimesSec={job.analyses.tempo?.payload?.beatTimesSec ?? []}
+                      concertKey={job.analyses.key?.payload ?? job.analyses.chords?.payload?.keyHint ?? null}
                     />
                   )}
                 </li>
@@ -515,7 +525,7 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
                 ? `Hearing ${listenStems.join(" + ")} stacked. Stack another row, Solo more, or Play stack to change the mix; Full mix returns to the original.`
                 : stems.payload.disclaimer +
                   (instrumentation?.payload?.otherDisclaimer ? ` ${instrumentation.payload.otherDisclaimer}` : "") +
-                  " Pan is where the stem’s energy sits, not a 3D mix. Calculate tab: vocals are sung note names; bass, guitar, and other stay on frets; piano is pitched notes. Sensitivity is per stem."}
+                  " Pan is where the stem’s energy sits, not a 3D mix. Calculate tab: vocals are sung note names; bass, guitar, and other stay on frets; piano is pitched notes. Staff draws those same notes on a treble staff (bass clef for bass guitar) with durations and rests. Sensitivity is per stem."}
             {" "}
             Stack a second row to hear stems together. Graph on two or more rows stacks those spectrograms; Play stack hears that same ensemble.
           </p>
