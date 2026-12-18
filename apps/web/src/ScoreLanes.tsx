@@ -1,4 +1,4 @@
-import { useEffect, useRef, type PointerEvent } from "react";
+import { useEffect, useRef, type PointerEvent, type ReactNode } from "react";
 import {
   clampPan,
   fmtWindow,
@@ -64,6 +64,7 @@ type Props = {
   onSelectChord?: (seg: ChordSegment | null) => void;
   onSeek: (time: number) => void;
   onZoomPan: (next: { zoom: number; pan: number }) => void;
+  children?: ReactNode;
 };
 
 export default function ScoreLanes({
@@ -81,8 +82,10 @@ export default function ScoreLanes({
   onSelectChord,
   onSeek,
   onZoomPan,
+  children,
 }: Props) {
-  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const chordBodyRef = useRef<HTMLDivElement | null>(null);
+  const lyricBodyRef = useRef<HTMLDivElement | null>(null);
   const zoomRef = useRef(zoom);
   const panRef = useRef(pan);
   const durationRef = useRef(durationSec);
@@ -110,10 +113,13 @@ export default function ScoreLanes({
   const nowLyric = lyricHint(lyricsStatus, currentLyric, stemsMissing);
 
   useEffect(() => {
-    const el = bodyRef.current;
-    if (!el) return;
+    const els = [chordBodyRef.current, lyricBodyRef.current].filter(
+      (el): el is HTMLDivElement => el != null,
+    );
+    if (!els.length) return;
     const onWheel = (event: WheelEvent) => {
       event.preventDefault();
+      const el = event.currentTarget as HTMLElement;
       const rect = el.getBoundingClientRect();
       const pivot = (event.clientX - rect.left) / Math.max(1, rect.width);
       onZoomPanRef.current(
@@ -126,8 +132,10 @@ export default function ScoreLanes({
         ),
       );
     };
-    el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
+    for (const el of els) el.addEventListener("wheel", onWheel, { passive: false });
+    return () => {
+      for (const el of els) el.removeEventListener("wheel", onWheel);
+    };
   }, []);
 
   const seekFromEvent = (clientX: number, el: HTMLElement) => {
@@ -178,7 +186,7 @@ export default function ScoreLanes({
       edgeScrub.start(edge, { pan: placed });
       return;
     }
-    const body = bodyRef.current;
+    const body = event.currentTarget.parentElement;
     const ratio = body ? ratioFromEvent(event.clientX, body) : 0.5;
     edgeScrub.start(ratio);
     onSeek(timeAtRatio(ratio, zoom, pan, durationSec));
@@ -186,7 +194,7 @@ export default function ScoreLanes({
 
   const onPlayheadMove = (event: PointerEvent<HTMLDivElement>) => {
     if (!scrubbing.current) return;
-    const body = bodyRef.current;
+    const body = event.currentTarget.parentElement;
     if (!body) return;
     edgeScrub.move(ratioFromEvent(event.clientX, body));
   };
@@ -196,6 +204,25 @@ export default function ScoreLanes({
     scrubbing.current = false;
     edgeScrub.stop();
   };
+
+  const renderPlayhead = () =>
+    playheadPct != null ? (
+      <div
+        className={`playhead score-playhead${offscreen ? " offscreen" : ""}`}
+        style={{ left: `${playheadPct}%` }}
+        title={
+          offscreen
+            ? offscreen === "before"
+              ? "Now is earlier — drag or hold at this edge to scroll"
+              : "Now is later — drag or hold at this edge to scroll"
+            : "Drag now · hold at an edge to scroll"
+        }
+        onPointerDown={onPlayheadDown}
+        onPointerMove={onPlayheadMove}
+        onPointerUp={onPlayheadUp}
+        onPointerCancel={onPlayheadUp}
+      />
+    ) : null;
 
   return (
     <div className="score">
@@ -214,7 +241,7 @@ export default function ScoreLanes({
       </div>
       <div
         className="score-body"
-        ref={bodyRef}
+        ref={chordBodyRef}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
@@ -273,6 +300,16 @@ export default function ScoreLanes({
               );
             })}
         </div>
+        {renderPlayhead()}
+      </div>
+      {children}
+      <div
+        className="score-body score-body-lyrics"
+        ref={lyricBodyRef}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+      >
         <div className="score-lane lyric-lane">
           <span className="score-lane-tag">Lyrics</span>
           {ready &&
@@ -297,23 +334,7 @@ export default function ScoreLanes({
               );
             })}
         </div>
-        {playheadPct != null && (
-          <div
-            className={`playhead score-playhead${offscreen ? " offscreen" : ""}`}
-            style={{ left: `${playheadPct}%` }}
-            title={
-              offscreen
-                ? offscreen === "before"
-                  ? "Now is earlier — drag or hold at this edge to scroll"
-                  : "Now is later — drag or hold at this edge to scroll"
-                : "Drag now · hold at an edge to scroll"
-            }
-            onPointerDown={onPlayheadDown}
-            onPointerMove={onPlayheadMove}
-            onPointerUp={onPlayheadUp}
-            onPointerCancel={onPlayheadUp}
-          />
-        )}
+        {renderPlayhead()}
       </div>
     </div>
   );

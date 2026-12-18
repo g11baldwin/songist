@@ -822,6 +822,18 @@ input {
   cursor: ew-resize;
 }
 
+.score-body-lyrics {
+  border-top: 1px solid var(--line);
+}
+
+.score-body-lyrics .score-playhead {
+  top: 0;
+}
+
+.score-body-lyrics .score-lane.lyric-lane {
+  border-top: none;
+}
+
 .score-playhead::before {
   content: "";
   position: absolute;
