@@ -106,6 +106,86 @@ export function nowPivot(
   return (timeSec - viewStart) / span;
 }
 
+function clamp01(n: number): number {
+  return Math.min(1, Math.max(0, n));
+}
+
+/**
+ * Where a zoom step should stay put: playhead if it is in view, otherwise the
+ * start or end of the song when that edge is already on screen, otherwise the
+ * pointer (or the middle of the window).
+ */
+export function zoomAnchor(
+  timeSec: number,
+  viewStart: number,
+  viewEnd: number,
+  durationSec: number,
+  pointerRatio?: number,
+): number {
+  const now = nowPivot(timeSec, viewStart, viewEnd);
+  if (now != null) return now;
+  const span = viewEnd - viewStart;
+  if (!(span > 0)) return clamp01(pointerRatio ?? 0.5);
+  const eps = span * 1e-6;
+  const atStart = viewStart <= eps;
+  const atEnd = durationSec > 0 && viewEnd >= durationSec - eps;
+  if (atStart && !atEnd) return 0;
+  if (atEnd && !atStart) return 1;
+  return clamp01(pointerRatio ?? 0.5);
+}
+
+export type WheelLike = {
+  deltaX: number;
+  deltaY: number;
+  deltaMode?: number;
+  shiftKey?: boolean;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
+};
+
+const WHEEL_LINE_PX = 16;
+const WHEEL_PAGE_PX = 480;
+
+export function wheelDeltaPx(event: WheelLike): { x: number; y: number } {
+  const scale = event.deltaMode === 1 ? WHEEL_LINE_PX : event.deltaMode === 2 ? WHEEL_PAGE_PX : 1;
+  return { x: event.deltaX * scale, y: event.deltaY * scale };
+}
+
+/** Sideways or shift-wheel pans; pinch/ctrl and vertical wheel zoom. */
+export function wheelIntent(event: WheelLike): "pan" | "zoom" {
+  if (event.ctrlKey || event.metaKey) return "zoom";
+  const { x, y } = wheelDeltaPx(event);
+  if (event.shiftKey) return "pan";
+  if (Math.abs(x) > Math.abs(y) && x !== 0) return "pan";
+  return "zoom";
+}
+
+export function panFromWheel(zoom: number, pan: number, event: WheelLike, widthPx: number): number {
+  const { x, y } = wheelDeltaPx(event);
+  const delta = event.shiftKey && Math.abs(y) >= Math.abs(x) ? y : x;
+  return clampPan(zoom, pan + delta / (Math.max(1, widthPx) * Math.max(MIN_ZOOM, zoom)));
+}
+
+export function applyTimelineWheel(
+  zoom: number,
+  pan: number,
+  durationSec: number,
+  timeSec: number,
+  event: WheelLike,
+  pointerRatio: number,
+  widthPx: number,
+  maxZoom = MAX_ZOOM,
+): { zoom: number; pan: number } {
+  if (wheelIntent(event) === "pan") {
+    return { zoom, pan: panFromWheel(zoom, pan, event, widthPx) };
+  }
+  const view = visibleRange(zoom, pan, durationSec);
+  const pivot = zoomAnchor(timeSec, view.start, view.end, durationSec, pointerRatio);
+  const dy = event.deltaY !== 0 ? event.deltaY : event.deltaX;
+  const factor = dy < 0 ? 1.18 : 1 / 1.18;
+  return zoomAround(zoom, pan, factor, pivot, maxZoom);
+}
+
 /** Fraction of the visible window treated as a hold-to-scroll edge. */
 export const EDGE_SCROLL_MARGIN = 0.08;
 const EDGE_SCROLL_MAX_WINDOWS_PER_SEC = 1.0;

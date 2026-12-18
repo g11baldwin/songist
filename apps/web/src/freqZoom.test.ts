@@ -1,4 +1,5 @@
 import {
+  applyTimelineWheel,
   clampPan,
   edgeScrollVelocity,
   fmtWindow,
@@ -11,7 +12,9 @@ import {
   stepEdgeScroll,
   timeAtRatio,
   visibleRange,
+  wheelIntent,
   windowTicks,
+  zoomAnchor,
   zoomAround,
 } from "./freqZoom.ts";
 
@@ -70,6 +73,42 @@ assertEqual(nowPivot(10, 20, 40), null, "off-screen now has no pivot");
 const keepNow = zoomAround(1, 0, 4, nowPivot(0, 0, 80) ?? 0.5, 128);
 assertClose(keepNow.zoom, 4, "zoom in around now");
 assertClose(keepNow.pan, 0, "now at 0 stays at left of window");
+
+assertClose(zoomAnchor(0, 0, 80, 80, 0.5), 0, "full song with now at start uses playhead, not mid");
+assertClose(zoomAnchor(80, 0, 80, 80, 0.5), 1, "full song with now at end uses playhead");
+assertClose(zoomAnchor(30, 20, 40, 80), 0.5, "now in view is the pivot");
+assertClose(zoomAnchor(50, 0, 20, 80, 0.5), 0, "scrolled to start keeps left even if pointer is mid");
+assertClose(zoomAnchor(10, 60, 80, 80, 0.5), 1, "scrolled to end keeps right");
+assertClose(zoomAnchor(10, 20, 40, 80, 0.25), 0.25, "mid-song window uses pointer when now is off-screen");
+assertClose(zoomAnchor(10, 20, 40, 80), 0.5, "mid-song window defaults to center");
+
+const zoomAtStart = zoomAround(2, 0, 2, zoomAnchor(50, 0, 40, 80, 0.5), 128);
+assertClose(zoomAtStart.zoom, 4, "zoom in while looking at start");
+assertClose(zoomAtStart.pan, 0, "start stays on screen — not the old mid-window pan");
+const zoomAtEnd = zoomAround(2, 0.5, 2, zoomAnchor(10, 40, 80, 80, 0.5), 128);
+assertClose(zoomAtEnd.zoom, 4, "zoom in while looking at end");
+assertClose(zoomAtEnd.pan, 0.75, "end stays on screen");
+
+assertEqual(wheelIntent({ deltaX: 40, deltaY: 2 }), "pan", "sideways wheel pans");
+assertEqual(wheelIntent({ deltaX: 0, deltaY: -12 }), "zoom", "vertical wheel zooms");
+assertEqual(wheelIntent({ deltaX: 0, deltaY: 12, shiftKey: true }), "pan", "shift-wheel pans");
+assertEqual(wheelIntent({ deltaX: 40, deltaY: 2, ctrlKey: true }), "zoom", "pinch/ctrl still zooms");
+
+const wheeledPan = applyTimelineWheel(4, 0.25, 80, 30, { deltaX: 40, deltaY: 0 }, 0.5, 400, 128);
+assertClose(wheeledPan.zoom, 4, "horizontal wheel does not zoom");
+assertEqual(wheeledPan.pan > 0.25, true, "scroll right shows later time");
+const wheeledZoomStart = applyTimelineWheel(2, 0, 80, 50, { deltaX: 0, deltaY: -10 }, 0.5, 400, 128);
+assertEqual(wheeledZoomStart.zoom > 2, true, "vertical wheel zooms in");
+assertClose(wheeledZoomStart.pan, 0, "zoom in at song start stays at start");
+const playheadBeatsPointer = applyTimelineWheel(1, 0, 80, 0, { deltaX: 0, deltaY: -10 }, 0.5, 400, 128);
+assertClose(playheadBeatsPointer.pan, 0, "playhead at start beats mid-lane pointer");
+const expectedNow = zoomAround(1, 0, 1.18, 0.5, 128);
+const midNow = applyTimelineWheel(1, 0, 80, 40, { deltaX: 0, deltaY: -10 }, 0, 400, 128);
+assertClose(midNow.zoom, expectedNow.zoom, "playhead mid uses same zoom factor");
+assertClose(midNow.pan, expectedNow.pan, "playhead mid beats pointer at left edge");
+const shiftPan = applyTimelineWheel(4, 0.25, 80, 30, { deltaX: 0, deltaY: 40, shiftKey: true }, 0.5, 400, 128);
+assertClose(shiftPan.zoom, 4, "shift-wheel does not zoom");
+assertEqual(shiftPan.pan > 0.25, true, "shift-wheel down pans later");
 
 assertEqual(edgeScrollVelocity(0.5), 0, "center does not scroll");
 assertEqual(edgeScrollVelocity(0.2) === 0, true, "outside 8% margin is still");

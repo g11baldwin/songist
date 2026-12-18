@@ -1,6 +1,6 @@
 import { useEffect, useRef, type PointerEvent, type ReactNode } from "react";
 import {
-  clampPan,
+  applyTimelineWheel,
   fmtWindow,
   laneBox,
   maxZoomFor,
@@ -10,7 +10,6 @@ import {
   timeAtRatio,
   visibleRange,
   windowTicks,
-  zoomAround,
 } from "./freqZoom";
 import { useEdgeScrub } from "./useEdgeScrub";
 import { lineAtTime } from "./LyricsPanel";
@@ -89,12 +88,17 @@ export default function ScoreLanes({
   const zoomRef = useRef(zoom);
   const panRef = useRef(pan);
   const durationRef = useRef(durationSec);
+  const timeRef = useRef(currentTime);
   const onZoomPanRef = useRef(onZoomPan);
-  const drag = useRef<{ x: number; pan: number; moved: boolean } | null>(null);
+  const drag = useRef<{ x: number; moved: boolean } | null>(null);
   const scrubbing = useRef(false);
+  const laneScrub = useRef(false);
+  const skipClickSeek = useRef(false);
+  const ignoreChordClick = useRef(false);
   zoomRef.current = zoom;
   panRef.current = pan;
   durationRef.current = durationSec;
+  timeRef.current = currentTime;
   onZoomPanRef.current = onZoomPan;
 
   const view = visibleRange(zoom, pan, durationSec);
@@ -121,13 +125,16 @@ export default function ScoreLanes({
       event.preventDefault();
       const el = event.currentTarget as HTMLElement;
       const rect = el.getBoundingClientRect();
-      const pivot = (event.clientX - rect.left) / Math.max(1, rect.width);
+      const pointer = (event.clientX - rect.left) / Math.max(1, rect.width);
       onZoomPanRef.current(
-        zoomAround(
+        applyTimelineWheel(
           zoomRef.current,
           panRef.current,
-          event.deltaY < 0 ? 1.18 : 1 / 1.18,
-          pivot,
+          durationRef.current,
+          timeRef.current,
+          event,
+          pointer,
+          rect.width,
           maxZoomFor(durationRef.current),
         ),
       );
@@ -152,25 +159,48 @@ export default function ScoreLanes({
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (scrubbing.current) return;
     (event.currentTarget as HTMLDivElement).setPointerCapture(event.pointerId);
-    drag.current = { x: event.clientX, pan, moved: false };
+    ignoreChordClick.current = false;
+    drag.current = { x: event.clientX, moved: false };
   };
 
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
     if (scrubbing.current || !drag.current) return;
     const dx = event.clientX - drag.current.x;
-    if (Math.abs(dx) > 3) drag.current.moved = true;
-    onZoomPan({
-      zoom,
-      pan: clampPan(zoom, drag.current.pan - dx / ((event.currentTarget.clientWidth || 1) * zoom)),
-    });
+    if (Math.abs(dx) > 3) {
+      drag.current.moved = true;
+      ignoreChordClick.current = true;
+    }
+    if (!drag.current.moved) return;
+    const ratio = ratioFromEvent(event.clientX, event.currentTarget);
+    if (!laneScrub.current) {
+      laneScrub.current = true;
+      edgeScrub.start(ratio);
+      onSeek(timeAtRatio(ratio, zoom, pan, durationSec));
+      return;
+    }
+    edgeScrub.move(ratio);
   };
 
-  const onPointerUp = (event: PointerEvent<HTMLDivElement>) => {
+  const endLanePointer = (event: PointerEvent<HTMLDivElement>, seekIfClick: boolean) => {
     if (scrubbing.current) return;
     const info = drag.current;
     drag.current = null;
-    if (!info || info.moved) return;
+    const skip = skipClickSeek.current;
+    skipClickSeek.current = false;
+    if (laneScrub.current) {
+      laneScrub.current = false;
+      edgeScrub.stop();
+    }
+    if (!seekIfClick || !info || info.moved || skip) return;
     seekFromEvent(event.clientX, event.currentTarget);
+  };
+
+  const onPointerUp = (event: PointerEvent<HTMLDivElement>) => {
+    endLanePointer(event, true);
+  };
+
+  const onPointerCancel = (event: PointerEvent<HTMLDivElement>) => {
+    endLanePointer(event, false);
   };
 
   const onPlayheadDown = (event: PointerEvent<HTMLDivElement>) => {
@@ -242,9 +272,11 @@ export default function ScoreLanes({
       <div
         className="score-body"
         ref={chordBodyRef}
+        title="Drag to seek · hold at an edge to scroll · sideways or shift-scroll pans · wheel zooms"
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
+        onPointerCancel={onPointerCancel}
       >
         <div className="score-ruler" aria-hidden="true">
           {ticks.map((t) => {
@@ -281,11 +313,15 @@ export default function ScoreLanes({
                     width: `${Math.max(box.widthPct, 0.35)}%`,
                     background: chordFill(seg.root, seg.quality),
                   }}
-                  onPointerDown={(event) => {
-                    event.stopPropagation();
+                  onPointerDown={() => {
+                    skipClickSeek.current = true;
                   }}
                   onClick={(event) => {
                     event.stopPropagation();
+                    if (ignoreChordClick.current) {
+                      ignoreChordClick.current = false;
+                      return;
+                    }
                     onSelectChord?.(seg);
                   }}
                   onKeyDown={(event) => {
@@ -306,9 +342,11 @@ export default function ScoreLanes({
       <div
         className="score-body score-body-lyrics"
         ref={lyricBodyRef}
+        title="Drag to seek · hold at an edge to scroll · sideways or shift-scroll pans · wheel zooms"
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
+        onPointerCancel={onPointerCancel}
       >
         <div className="score-lane lyric-lane">
           <span className="score-lane-tag">Lyrics</span>
