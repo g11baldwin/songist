@@ -2,6 +2,7 @@ import http from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
+import { filterAnalyzeProxyHeaders } from "./src/analyzeProxyHeaders";
 
 /** uvicorn in run-api.sh binds --host 127.0.0.1 (IPv4 only), not ::1. */
 const ANALYZE_HOST = "127.0.0.1";
@@ -24,8 +25,10 @@ function analyzeIpv4Proxy(): Plugin {
       return;
     }
     const path = incoming.replace(/^\/api/, "") || "/";
-    const headers: http.OutgoingHttpHeaders = { ...req.headers, host: `${ANALYZE_HOST}:${ANALYZE_PORT}` };
-    delete headers.connection;
+    const headers: http.OutgoingHttpHeaders = {
+      ...filterAnalyzeProxyHeaders(req.headers),
+      host: `${ANALYZE_HOST}:${ANALYZE_PORT}`,
+    };
     const proxyReq = http.request(
       {
         hostname: ANALYZE_HOST,
@@ -36,7 +39,7 @@ function analyzeIpv4Proxy(): Plugin {
         headers,
       },
       (proxyRes) => {
-        res.writeHead(proxyRes.statusCode ?? 502, proxyRes.headers);
+        res.writeHead(proxyRes.statusCode ?? 502, filterAnalyzeProxyHeaders(proxyRes.headers));
         proxyRes.pipe(res);
       },
     );

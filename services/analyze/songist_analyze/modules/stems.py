@@ -427,6 +427,24 @@ def _load_model(device: str, model_name: str = STEMS_MODEL):
         return model.to(device)
 
 
+def match_stem_length(audio: np.ndarray, mix_samples: int, sr: int) -> np.ndarray:
+    """Keep each stem as long as the mix. A single HTDemucs chunk is ~7.8s."""
+    n = int(audio.shape[0])
+    mix_n = int(mix_samples)
+    if n == mix_n:
+        return audio
+    slop = max(1, int(sr * 0.05))
+    if n > mix_n:
+        return audio[:mix_n]
+    if mix_n - n <= slop:
+        pad_shape = (mix_n - n, *audio.shape[1:])
+        return np.concatenate([audio, np.zeros(pad_shape, dtype=audio.dtype)], axis=0)
+    raise RuntimeError(
+        f"Demucs returned {n / max(sr, 1):.1f}s of stem audio for a {mix_n / max(sr, 1):.1f}s mix. "
+        "That is one transformer chunk, not the performance — re-run stems."
+    )
+
+
 def separate_to_wavs(
     pcm_path: Path,
     out_dir: Path,
@@ -460,7 +478,10 @@ def separate_to_wavs(
     note(f"Loading {model_name}…")
     model = _load_model(device, model_name)
     mix = wav.unsqueeze(0)
-    segment = 6 if device == "cpu" else None
+    mix_samples = int(wav.shape[-1])
+    # HTDemucs positional embeddings are trained at model.segment (~7.8s).
+    # Passing a shorter CPU segment makes apply_model pad/trim to that length
+    # per chunk incorrectly and can write ~8s of tonal garbage.
     note(f"Separating {len(wanted)} stems with {model_name}…")
     with torch.inference_mode():
         sources = apply_model(
@@ -471,7 +492,7 @@ def separate_to_wavs(
             overlap=0.25,
             shifts=1,
             progress=False,
-            segment=segment,
+            segment=None,
         )[0]
     if device == "cpu":
         model.to("cpu")
@@ -485,6 +506,7 @@ def separate_to_wavs(
             continue
         audio = sources[index].detach().cpu().numpy().T
         audio = np.clip(audio, -1.0, 1.0).astype(np.float32)
+        audio = match_stem_length(audio, mix_samples, sr)
         path = out_dir / f"{name}.wav"
         sf.write(str(path), audio, sr, subtype="PCM_16")
         written[name] = path

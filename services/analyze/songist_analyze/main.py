@@ -566,7 +566,12 @@ def get_stem_wav(job_id: str, name: str):
     path = job_dir(job_id) / "stems" / f"{name}.wav"
     if not path.exists():
         raise HTTPException(status_code=404, detail="Stem not ready")
-    return FileResponse(path, media_type="audio/wav", filename=f"{name}.wav")
+    return FileResponse(
+        path,
+        media_type="audio/wav",
+        filename=f"{name}.wav",
+        headers={"Accept-Ranges": "bytes"},
+    )
 
 
 @app.get("/jobs/{job_id}/spectrogram.png")

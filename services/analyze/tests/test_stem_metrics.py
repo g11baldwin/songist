@@ -4,6 +4,7 @@ import numpy as np
 
 from songist_analyze.modules.stems import (
     instrumentation_from_stems,
+    match_stem_length,
     normalize_stem_model,
     pan_from_samples,
     requested_stem_model,
@@ -68,6 +69,32 @@ def test_sparse_vocal_burst_counts_as_present() -> None:
     vocals_mod = vocals_from_instrumentation(instrumentation_from_stems(stems))
     assert vocals_mod["payload"]["present"] is True
     assert vocals_mod["payload"]["label"] == "vocal"
+
+
+def test_match_stem_length_keeps_full_mix() -> None:
+    sr = 44100
+    mix_n = sr * 20
+    audio = np.ones((mix_n, 2), dtype=np.float32)
+    out = match_stem_length(audio, mix_n, sr)
+    assert out.shape[0] == mix_n
+
+
+def test_match_stem_length_rejects_one_htdemucs_chunk() -> None:
+    sr = 44100
+    chunk = np.ones((int(sr * 7.8), 2), dtype=np.float32)
+    try:
+        match_stem_length(chunk, sr * 83, sr)
+    except RuntimeError as exc:
+        assert "7.8s" in str(exc) or "transformer chunk" in str(exc)
+    else:
+        raise AssertionError("expected short stem to fail")
+
+
+def test_match_stem_length_trims_overrun() -> None:
+    sr = 44100
+    audio = np.ones((sr * 10 + 50, 2), dtype=np.float32)
+    out = match_stem_length(audio, sr * 10, sr)
+    assert out.shape[0] == sr * 10
 
 
 def test_normalize_stem_model() -> None:

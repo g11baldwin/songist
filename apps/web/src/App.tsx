@@ -606,7 +606,6 @@ export default function App() {
     const audio = audioRef.current;
     if (!audio || !ready || !job || restoring) return;
     audio.muted = false;
-    audio.crossOrigin = "anonymous";
     audio.src = audioUrl(job.id);
     applyPlaySpeed(audio, playSpeedRef.current);
     const fallbackDuration = job.audio.durationSec || 0;
@@ -994,7 +993,7 @@ export default function App() {
         </section>
       )}
 
-      <audio ref={audioRef} preload="metadata" crossOrigin="anonymous" />
+      <audio ref={audioRef} preload="metadata" />
 
       {showSong && job && (
         <div className="grid">

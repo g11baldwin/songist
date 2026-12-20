@@ -440,7 +440,6 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
                     className="stem-native"
                     controls
                     preload="auto"
-                    crossOrigin="anonymous"
                     src={stemUrl(job.id, name)}
                     data-stem-wav={name}
                     ref={(el) => {
