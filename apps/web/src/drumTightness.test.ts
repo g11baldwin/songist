@@ -1,4 +1,4 @@
-import { formatTightness, planGrains, shiftSec, nudgeChannel, MAX_NUDGE_SEC } from "./drumTightness.ts";
+import { formatTightness, planGrains, shiftSec, nudgeChannel, MAX_NUDGE_SEC, shouldFetchDrumPocket } from "./drumTightness.ts";
 import type { DrumOnset } from "./drumTightness.ts";
 
 function assertEqual<T>(got: T, expected: T, label: string): void {
@@ -72,5 +72,21 @@ assertClose(pulledAt, 1000, "160 ms late hit lands on the beat at full closer", 
 
 const fartherGrains = planGrains([late], 2, -1);
 assertClose(fartherGrains[0].destStartSec, fartherGrains[0].srcStartSec + MAX_NUDGE_SEC, "full-scale farther is a 250 ms push", 1e-4);
+
+assertEqual(
+  shouldFetchDrumPocket({ analyses: { tempo: { status: "pending" }, decode: { status: "complete" } } }),
+  false,
+  "no pocket fetch before tempo",
+);
+assertEqual(
+  shouldFetchDrumPocket({ analyses: { tempo: { status: "complete" }, decode: { status: "complete" } } }),
+  true,
+  "pocket fetch when mix PCM should exist",
+);
+assertEqual(
+  shouldFetchDrumPocket({ analyses: { tempo: { status: "complete" }, stems: { status: "complete" } } }),
+  true,
+  "pocket fetch when drums stem should exist",
+);
 
 console.log("drumTightness tests ok");

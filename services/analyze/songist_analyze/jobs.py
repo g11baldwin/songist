@@ -28,6 +28,20 @@ def job_dir(job_id: str) -> Path:
     return DATA_DIR / job_id
 
 
+def mix_playback_path(job_id: str) -> Path | None:
+    """Original mix for <audio>, or analysis.wav if the original was not kept."""
+    folder = job_dir(job_id)
+    originals = sorted(
+        p for p in folder.glob("original.*") if p.is_file() and p.stat().st_size > 0
+    )
+    if originals:
+        return originals[0]
+    pcm = folder / "analysis.wav"
+    if pcm.is_file() and pcm.stat().st_size > 0:
+        return pcm
+    return None
+
+
 def is_job_id(job_id: str) -> bool:
     if not job_id or job_id != Path(job_id).name or job_id in {".", ".."}:
         return False

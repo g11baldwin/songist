@@ -36,18 +36,17 @@ export function applyPlaySpeed(el: HTMLMediaElement, speed: PlaySpeed): void {
   // preservesPitch while reassigning playbackRate=1 re-inits WebKit/Blink's
   // phase vocoder, which on an isolated stem locks onto one fundamental.
   const holdPitch = speed !== 1;
-  if (
-    node.playbackRate === speed &&
-    node.defaultPlaybackRate === speed &&
-    node.preservesPitch === holdPitch
-  ) {
-    return;
-  }
-  // Pitch flags must be set before rate when slowing/speeding. Prefixed
-  // names still matter on WebKit/Firefox.
   node.preservesPitch = holdPitch;
   node.webkitPreservesPitch = holdPitch;
   node.mozPreservesPitch = holdPitch;
+  if (speed === 1) {
+    // Do not write playbackRate when it is already 1 — assigning it turns the
+    // stretcher on even at identity speed. Restore 1 only after 0.5×–2×.
+    if (node.playbackRate !== 1) node.playbackRate = 1;
+    if (node.defaultPlaybackRate !== 1) node.defaultPlaybackRate = 1;
+    return;
+  }
+  if (node.playbackRate === speed && node.defaultPlaybackRate === speed) return;
   node.defaultPlaybackRate = speed;
   node.playbackRate = speed;
 }

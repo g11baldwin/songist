@@ -490,7 +490,7 @@ def separate_to_wavs(
             device=device,
             split=True,
             overlap=0.25,
-            shifts=1,
+            shifts=0,
             progress=False,
             segment=None,
         )[0]

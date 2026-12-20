@@ -1,9 +1,9 @@
 import { JobNotFoundError } from "./lastJob";
-import { loadJobsPayload, looksLikeHtml, LOCAL_ANALYZE } from "./jobsPayload";
+import { audioUrl, loadJobsPayload, looksLikeHtml, LOCAL_ANALYZE, shouldProxyJobs } from "./jobsPayload";
 import type { CompareSnapshot } from "./compareSnapshot";
 import type { AnalysisJob, ChordSegment } from "./types";
 
-export { LOCAL_ANALYZE };
+export { audioUrl, LOCAL_ANALYZE };
 
 function isJsonResponse(res: Response): boolean {
   return (res.headers.get("content-type") || "").includes("json");
@@ -17,11 +17,14 @@ function jsonHeaders(init?: RequestInit): Headers {
 
 async function fetchAnalyze(path: string, init?: RequestInit): Promise<Response> {
   const opts: RequestInit = { cache: "no-store", ...init, headers: jsonHeaders(init) };
-  const urls = [`${LOCAL_ANALYZE}${path}`, `/api${path}`];
+  const urls = shouldProxyJobs()
+    ? [`${LOCAL_ANALYZE}${path}`, `/api${path}`]
+    : [`${LOCAL_ANALYZE}${path}`];
   let fallback: Response | null = null;
   for (const url of urls) {
     try {
       const res = await fetch(url, opts);
+      if (res.status === 404) return res;
       if (res.ok && isJsonResponse(res)) return res;
       if (res.ok) {
         const text = await res.clone().text();
@@ -140,10 +143,6 @@ export async function deleteJob(id: string): Promise<DeleteJobResult> {
   } catch {
     return { ok: true, id, deleted: [id] };
   }
-}
-
-export function audioUrl(id: string): string {
-  return `/api/jobs/${id}/audio`;
 }
 
 export function spectrogramUrl(id: string, stem?: string | null): string {
@@ -355,7 +354,7 @@ export type DrumPocketResult = {
 };
 
 export async function getDrumPocket(id: string): Promise<DrumPocketResult> {
-  const res = await fetch(`/api/jobs/${encodeURIComponent(id)}/drum-pocket`, { cache: "no-store" });
+  const res = await fetchAnalyze(`/jobs/${encodeURIComponent(id)}/drum-pocket`);
   if (!res.ok) throw new Error(await readError(res));
   return res.json();
 }

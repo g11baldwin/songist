@@ -23,11 +23,14 @@ DISCLAIMER = DRUMS_DISCLAIMER
 
 def timing_audio(job: Path) -> tuple[Path | None, str]:
     drums = job / "stems" / "drums.wav"
-    if drums.is_file():
+    if drums.is_file() and drums.stat().st_size > 0:
         return drums, "drums"
     mix = job / "analysis.wav"
-    if mix.is_file():
+    if mix.is_file() and mix.stat().st_size > 0:
         return mix, "mix"
+    for original in sorted(job.glob("original.*")):
+        if original.is_file() and original.suffix.lower() in {".wav", ".flac"} and original.stat().st_size > 0:
+            return original, "mix"
     return None, "mix"
 
 

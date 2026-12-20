@@ -211,7 +211,14 @@ function Goniometer({
 
     const paintLive = () => {
       const audio = audioRef.current;
-      const tap = audio ? tapMixAudio(audio) : null;
+      // Do not construct an AudioContext unless the mix is actually playing.
+      // An unused context on the page makes WebKit/Blink run stem <audio>
+      // through the pitch-hold stretcher (one locked tone for the whole WAV).
+      if (!live) {
+        const idle = audio ? mixTaps.get(audio) : null;
+        if (idle && idle.ctx.state === "running") void idle.ctx.suspend();
+      }
+      const tap = live && audio ? tapMixAudio(audio) : null;
       if (tap && tap.ctx.state === "suspended") void tap.ctx.resume();
       const dpr = window.devicePixelRatio || 1;
       const w = Math.floor(canvas.clientWidth * dpr);

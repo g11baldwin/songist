@@ -1,9 +1,14 @@
 #!/usr/bin/env bash
 # Start the analyze API with env from a gitignored .env next to this script.
 # Copy .env.example to .env and set OPENAI_API_KEY. Do not put a real key in git.
+# Kills leftover uvicorn on :8000 first. Vite is apps/web/run-web.sh or repo-root ./run.sh.
 set -euo pipefail
 
-cd "$(dirname "$0")"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(cd "$HERE/../.." && pwd)"
+"$ROOT/scripts/stop-listen-port.sh" 8000
+
+cd "$HERE"
 
 if [[ ! -f .env ]]; then
   echo "Missing .env next to run-api.sh." >&2

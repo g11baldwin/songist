@@ -37,6 +37,7 @@ from .jobs import (
     analysis_path,
     delete_matching_jobs,
     job_dir,
+    mix_playback_path,
     new_document,
     read_document,
     set_module_engine_status,
@@ -457,15 +458,14 @@ def get_audio(job_id: str):
     doc = read_document(job_id)
     if doc is None:
         raise HTTPException(status_code=404, detail="Job not found")
-    matches = list(job_dir(job_id).glob("original.*"))
-    if not matches:
+    path = mix_playback_path(job_id)
+    if path is None:
         raise HTTPException(status_code=404, detail="Original audio missing")
-    path = matches[0]
     media = CONTENT_TYPES.get(path.suffix.lower(), "application/octet-stream")
     return FileResponse(
         path,
         media_type=media,
-        filename=doc["audio"]["filename"],
+        headers={"Accept-Ranges": "bytes", "Content-Disposition": "inline"},
     )
 
 
@@ -569,8 +569,7 @@ def get_stem_wav(job_id: str, name: str):
     return FileResponse(
         path,
         media_type="audio/wav",
-        filename=f"{name}.wav",
-        headers={"Accept-Ranges": "bytes"},
+        headers={"Accept-Ranges": "bytes", "Content-Disposition": "inline"},
     )
 
 
