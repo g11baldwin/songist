@@ -606,14 +606,16 @@ export default function App() {
     const audio = audioRef.current;
     if (!audio || !ready || !job || restoring) return;
     audio.muted = false;
-    audio.crossOrigin = "anonymous";
     audio.src = audioUrl(job.id);
     applyPlaySpeed(audio, playSpeedRef.current);
     const fallbackDuration = job.audio.durationSec || 0;
     const onTime = () => {
       if (!listenStemsRef.current.length) setCurrentTime(audio.currentTime);
     };
-    const onMeta = () => setDuration(audio.duration || fallbackDuration);
+    const onMeta = () => {
+      const fromFile = audio.duration;
+      setDuration(Number.isFinite(fromFile) && fromFile > 0 ? fromFile : fallbackDuration);
+    };
     const onPlay = () => setPlaying(true);
     const onPause = () => {
       if (!listenStemsRef.current.length) setPlaying(false);
@@ -991,7 +993,7 @@ export default function App() {
         </section>
       )}
 
-      <audio ref={audioRef} preload="metadata" crossOrigin="anonymous" />
+      <audio ref={audioRef} preload="metadata" />
 
       {showSong && job && (
         <div className="grid">

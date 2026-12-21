@@ -55,6 +55,13 @@ def test_timing_audio_falls_back_to_mix(tmp_path) -> None:
     assert path == tmp_path / "analysis.wav"
 
 
+def test_timing_audio_falls_back_to_original_wav(tmp_path) -> None:
+    (tmp_path / "original.wav").write_bytes(b"z")
+    path, source = drum_pocket.timing_audio(tmp_path)
+    assert source == "mix"
+    assert path == tmp_path / "original.wav"
+
+
 def test_empty_beats_keep_onset_times() -> None:
     sr = 22050
     y = _clicks(sr, [0.4])

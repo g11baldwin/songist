@@ -1,7 +1,8 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { skipStems, startStemTab, startStems, stemUrl, type Health } from "./api";
-import { applyPlaySpeed, wirePlaySpeed, type PlaySpeed } from "./playbackSpeed";
+import { applyPlaySpeed, mediaDurationSec, wirePlaySpeed, type PlaySpeed } from "./playbackSpeed";
 import StemTab from "./StemTab";
+import { readStemNotation, rememberStemNotation, type StemNotationMode } from "./stemNotation";
 import type { AnalysisJob, StemName } from "./types";
 import { STEM_NAMES, stemNamesOf } from "./types";
 
@@ -29,17 +30,6 @@ function muteMap(names: StemName[]): Record<StemName, boolean> {
 function audible(name: StemName, muted: Record<StemName, boolean>, solos: StemName[]): boolean {
   if (solos.length > 0) return solos.includes(name);
   return !muted[name];
-}
-
-let sharedAudioCtx: AudioContext | null = null;
-
-async function unlockAudio(): Promise<void> {
-  const AC =
-    window.AudioContext ||
-    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-  if (!AC) return;
-  if (!sharedAudioCtx) sharedAudioCtx = new AC();
-  if (sharedAudioCtx.state === "suspended") await sharedAudioCtx.resume();
 }
 
 type Props = {
@@ -71,11 +61,13 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
   const instrumentation = job.analyses.instrumentation;
   const vocals = job.analyses.vocals;
   const names = stemNamesOf(job);
+  const namesKey = names.join(",");
   const sixStem = stems?.payload?.model === "htdemucs_6s";
   const [muted, setMuted] = useState<Record<StemName, boolean>>(() => muteMap(STEM_NAMES));
   const [solos, setSolos] = useState<StemName[]>([]);
   const [busy, setBusy] = useState(false);
   const [tabBusy, setTabBusy] = useState<StemName | null>(null);
+  const [notation, setNotation] = useState<StemNotationMode>(() => readStemNotation());
   const audioRefs = useRef<Partial<Record<StemName, HTMLAudioElement | null>>>({});
   const listenStemsLocal = useRef<StemName[]>([]);
   listenStemsLocal.current = listenStems;
@@ -134,7 +126,7 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
         }
       },
     }),
-    [muted, solos, names, playSpeed],
+    [muted, solos, namesKey, playSpeed],
   );
 
   const hearStems = (stack: StemName[]) => {
@@ -148,7 +140,10 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
     const resumeAt = Number.isFinite(currentTime) ? currentTime : 0;
     void (async () => {
       try {
-        await unlockAudio();
+        // Play the stem WAV on the row's <audio>. Do not create an AudioContext
+        // here: an unused context can reroute HTMLMediaElement through Web
+        // Audio's pitch-shifter (one locked tone per isolated stem). Staff and
+        // note labels are display-only and never change src.
         for (const name of names) {
           const el = audioRefs.current[name];
           if (!el) continue;
@@ -159,7 +154,7 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
           }
           el.muted = false;
           el.volume = 1;
-          const length = el.duration || durationSec;
+          const length = mediaDurationSec(el.duration, durationSec);
           if (el.ended || (length && resumeAt >= length - 0.05)) el.currentTime = 0;
           else if (Number.isFinite(resumeAt) && resumeAt > 0) {
             try {
@@ -189,7 +184,7 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
       const el = audioRefs.current[name];
       if (el) applyPlaySpeed(el, playSpeed);
     }
-  }, [playSpeed, names]);
+  }, [playSpeed, namesKey]);
 
   useEffect(() => {
     const stops = names.map((name) => {
@@ -199,7 +194,7 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
     return () => {
       for (const stop of stops) stop();
     };
-  }, [names, job.id, stems?.status]);
+  }, [namesKey, job.id, stems?.status]);
 
   const toggleMute = (name: StemName) => {
     const nextMuted = !muted[name];
@@ -445,8 +440,8 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
                     className="stem-native"
                     controls
                     preload="auto"
-                    crossOrigin="anonymous"
                     src={stemUrl(job.id, name)}
+                    data-stem-wav={name}
                     ref={(el) => {
                       audioRefs.current[name] = el;
                     }}
@@ -502,6 +497,14 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
                       currentTime={currentTime}
                       playing={playing}
                       onSeek={onSeek}
+                      notation={notation}
+                      onNotation={(mode) => {
+                        rememberStemNotation(mode);
+                        setNotation(mode);
+                      }}
+                      bpm={job.analyses.tempo?.payload?.bpm ?? null}
+                      beatTimesSec={job.analyses.tempo?.payload?.beatTimesSec ?? []}
+                      concertKey={job.analyses.key?.payload ?? job.analyses.chords?.payload?.keyHint ?? null}
                     />
                   )}
                 </li>
@@ -515,7 +518,7 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
                 ? `Hearing ${listenStems.join(" + ")} stacked. Stack another row, Solo more, or Play stack to change the mix; Full mix returns to the original.`
                 : stems.payload.disclaimer +
                   (instrumentation?.payload?.otherDisclaimer ? ` ${instrumentation.payload.otherDisclaimer}` : "") +
-                  " Pan is where the stem’s energy sits, not a 3D mix. Calculate tab: vocals are sung note names; bass, guitar, and other stay on frets; piano is pitched notes. Sensitivity is per stem."}
+                  " Pan is where the stem’s energy sits, not a 3D mix. Calculate tab: vocals are sung note names; bass, guitar, and other stay on frets; piano is pitched notes. Staff draws those same notes on a treble staff (bass clef for bass guitar) with durations and rests. Sensitivity is per stem."}
             {" "}
             Stack a second row to hear stems together. Graph on two or more rows stacks those spectrograms; Play stack hears that same ensemble.
           </p>

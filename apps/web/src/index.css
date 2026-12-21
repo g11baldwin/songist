@@ -1734,6 +1734,10 @@ pre {
   grid-template-columns: 56px 1fr;
 }
 
+.tab-block.score {
+  grid-template-columns: 44px 1fr;
+}
+
 .tab-now {
   display: flex;
   align-items: center;
@@ -1754,6 +1758,10 @@ pre {
 .tab-block.voice .tab-staff {
   grid-template-columns: 36px 1fr;
   max-height: 260px;
+}
+
+.tab-block.score .tab-staff {
+  grid-template-columns: 96px 1fr;
 }
 
 .tab-names {
@@ -1878,6 +1886,35 @@ pre {
 
 .tab-tools .hint {
   margin: 0;
+}
+
+.tab-notation {
+  display: flex;
+  gap: 6px;
+}
+
+.staff-gutter {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 0 6px;
+  color: rgba(241, 235, 224, 0.82);
+  border-right: 1px solid var(--line);
+  background: #050506;
+}
+
+.staff-gutter-svg,
+.staff-svg {
+  display: block;
+  color: rgba(241, 235, 224, 0.82);
+  overflow: visible;
+}
+
+.staff-canvas {
+  min-height: 134px;
+}
+
+.staff-note.active {
+  color: var(--brass);
 }
 
 .tab-sense {

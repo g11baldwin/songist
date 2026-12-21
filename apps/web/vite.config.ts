@@ -3,6 +3,7 @@ import http from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
+import { filterAnalyzeProxyHeaders } from "./src/analyzeProxyHeaders";
 
 dns.setDefaultResultOrder("ipv4first");
 
@@ -29,8 +30,10 @@ function analyzeIpv4Proxy(): Plugin {
       return;
     }
     const path = incoming.replace(/^\/api/, "") || "/";
-    const headers: http.OutgoingHttpHeaders = { ...req.headers, host: `${ANALYZE_HOST}:${ANALYZE_PORT}` };
-    delete headers.connection;
+    const headers: http.OutgoingHttpHeaders = {
+      ...filterAnalyzeProxyHeaders(req.headers),
+      host: `${ANALYZE_HOST}:${ANALYZE_PORT}`,
+    };
     const proxyReq = http.request(
       {
         agent: IPV4_AGENT,
@@ -45,7 +48,7 @@ function analyzeIpv4Proxy(): Plugin {
         headers,
       },
       (proxyRes) => {
-        res.writeHead(proxyRes.statusCode ?? 502, proxyRes.headers);
+        res.writeHead(proxyRes.statusCode ?? 502, filterAnalyzeProxyHeaders(proxyRes.headers));
         proxyRes.pipe(res);
       },
     );
@@ -73,7 +76,7 @@ function analyzeIpv4Proxy(): Plugin {
   };
 }
 
-/** New Vite boot → new module URL so Chrome cannot keep a pre-#49 jobsPayload. */
+/** New Vite boot → new module URL so Chrome cannot keep a stale jobsPayload. */
 function htmlCacheBust(): Plugin {
   return {
     name: "songist-html-cache-bust",
