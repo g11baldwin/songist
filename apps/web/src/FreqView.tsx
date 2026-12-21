@@ -13,6 +13,7 @@ import {
   zoomAnchor,
   zoomAround,
 } from "./freqZoom";
+import { hzChipLabel, hzViewPresets } from "./freqHz";
 import type { GraphView } from "./stemGraph";
 import type { FrequencyPayload, StemFrequencyPayload, StemName } from "./types";
 
@@ -35,11 +36,7 @@ type Props = {
 };
 
 function hzLabel(hz: number): string {
-  if (hz >= 1000) {
-    const k = hz / 1000;
-    return `${k >= 10 ? Math.round(k) : Math.round(k * 10) / 10} kHz`;
-  }
-  return `${Math.round(hz)} Hz`;
+  return hzChipLabel(hz);
 }
 
 async function surfaceFromImage(src: string, rows = 128, cols = 160): Promise<number[][]> {
@@ -101,6 +98,7 @@ export default function FreqView({
   const [freqCeil, setFreqCeil] = useState(8000);
   const [sampled, setSampled] = useState<Record<string, number[][]>>({});
   const [windowed, setWindowed] = useState<Record<string, number[][]>>({});
+  const [windowMaxHz, setWindowMaxHz] = useState<number | null>(null);
   const drag = useRef<{ x: number; pan: number; moved: boolean } | null>(null);
   const zoomRef = useRef(zoom);
   const panRef = useRef(pan);
@@ -169,44 +167,48 @@ export default function FreqView({
   const capZoom = maxZoomFor(durationSec);
 
   useEffect(() => {
-    if (mode !== "3d" || !ready || !durationSec) {
-      setWindowed({});
-      return;
-    }
+    setWindowed({});
+    setWindowMaxHz(null);
+    if (mode !== "3d" || !ready || !durationSec) return;
     const { start, end } = visibleRange(zoom, pan, durationSec);
-    if (end - start > 12) {
-      setWindowed({});
-      return;
-    }
+    if (end - start > 12) return;
+    const nyquist = freq?.surface?.freqMaxHz ?? 20000;
+    const ceil = Math.min(nyquist, Math.max(500, freqCeil));
     const names: Array<StemName | null> =
       view.mode === "mix" ? [null] : view.stems.length ? view.stems : [null];
     let cancelled = false;
     const handle = window.setTimeout(() => {
       void Promise.all(
         names.map(async (name) => {
-          const res = await fetch(surfaceUrl(jobId, start, end, name));
+          const res = await fetch(surfaceUrl(jobId, start, end, name, ceil));
           if (!res.ok) throw new Error("surface");
-          const body = (await res.json()) as { db?: number[][] };
-          return [name ?? "mix", body.db ?? []] as const;
+          const body = (await res.json()) as { db?: number[][]; freqMaxHz?: number };
+          return [name ?? "mix", body.db ?? [], body.freqMaxHz] as const;
         }),
       )
         .then((rows) => {
           if (cancelled) return;
           const next: Record<string, number[][]> = {};
-          for (const [key, db] of rows) {
+          let band = ceil;
+          for (const [key, db, hz] of rows) {
             if (db.length) next[key] = db;
+            if (typeof hz === "number" && Number.isFinite(hz) && hz > 0) band = hz;
           }
           setWindowed(next);
+          setWindowMaxHz(Object.keys(next).length ? band : null);
         })
         .catch(() => {
-          if (!cancelled) setWindowed({});
+          if (!cancelled) {
+            setWindowed({});
+            setWindowMaxHz(null);
+          }
         });
     }, 70);
     return () => {
       cancelled = true;
       window.clearTimeout(handle);
     };
-  }, [mode, ready, durationSec, zoom, pan, jobId, view]);
+  }, [mode, ready, durationSec, zoom, pan, jobId, view, freqCeil, freq?.surface?.freqMaxHz]);
 
   const applyZoom = (factor: number, pivot?: number) => {
     const view = visibleRange(zoom, pan, durationSec);
@@ -261,8 +263,9 @@ export default function FreqView({
   const dbMax = freq?.surface?.dbMax ?? freq?.dbMax ?? 0;
   const fMin = freq?.surface?.freqMinHz ?? 0;
   const fMax = freq?.surface?.freqMaxHz ?? 20000;
-  const freqPresets = [4000, 8000, 12000].filter((hz) => hz < fMax * 0.92);
+  const freqPresets = hzViewPresets(fMax);
   const displayMaxHz = Math.min(fMax, Math.max(500, freqCeil));
+  const gridMaxHz = windowMaxHz ?? fMax;
   const axis = [0.04, 0.35, 0.65, 0.96].map((frac) => {
     const t = 1 - frac;
     return hzLabel(Math.exp(Math.log(20) + t * (Math.log(Math.max(fMax, 40)) - Math.log(20))));
@@ -380,7 +383,7 @@ export default function FreqView({
                 className={Math.abs(displayMaxHz - hz) < 1 ? "chip on" : "chip"}
                 onClick={() => setFreqCeil(hz)}
               >
-                {hz >= 1000 ? `${hz / 1000} kHz` : `${hz} Hz`}
+                {hzChipLabel(hz)}
               </button>
             ))}
             <button
@@ -423,7 +426,7 @@ export default function FreqView({
               dbMin={dbMin}
               dbMax={dbMax}
               freqMinHz={fMin}
-              freqMaxHz={fMax}
+              freqMaxHz={gridMaxHz}
               displayMaxHz={displayMaxHz}
               durationSec={durationSec}
               currentTime={currentTime}

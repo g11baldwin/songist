@@ -71,3 +71,16 @@ class StemSpectrogramTests(unittest.TestCase):
         peak_row = int(round(1000 / nyquist * (len(grid["db"]) - 1)))
         col_peak = [max(row) for row in grid["db"]]
         self.assertGreater(col_peak[peak_row], max(col_peak[: peak_row // 3] or [grid["dbMin"]]))
+
+    def test_surface_window_max_hz_spreads_the_low_band(self) -> None:
+        sr = 22050
+        t = np.linspace(0, 1.0, sr, endpoint=False)
+        y = (0.5 * np.sin(2 * np.pi * 200 * t)).astype(np.float32)
+        full = frequency.surface_window(y, sr, 0.2, 0.8)
+        low = frequency.surface_window(y, sr, 0.2, 0.8, max_hz=1000)
+        self.assertEqual(low["freqMaxHz"], 1000)
+        self.assertGreater(full["freqMaxHz"], 8000)
+        full_peak = int(np.argmax([max(row) for row in full["db"]]))
+        low_peak = int(np.argmax([max(row) for row in low["db"]]))
+        self.assertGreater(low_peak, full_peak)
+        self.assertLess(low_peak, len(low["db"]) * 0.5)

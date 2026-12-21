@@ -161,9 +161,16 @@ export function spectrogramUrl(id: string, stem?: string | null): string {
   return analyzePath(`/jobs/${id}/spectrogram.png`);
 }
 
-export function surfaceUrl(id: string, start: number, end: number, stem?: string | null): string {
+export function surfaceUrl(
+  id: string,
+  start: number,
+  end: number,
+  stem?: string | null,
+  maxHz?: number | null,
+): string {
   const query = new URLSearchParams({ start: String(start), end: String(end) });
   if (stem) query.set("stem", stem);
+  if (maxHz != null && Number.isFinite(maxHz) && maxHz > 0) query.set("maxHz", String(Math.round(maxHz)));
   return analyzePath(`/jobs/${id}/surface?${query.toString()}`);
 }
 

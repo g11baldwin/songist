@@ -93,11 +93,27 @@ def _stft_db(y_mono: np.ndarray, sr: int) -> np.ndarray:
     return db.astype(np.float32)
 
 
-def surface_payload(db: np.ndarray, sr: int, rows: int = SURFACE_ROWS, cols: int = SURFACE_COLS) -> dict:
-    grid = resample_grid(np.clip(db, SPEC_DB_MIN, SPEC_DB_MAX).astype(np.float32), rows, cols)
+def surface_payload(
+    db: np.ndarray,
+    sr: int,
+    rows: int = SURFACE_ROWS,
+    cols: int = SURFACE_COLS,
+    max_hz: float | None = None,
+) -> dict:
+    n_bins = int(db.shape[0])
+    nyquist = float(sr / 2.0)
+    top = nyquist
+    cropped = db
+    if max_hz is not None and n_bins > 1 and nyquist > 0:
+        want = min(nyquist, max(float(max_hz), 20.0))
+        keep = int(np.ceil(want / nyquist * (n_bins - 1))) + 1
+        keep = int(np.clip(keep, 8, n_bins))
+        cropped = db[:keep]
+        top = want
+    grid = resample_grid(np.clip(cropped, SPEC_DB_MIN, SPEC_DB_MAX).astype(np.float32), rows, cols)
     return {
         "freqMinHz": 0.0,
-        "freqMaxHz": round(float(sr / 2.0), 1),
+        "freqMaxHz": round(float(top), 1),
         "dbMin": SPEC_DB_MIN,
         "dbMax": SPEC_DB_MAX,
         "freqAxis": "linear",
@@ -112,15 +128,16 @@ def surface_window(
     end_sec: float,
     rows: int = WINDOW_ROWS,
     cols: int = WINDOW_COLS,
+    max_hz: float | None = None,
 ) -> dict:
     n = int(y_mono.size)
     if n < 1 or sr < 1:
-        return surface_payload(np.full((8, 8), SPEC_DB_MIN, dtype=np.float32), max(sr, 1), rows, cols)
+        return surface_payload(np.full((8, 8), SPEC_DB_MIN, dtype=np.float32), max(sr, 1), rows, cols, max_hz=max_hz)
     start = int(np.clip(start_sec, 0, None) * sr)
     end = int(np.clip(end_sec, 0, None) * sr)
     start = min(max(0, start), max(0, n - 1))
     end = min(max(start + 8, end), n)
-    return surface_payload(_stft_db(y_mono[start:end], sr), sr, rows, cols)
+    return surface_payload(_stft_db(y_mono[start:end], sr), sr, rows, cols, max_hz=max_hz)
 
 
 def analyze(y_mono: np.ndarray, sr: int, image_path: Path, image_rel: str | None = None) -> dict:
