@@ -68,6 +68,7 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
   const [busy, setBusy] = useState(false);
   const [tabBusy, setTabBusy] = useState<StemName | null>(null);
   const [notation, setNotation] = useState<StemNotationMode>(() => readStemNotation());
+  const [tabFollowNonce, setTabFollowNonce] = useState(0);
   const audioRefs = useRef<Partial<Record<StemName, HTMLAudioElement | null>>>({});
   const listenStemsLocal = useRef<StemName[]>([]);
   listenStemsLocal.current = listenStems;
@@ -137,6 +138,7 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
     }
     onPlayStems(unique);
     listenStemsLocal.current = unique;
+    setTabFollowNonce((n) => n + 1);
     const resumeAt = Number.isFinite(currentTime) ? currentTime : 0;
     void (async () => {
       try {
@@ -452,6 +454,7 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
                         el.volume = 1;
                         applyPlaySpeed(el, playSpeed);
                       }
+                      setTabFollowNonce((n) => n + 1);
                       const stack = listenStemsLocal.current;
                       if (stack.length > 1 && stack.includes(name)) {
                         onStemClock({ playing: true, time: el?.currentTime });
@@ -496,6 +499,7 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
                       durationSec={durationSec}
                       currentTime={currentTime}
                       playing={playing}
+                      followNonce={tabFollowNonce}
                       onSeek={onSeek}
                       notation={notation}
                       onNotation={(mode) => {
@@ -518,7 +522,7 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
                 ? `Hearing ${listenStems.join(" + ")} stacked. Stack another row, Solo more, or Play stack to change the mix; Full mix returns to the original.`
                 : stems.payload.disclaimer +
                   (instrumentation?.payload?.otherDisclaimer ? ` ${instrumentation.payload.otherDisclaimer}` : "") +
-                  " Pan is where the stem’s energy sits, not a 3D mix. Calculate tab: vocals are sung note names; bass, guitar, and other stay on frets; piano is pitched notes. Staff draws those same notes on a treble staff (bass clef for bass guitar) with durations and rests. Sensitivity is per stem."}
+                  " Pan is where the stem’s energy sits, not a 3D mix. Calculate tab: vocals are sung note names; bass, guitar, and other stay on frets; piano is pitched notes. Staff draws those same notes on a treble staff (bass clef for bass guitar) with durations and rests. 8th / 16th / 32nd flags are filled and colored. Zoom − / + (or Ctrl+wheel) stretches the tab line. Sensitivity is per stem."}
             {" "}
             Stack a second row to hear stems together. Graph on two or more rows stacks those spectrograms; Play stack hears that same ensemble.
           </p>

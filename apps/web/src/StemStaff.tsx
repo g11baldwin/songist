@@ -2,6 +2,8 @@ import type { MouseEvent, ReactElement } from "react";
 import {
   bottomStep,
   durationMeta,
+  flagScale,
+  flagTint,
   keySignatureMarks,
   ledgerHalfLines,
   staffHalfLines,
@@ -86,7 +88,41 @@ function accidentalMark(kind: Accidental, x: number, y: number): ReactElement {
   );
 }
 
-function restShape(duration: DurationName, x: number, yMid: number): ReactElement {
+function flagPath(stemX: number, fy: number, stemUp: boolean, scale: number): string {
+  const s = scale;
+  if (stemUp) {
+    return `M${stemX} ${fy} C${stemX + 12 * s} ${fy + 2 * s} ${stemX + 14 * s} ${fy + 8 * s} ${stemX + 3 * s} ${fy + 14 * s} L${stemX} ${fy + 11 * s} Z`;
+  }
+  return `M${stemX} ${fy} C${stemX - 12 * s} ${fy - 2 * s} ${stemX - 14 * s} ${fy - 8 * s} ${stemX - 3 * s} ${fy - 14 * s} L${stemX} ${fy - 11 * s} Z`;
+}
+
+function FlagGlyph({
+  x,
+  y,
+  up,
+  count,
+  tint,
+  scale,
+}: {
+  x: number;
+  y: number;
+  up: boolean;
+  count: number;
+  tint: string;
+  scale: number;
+}) {
+  const step = 6.2 * scale;
+  return (
+    <g fill={tint} stroke={tint} strokeWidth={0.45} strokeLinejoin="round">
+      {Array.from({ length: count }, (_, i) => {
+        const fy = up ? y + i * step : y - i * step;
+        return <path key={i} d={flagPath(x, fy, up, scale)} />;
+      })}
+    </g>
+  );
+}
+
+function restShape(duration: DurationName, x: number, yMid: number, scale: number): ReactElement {
   const meta = durationMeta(duration);
   if (duration === "whole") {
     return <rect x={x - 6} y={yMid - LINE_GAP - 3} width="12" height="6" fill="currentColor" />;
@@ -109,16 +145,11 @@ function restShape(duration: DurationName, x: number, yMid: number): ReactElemen
   }
   const flags = meta.flags;
   const top = yMid - 10;
+  const tint = flagTint(duration) ?? "currentColor";
   return (
     <g stroke="currentColor" fill="currentColor" strokeWidth="1.2">
       <line x1={x} y1={top} x2={x} y2={yMid + 12} />
-      {Array.from({ length: flags }, (_, i) => (
-        <path
-          key={i}
-          d={`M${x} ${top + i * 5} C${x + 8} ${top + 2 + i * 5} ${x + 8} ${top + 8 + i * 5} ${x + 2} ${top + 10 + i * 5}`}
-          fill="none"
-        />
-      ))}
+      <FlagGlyph x={x} y={top} up count={flags} tint={tint} scale={scale} />
       <circle cx={x} cy={top} r="2.1" stroke="none" />
       {meta.dotted ? <circle cx={x + 10} cy={yMid} r="1.6" stroke="none" /> : null}
     </g>
@@ -130,11 +161,13 @@ function NoteGlyph({
   x,
   clef,
   active,
+  scale,
 }: {
   glyph: StaffGlyph;
   x: number;
   clef: Clef;
   active: boolean;
+  scale: number;
 }) {
   const y = yAtStep(glyph.staffStep, clef);
   const half = staffHalfLines(glyph.staffStep, clef);
@@ -142,10 +175,13 @@ function NoteGlyph({
   const stemUp = half < 4;
   const headW = 6.4;
   const stemX = stemUp ? x + headW - 0.8 : x - headW + 0.8;
-  const stemEnd = stemUp ? y - LINE_GAP * 3.2 : y + LINE_GAP * 3.2;
+  const stemLen = LINE_GAP * (3.2 + (scale - 1) * 0.6);
+  const stemEnd = stemUp ? y - stemLen : y + stemLen;
   const ledgers = ledgerHalfLines(half);
+  const tint = flagTint(glyph.duration);
   return (
     <g className={active ? "staff-note active" : "staff-note"} fill="currentColor" stroke="currentColor">
+      <title>{glyph.duration}{glyph.name ? ` · ${glyph.name}` : ""}</title>
       {ledgers.map((h) => (
         <line
           key={h}
@@ -167,21 +203,9 @@ function NoteGlyph({
         strokeWidth={meta.filled ? 0 : 1.35}
       />
       {meta.stem ? <line x1={stemX} y1={y} x2={stemX} y2={stemEnd} strokeWidth="1.2" /> : null}
-      {meta.flags > 0
-        ? Array.from({ length: meta.flags }, (_, i) => {
-            const fy = stemUp ? stemEnd + i * 5 : stemEnd - i * 5;
-            const dx = stemUp ? 9 : -9;
-            const dy = stemUp ? 12 : -12;
-            return (
-              <path
-                key={i}
-                d={`M${stemX} ${fy} C${stemX + dx} ${fy + dy * 0.3} ${stemX + dx} ${fy + dy} ${stemX + 1} ${fy + dy * 0.85}`}
-                fill="none"
-                strokeWidth="1.2"
-              />
-            );
-          })
-        : null}
+      {meta.flags > 0 && tint ? (
+        <FlagGlyph x={stemX} y={stemEnd} up={stemUp} count={meta.flags} tint={tint} scale={scale} />
+      ) : null}
       {meta.dotted ? <circle cx={x + headW + 5} cy={y - 1} r="1.7" stroke="none" /> : null}
     </g>
   );
@@ -258,6 +282,7 @@ export default function StemStaff({
 }: Props) {
   const lines = [0, 1, 2, 3, 4];
   const ties = model.glyphs.filter((g) => g.kind === "note" && g.tiedToNext);
+  const scale = flagScale(pxPerSec);
   return (
     <>
       <div className="tab-canvas staff-canvas" style={{ width: `${widthPx}px` }} onClick={onSeekClick}>
@@ -322,9 +347,9 @@ export default function StemStaff({
             const x = g.startSec * pxPerSec + 10;
             const active = g.kind === "note" && nowStartSec != null && Math.abs((g.startSec ?? 0) - nowStartSec) < 1e-6;
             if (g.kind === "rest") {
-              return <g key={`r-${i}`}>{restShape(g.duration, x, yAtHalf(4))}</g>;
+              return <g key={`r-${i}`}>{restShape(g.duration, x, yAtHalf(4), scale)}</g>;
             }
-            return <NoteGlyph key={`n-${i}`} glyph={g} x={x} clef={model.clef} active={active} />;
+            return <NoteGlyph key={`n-${i}`} glyph={g} x={x} clef={model.clef} active={active} scale={scale} />;
           })}
         </svg>
         <div className="playhead" style={{ left: `${playheadX}px` }} />

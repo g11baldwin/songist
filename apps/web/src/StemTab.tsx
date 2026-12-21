@@ -7,11 +7,12 @@ import {
   timeTicks,
   type StemNotationMode,
 } from "./stemNotation";
+import { followScrollLeft, isUserTabScroll } from "./tabScroll";
 import { defaultTabSensitivity, filterTabNotes, type TabSensitivity } from "./tabSensitivity";
 import type { KeyPayload, TabNote, StemTabResult } from "./types";
 
-const PX_MIN = 40;
-const PX_MAX = 160;
+const PX_MIN = 32;
+const PX_MAX = 400;
 const PX_STEP = 20;
 const DEFAULT_PX = 80;
 const NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
@@ -22,6 +23,7 @@ type Props = {
   durationSec: number;
   currentTime: number;
   playing: boolean;
+  followNonce?: number;
   onSeek: (time: number) => void;
   notation: StemNotationMode;
   onNotation: (mode: StemNotationMode) => void;
@@ -59,6 +61,7 @@ export default function StemTab({
   durationSec,
   currentTime,
   playing,
+  followNonce = 0,
   onSeek,
   notation,
   onNotation,
@@ -68,10 +71,12 @@ export default function StemTab({
 }: Props) {
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const autoScroll = useRef(false);
+  const playheadXRef = useRef(0);
   const [pxPerSec, setPxPerSec] = useState(DEFAULT_PX);
   const [follow, setFollow] = useState(true);
   const [sensitivity, setSensitivity] = useState<TabSensitivity>(defaultTabSensitivity);
   const playheadX = currentTime * pxPerSec;
+  playheadXRef.current = playheadX;
   const captured = tab.notes ?? [];
   const notes = useMemo(() => filterTabNotes(captured, sensitivity), [captured, sensitivity]);
   const isVoice = tab.instrument === "voice" || tab.instrument === "piano" || tab.stem === "vocals";
@@ -94,6 +99,12 @@ export default function StemTab({
     const el = scrollerRef.current;
     if (!el) return;
     const onWheel = (event: WheelEvent) => {
+      if (event.ctrlKey || event.metaKey) {
+        event.preventDefault();
+        const dir = event.deltaY > 0 ? -1 : 1;
+        setPxPerSec((px) => Math.min(PX_MAX, Math.max(PX_MIN, px + dir * PX_STEP)));
+        return;
+      }
       if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
       event.preventDefault();
       el.scrollLeft += event.deltaY;
@@ -104,15 +115,30 @@ export default function StemTab({
   }, [tab.status]);
 
   useEffect(() => {
+    if (playing) setFollow(true);
+  }, [playing, followNonce]);
+
+  useEffect(() => {
     if (!follow || tab.status !== "complete") return;
     const el = scrollerRef.current;
     if (!el) return;
     autoScroll.current = true;
-    el.scrollLeft = Math.max(0, playheadX - el.clientWidth * 0.28);
-    const id = window.requestAnimationFrame(() => {
+    el.scrollLeft = followScrollLeft(playheadX, el.clientWidth);
+    let cleared = false;
+    const clear = () => {
+      if (cleared) return;
+      cleared = true;
       autoScroll.current = false;
+    };
+    const raf = window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(clear);
     });
-    return () => window.cancelAnimationFrame(id);
+    const t = window.setTimeout(clear, 120);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.clearTimeout(t);
+      clear();
+    };
   }, [playheadX, follow, playing, tab.status]);
 
   if (tab.status === "running") {
@@ -181,7 +207,11 @@ export default function StemTab({
           className="tab-scroll"
           ref={scrollerRef}
           onScroll={() => {
-            if (!autoScroll.current) setFollow(false);
+            if (autoScroll.current) return;
+            const el = scrollerRef.current;
+            if (!el) return;
+            if (!isUserTabScroll(el.scrollLeft, playheadXRef.current, el.clientWidth)) return;
+            setFollow(false);
           }}
         >
           {staff ? (
@@ -232,22 +262,28 @@ export default function StemTab({
         <button type="button" className={follow ? "chip on" : "chip"} onClick={() => setFollow(true)}>
           Follow
         </button>
-        <button
-          type="button"
-          className="chip"
-          disabled={pxPerSec <= PX_MIN}
-          onClick={() => setPxPerSec((px) => Math.max(PX_MIN, px - PX_STEP))}
-        >
-          −
-        </button>
-        <button
-          type="button"
-          className="chip"
-          disabled={pxPerSec >= PX_MAX}
-          onClick={() => setPxPerSec((px) => Math.min(PX_MAX, px + PX_STEP))}
-        >
-          +
-        </button>
+        <span className="tab-zoom" role="group" aria-label={`${tab.stem} tab zoom`}>
+          <span className="tab-tool-kicker">Zoom</span>
+          <button
+            type="button"
+            className="chip"
+            disabled={pxPerSec <= PX_MIN}
+            title="Zoom tab out"
+            onClick={() => setPxPerSec((px) => Math.max(PX_MIN, px - PX_STEP))}
+          >
+            −
+          </button>
+          <button
+            type="button"
+            className="chip"
+            disabled={pxPerSec >= PX_MAX}
+            title="Zoom tab in"
+            onClick={() => setPxPerSec((px) => Math.min(PX_MAX, px + PX_STEP))}
+          >
+            +
+          </button>
+          <span className="tab-zoom-readout">{pxPerSec}px/s</span>
+        </span>
         <span className="tab-notation" role="group" aria-label={`${tab.stem} note format`}>
           <button
             type="button"
@@ -264,12 +300,22 @@ export default function StemTab({
             Staff
           </button>
         </span>
+        {staff ? (
+          <span className="tab-flag-legend" aria-hidden>
+            <span className="flag-swatch eighth" />
+            8th
+            <span className="flag-swatch sixteenth" />
+            16th
+            <span className="flag-swatch thirty" />
+            32nd
+          </span>
+        ) : null}
         <span className="hint">
           {staff
-            ? `${staffModel.clef === "bass" ? "Bass clef · written 8va · " : "Treble clef · "}durations from tempo · `
+            ? `${staffModel.clef === "bass" ? "Bass clef · written 8va · " : "Treble clef · "}durations from tempo · Ctrl+wheel zooms · `
             : isVoice
-              ? "Sung pitches · "
-              : ""}
+              ? "Sung pitches · Ctrl+wheel zooms · "
+              : "Ctrl+wheel zooms · "}
           {notes.length === captured.length
             ? `${notes.length} notes · ${fmt(currentTime)}`
             : `${notes.length} of ${captured.length} notes · ${fmt(currentTime)}`}

@@ -960,54 +960,74 @@ export default function App() {
                 : ""}{" "}
               Zoom follows the spectrogram time window so the chosen density stays readable.
             </p>
-            <div className="chord-detail" role="group" aria-label="Chord labels">
-              <button
-                type="button"
-                className={chordNotation === "concert" ? "chip on" : "chip"}
-                onClick={() => {
-                  setChordNotation("concert");
-                  rememberChordNotation("concert");
-                }}
-              >
-                Concert key
-              </button>
-              <button
-                type="button"
-                className={chordNotation === "nashville" ? "chip on" : "chip"}
-                onClick={() => {
-                  setChordNotation("nashville");
-                  rememberChordNotation("nashville");
-                }}
-              >
-                Nashville
-              </button>
-            </div>
-            <div className="chord-detail" role="group" aria-label="Measure marks">
-              <button
-                type="button"
-                className={showMeasures ? "chip on" : "chip"}
-                disabled={beats.length < 2}
-                title={beats.length < 2 ? "Need beats or tempo from this analysis" : "Show measure numbers with the chords"}
-                onClick={() => setShowMeasures((on) => !on)}
-              >
-                Measures
-              </button>
-            </div>
-            <div className="chord-detail" role="group" aria-label="Chord timeline detail">
-              <button
-                type="button"
-                className={chordDetail === "less" ? "chip on" : "chip"}
-                onClick={() => setChordDetail("less")}
-              >
-                Less detail
-              </button>
-              <button
-                type="button"
-                className={chordDetail === "more" ? "chip on" : "chip"}
-                onClick={() => setChordDetail("more")}
-              >
-                More detail
-              </button>
+            <div className="chord-controls">
+              <div className="chord-control" role="group" aria-label="Chord labels">
+                <span className="chord-control-kicker">
+                  Labels
+                  <small>Chart vs numbers</small>
+                </span>
+                <div className="chord-detail">
+                  <button
+                    type="button"
+                    className={chordNotation === "concert" ? "chip on" : "chip"}
+                    onClick={() => {
+                      setChordNotation("concert");
+                      rememberChordNotation("concert");
+                    }}
+                  >
+                    Concert key
+                  </button>
+                  <button
+                    type="button"
+                    className={chordNotation === "nashville" ? "chip on" : "chip"}
+                    onClick={() => {
+                      setChordNotation("nashville");
+                      rememberChordNotation("nashville");
+                    }}
+                  >
+                    Nashville
+                  </button>
+                </div>
+              </div>
+              <div className="chord-control" role="group" aria-label="Measure marks">
+                <span className="chord-control-kicker">
+                  Bars
+                  <small>Beat grid</small>
+                </span>
+                <div className="chord-detail">
+                  <button
+                    type="button"
+                    className={showMeasures ? "chip on" : "chip"}
+                    disabled={beats.length < 2}
+                    title={beats.length < 2 ? "Need beats or tempo from this analysis" : "Show measure numbers with the chords"}
+                    onClick={() => setShowMeasures((on) => !on)}
+                  >
+                    Measures
+                  </button>
+                </div>
+              </div>
+              <div className="chord-control" role="group" aria-label="Chord timeline detail">
+                <span className="chord-control-kicker">
+                  Density
+                  <small>Passing chords</small>
+                </span>
+                <div className="chord-detail">
+                  <button
+                    type="button"
+                    className={chordDetail === "less" ? "chip on" : "chip"}
+                    onClick={() => setChordDetail("less")}
+                  >
+                    Less
+                  </button>
+                  <button
+                    type="button"
+                    className={chordDetail === "more" ? "chip on" : "chip"}
+                    onClick={() => setChordDetail("more")}
+                  >
+                    More
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
           <LyricsPanel job={job} health={health} onJob={keepJob} onError={setError} />
