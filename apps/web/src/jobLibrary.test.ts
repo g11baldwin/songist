@@ -104,3 +104,5 @@ assertEqual(
   ["job_new", "job_old"],
   "remove row matches every checksum copy",
 );
+
+console.log("jobLibrary tests ok");

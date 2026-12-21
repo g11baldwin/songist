@@ -50,3 +50,5 @@ assertEqual(
 );
 assertEqual(pickRestoreJobId("job_old", []), "job_old", "empty list still tries GET");
 assertEqual(pickRestoreJobId("job_old", null), "job_old", "unknown list still tries GET");
+
+console.log("lastJob tests ok");

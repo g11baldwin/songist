@@ -2,7 +2,7 @@ import type { MouseEvent, ReactElement } from "react";
 import {
   bottomStep,
   durationMeta,
-  keySignaturePitchClasses,
+  keySignatureMarks,
   ledgerHalfLines,
   staffHalfLines,
   type Accidental,
@@ -188,26 +188,12 @@ function NoteGlyph({
 }
 
 function KeySignature({ fifths, clef, x }: { fifths: number; clef: Clef; x: number }) {
-  const sig = keySignaturePitchClasses(fifths);
-  if (!sig.pcs.length) return null;
-  const trebleSharpSteps = [38, 35, 39, 36, 33, 37, 34]; // F5 C5 G5 D5 A4 E5 B4
-  const bassSharpSteps = [24, 21, 25, 22, 19, 23, 20];
-  const trebleFlatSteps = [34, 37, 33, 36, 32, 35, 31]; // B4 E5 A4 D5 G4 C5 F4
-  const bassFlatSteps = [20, 23, 19, 22, 18, 21, 17];
-  const steps =
-    sig.kind === "sharp"
-      ? clef === "bass"
-        ? bassSharpSteps
-        : trebleSharpSteps
-      : clef === "bass"
-        ? bassFlatSteps
-        : trebleFlatSteps;
+  const marks = keySignatureMarks(fifths, clef, x);
+  if (!marks.length) return null;
   return (
     <g>
-      {sig.pcs.map((_, i) => (
-        <g key={`ks-${sig.kind}-${i}`}>
-          {accidentalMark(sig.kind, x + i * 8, yAtStep(steps[i], clef))}
-        </g>
+      {marks.map((mark) => (
+        <g key={mark.key}>{accidentalMark(mark.kind, mark.x, yAtStep(mark.step, clef))}</g>
       ))}
     </g>
   );

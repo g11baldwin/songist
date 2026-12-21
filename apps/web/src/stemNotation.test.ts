@@ -9,6 +9,7 @@ import {
   diatonicFromMidi,
   durationMeta,
   fifthsForKey,
+  keySignatureMarks,
   ledgerHalfLines,
   packDurationUnits,
   parseStemNotation,
@@ -78,6 +79,20 @@ assertEqual(fifthsForKey({ key: "G", scale: "major" }), 1, "G major");
 assertEqual(fifthsForKey({ key: "F", scale: "major" }), -1, "F major");
 assertEqual(fifthsForKey({ key: "A", scale: "minor" }), 0, "A minor");
 assertEqual(fifthsForKey(null), 0, "no key");
+
+function uniqueKeys(marks: { key: string }[]): boolean {
+  return new Set(marks.map((mark) => mark.key)).size === marks.length;
+}
+const sevenSharpsTreble = keySignatureMarks(7, "treble");
+const sevenFlatsBass = keySignatureMarks(-7, "bass");
+assertEqual(sevenSharpsTreble.length, 7, "C# major seven sharps");
+assertEqual(sevenFlatsBass.length, 7, "Cb major seven flats");
+assert(uniqueKeys(sevenSharpsTreble), "treble sharp KeySignature children have unique keys");
+assert(uniqueKeys(sevenFlatsBass), "bass flat KeySignature children have unique keys");
+assert(uniqueKeys(keySignatureMarks(2, "treble")), "D major two sharps unique keys");
+assertEqual(keySignatureMarks(0, "treble").length, 0, "C major has no accidentals");
+assertEqual(parseStemNotation("staff"), "staff", "staff is a display mode");
+assertEqual(parseStemNotation("labels"), "labels", "labels is a display mode");
 
 const g4 = note(0.5, 1.0, 67, "G4");
 const a4 = note(1.5, 2.0, 69, "A4");
