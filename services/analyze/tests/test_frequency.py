@@ -65,7 +65,7 @@ class StemSpectrogramTests(unittest.TestCase):
         t = np.linspace(0, 1.0, sr, endpoint=False)
         y = (0.5 * np.sin(2 * np.pi * 1000 * t)).astype(np.float32)
         grid = frequency.surface_window(y, sr, 0.2, 0.8)
-        self.assertEqual(len(grid["db"]), 160)
+        self.assertEqual(len(grid["db"]), frequency.display_rows(2048, sr, None))
         self.assertEqual(len(grid["db"][0]), 72)
         nyquist = sr / 2.0
         peak_row = int(round(1000 / nyquist * (len(grid["db"]) - 1)))
@@ -93,7 +93,7 @@ class StemSpectrogramTests(unittest.TestCase):
 
     def test_hop_for_caps_long_mixes(self) -> None:
         hop = frequency.hop_for(16384, 44100 * 240)
-        self.assertGreaterEqual(hop, 16384 // 4)
+        self.assertGreaterEqual(hop, 512)
         self.assertLessEqual(44100 * 240 / hop, frequency.MAX_STFT_FRAMES + 1)
 
     def test_surface_window_high_fft_adds_low_band_rows(self) -> None:
@@ -107,6 +107,11 @@ class StemSpectrogramTests(unittest.TestCase):
         self.assertAlmostEqual(coarse["binHz"], sr / 2048, places=1)
         self.assertAlmostEqual(fine["binHz"], sr / 8192, places=1)
         self.assertGreater(len(fine["db"]), len(coarse["db"]))
+        self.assertEqual(len(coarse["db"]), frequency.band_bins(2048, sr, 1000))
+        self.assertEqual(len(fine["db"]), frequency.band_bins(8192, sr, 1000))
+        mid = frequency.surface_window(y, sr, 0.2, 0.8, max_hz=1000, n_fft=4096)
+        self.assertGreater(len(fine["db"]), len(mid["db"]))
+        self.assertGreater(len(mid["db"]), len(coarse["db"]))
         fine_peak = int(np.argmax([max(row) for row in fine["db"]]))
         self.assertLess(fine_peak, len(fine["db"]) * 0.4)
 
@@ -114,5 +119,5 @@ class StemSpectrogramTests(unittest.TestCase):
         sr = 22050
         y = np.zeros(sr * 20, dtype=np.float32)
         grid = frequency.surface_window(y, sr, 0.0, 20.0, n_fft=2048)
-        self.assertEqual(len(grid["db"]), 128)
+        self.assertEqual(len(grid["db"]), frequency.display_rows(2048, sr, None))
         self.assertEqual(len(grid["db"][0]), 160)

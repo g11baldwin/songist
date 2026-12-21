@@ -110,6 +110,8 @@ export default function FreqView({
   const [sampled, setSampled] = useState<Record<string, number[][]>>({});
   const [windowed, setWindowed] = useState<Record<string, number[][]>>({});
   const [windowMaxHz, setWindowMaxHz] = useState<number | null>(null);
+  const [liveCoversView, setLiveCoversView] = useState(false);
+  const [fftBusy, setFftBusy] = useState(false);
   const drag = useRef<{ x: number; pan: number; moved: boolean } | null>(null);
   const zoomRef = useRef(zoom);
   const panRef = useRef(pan);
@@ -180,25 +182,36 @@ export default function FreqView({
   useEffect(() => {
     setWindowed({});
     setWindowMaxHz(null);
+    setLiveCoversView(false);
+    setFftBusy(false);
   }, [jobId, srcKey]);
 
   useEffect(() => {
     if (mode !== "3d" || !ready || !durationSec) return;
-    const { start, end } = visibleRange(zoom, pan, durationSec);
-    if (!wantsLiveSurface(end - start, fftSize, fftScope)) {
+    const viewRange = visibleRange(zoom, pan, durationSec);
+    const span = viewRange.end - viewRange.start;
+    if (!wantsLiveSurface(span, fftSize, fftScope)) {
       setWindowed({});
       setWindowMaxHz(null);
+      setLiveCoversView(false);
+      setFftBusy(false);
       return;
     }
+    const fetchStart = fftScope === "song" ? 0 : viewRange.start;
+    const fetchEnd = fftScope === "song" ? durationSec : viewRange.end;
+    const covers =
+      Math.abs(fetchStart - viewRange.start) < 0.05 && Math.abs(fetchEnd - viewRange.end) < 0.05;
     const nyquist = freq?.surface?.freqMaxHz ?? 20000;
     const ceil = Math.min(nyquist, Math.max(500, freqCeil));
     const names: Array<StemName | null> =
       view.mode === "mix" ? [null] : view.stems.length ? view.stems : [null];
     let cancelled = false;
     const handle = window.setTimeout(() => {
+      if (cancelled) return;
+      setFftBusy(true);
       void Promise.all(
         names.map(async (name) => {
-          const res = await fetch(surfaceUrl(jobId, start, end, name, ceil, fftSize));
+          const res = await fetch(surfaceUrl(jobId, fetchStart, fetchEnd, name, ceil, fftSize));
           if (!res.ok) throw new Error("surface");
           const body = (await res.json()) as { db?: number[][]; freqMaxHz?: number };
           return [name ?? "mix", body.db ?? [], body.freqMaxHz] as const;
@@ -214,16 +227,18 @@ export default function FreqView({
           }
           setWindowed(next);
           setWindowMaxHz(Object.keys(next).length ? band : null);
+          setLiveCoversView(covers);
+          setFftBusy(false);
         })
         .catch(() => {
-          /* keep the last live grid */
+          if (!cancelled) setFftBusy(false);
         });
     }, 70);
     return () => {
       cancelled = true;
       window.clearTimeout(handle);
     };
-  }, [mode, ready, durationSec, zoom, pan, jobId, view, freqCeil, freq?.surface?.freqMaxHz, fftSize, fftScope]);
+  }, [mode, ready, durationSec, zoom, pan, jobId, srcKey, freqCeil, freq?.surface?.freqMaxHz, fftSize, fftScope]);
 
   const applyZoom = (factor: number, pivot?: number) => {
     const view = visibleRange(zoom, pan, durationSec);
@@ -414,7 +429,7 @@ export default function FreqView({
             <div className="spec-control" role="group" aria-label="FFT size">
               <span className="spec-control-kicker">
                 FFT
-                <small>{fftBinLabel(fftSize, sampleRate)}</small>
+                <small>{fftBusy ? "resampling…" : fftBinLabel(fftSize, sampleRate)}</small>
               </span>
               {FFT_SIZES.map((size) => (
                 <button
@@ -433,8 +448,8 @@ export default function FreqView({
                 <small>
                   {fftScope === "window"
                     ? liveWindow
-                      ? "this window"
-                      : "zoom a window"
+                      ? "visible time"
+                      : "2k overview"
                     : "full mix"}
                 </small>
               </span>
@@ -492,7 +507,9 @@ export default function FreqView({
               pan={pan}
               viewStartSec={viewRange.start}
               viewEndSec={viewRange.end}
-              gridCoversView={Boolean(windowed.mix || view.stems.some((name) => windowed[name]))}
+              gridCoversView={
+                liveCoversView && Boolean(windowed.mix || view.stems.some((name) => windowed[name]))
+              }
               yaw={yaw}
               pitch={pitch}
               dragMode={dragMode}

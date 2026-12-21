@@ -23,7 +23,7 @@ SURFACE_ROWS = 128
 SURFACE_COLS = 160
 WINDOW_ROWS = 160
 WINDOW_COLS = 72
-WINDOW_ROWS_MAX = 256
+WINDOW_ROWS_MAX = 1024
 WINDOW_SPAN_SEC = 12.0
 FFT_SIZES = (2048, 4096, 8192, 16384)
 MAX_STFT_FRAMES = 4000
@@ -68,16 +68,45 @@ def resample_grid(arr: np.ndarray, rows: int, cols: int) -> np.ndarray:
     h, w = arr.shape
     if h < 1 or w < 1:
         return np.zeros((rows, cols), dtype=np.float32)
+    freq = _resample_freq(arr.astype(np.float32, copy=False), rows)
+    return _resample_time(freq, cols)
+
+
+def _resample_freq(arr: np.ndarray, rows: int) -> np.ndarray:
+    h, w = arr.shape
+    if rows == h:
+        return arr
+    if rows < h:
+        out = np.empty((rows, w), dtype=np.float32)
+        edges = np.linspace(0, h, rows + 1)
+        for i in range(rows):
+            a = int(edges[i])
+            b = max(int(np.ceil(edges[i + 1])), a + 1)
+            out[i] = np.max(arr[a:b], axis=0)
+        return out
     ys = np.linspace(0, h - 1, rows)
-    xs = np.linspace(0, w - 1, cols)
     y0 = np.clip(np.floor(ys).astype(np.int32), 0, h - 1)
     y1 = np.clip(y0 + 1, 0, h - 1)
     fy = (ys - y0)[:, None]
-    mixed = arr[y0] * (1.0 - fy) + arr[y1] * fy
+    return arr[y0] * (1.0 - fy) + arr[y1] * fy
+
+
+def _resample_time(arr: np.ndarray, cols: int) -> np.ndarray:
+    h, w = arr.shape
+    if cols == w:
+        return arr
+    out = np.empty((h, cols), dtype=np.float32)
+    if cols < w:
+        edges = np.linspace(0, w, cols + 1)
+        for i in range(cols):
+            a = int(edges[i])
+            b = max(int(np.ceil(edges[i + 1])), a + 1)
+            out[:, i] = np.max(arr[:, a:b], axis=1)
+        return out
+    xs = np.linspace(0, w - 1, cols)
     src_x = np.arange(w)
-    out = np.empty((rows, cols), dtype=np.float32)
-    for i in range(rows):
-        out[i] = np.interp(xs, src_x, mixed[i])
+    for i in range(h):
+        out[i] = np.interp(xs, src_x, arr[i])
     return out
 
 
@@ -100,21 +129,27 @@ def clamp_fft_size(n_fft: int | None) -> int:
 
 
 def hop_for(n_fft: int, n_samples: int = 0) -> int:
-    hop = max(64, int(n_fft) // 4)
+    del n_fft
+    hop = HOP_LENGTH
     if n_samples > 0:
         hop = max(hop, int(np.ceil(n_samples / MAX_STFT_FRAMES)))
     return int(hop)
 
 
-def display_rows(n_fft: int, sr: int, max_hz: float | None, base: int) -> int:
-    if n_fft <= FFT_SIZE:
-        return int(base)
-    n_bins = n_fft // 2 + 1
+def band_bins(n_fft: int, sr: int, max_hz: float | None) -> int:
+    n_bins = int(n_fft) // 2 + 1
     nyquist = max(float(sr) / 2.0, 1.0)
-    want = min(nyquist, max(float(max_hz), 20.0)) if max_hz is not None else nyquist
+    if max_hz is None:
+        return n_bins
+    want = min(nyquist, max(float(max_hz), 20.0))
     keep = int(np.ceil(want / nyquist * (n_bins - 1))) + 1
-    keep = int(np.clip(keep, 8, n_bins))
-    return int(np.clip(max(base, keep), base, WINDOW_ROWS_MAX))
+    return int(np.clip(keep, 8, n_bins))
+
+
+def display_rows(n_fft: int, sr: int, max_hz: float | None, base: int = WINDOW_ROWS) -> int:
+    del base
+    keep = band_bins(n_fft, sr, max_hz)
+    return int(np.clip(keep, 32, WINDOW_ROWS_MAX))
 
 
 def _surface_meta(payload: dict, n_fft: int, sr: int, hop: int) -> dict:

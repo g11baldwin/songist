@@ -28,8 +28,9 @@ assertEqual(clampFftSize(14000), 16384, "snap 14k to 16k");
 assertEqual(DEFAULT_FFT_SIZE, 2048, "default FFT");
 
 assert(wantsLiveSurface(8, 2048, "window"), "zoomed window always live");
-assert(!wantsLiveSurface(40, 8192, "window"), "coarse overview until you zoom a window");
-assert(wantsLiveSurface(40, 8192, "song"), "song scope refines the whole mix");
+assert(wantsLiveSurface(40, 8192, "window"), "finer FFT resamples the visible mix even zoomed out");
+assert(wantsLiveSurface(40, 4096, "song"), "4k FFT is live on the whole mix");
+assert(!wantsLiveSurface(40, 2048, "window"), "default FFT keeps the baked overview");
 assert(!wantsLiveSurface(40, 2048, "song"), "default FFT keeps the baked overview");
 
 console.log("freqFft.test.ts ok");

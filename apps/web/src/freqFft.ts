@@ -35,8 +35,8 @@ export function clampFftSize(n: number): FftSize {
   return best;
 }
 
-/** Live STFT for a zoomed window, or the whole mix when Song + a finer FFT is on. */
-export function wantsLiveSurface(spanSec: number, fftSize: number, scope: FftScope): boolean {
+/** Live STFT whenever the window is zoomed, or whenever a finer FFT is selected. */
+export function wantsLiveSurface(spanSec: number, fftSize: number, _scope?: FftScope): boolean {
   const zoomed = spanSec <= WINDOW_SURFACE_SEC;
-  return zoomed || (scope === "song" && fftSize !== DEFAULT_FFT_SIZE);
+  return zoomed || fftSize !== DEFAULT_FFT_SIZE;
 }
