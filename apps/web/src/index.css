@@ -793,6 +793,37 @@ input {
   height: 48px;
 }
 
+.score-lane.chord-lane.with-measures {
+  height: 52px;
+}
+
+.score-beat {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: rgba(241, 235, 224, 0.1);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.score-beat.down {
+  background: rgba(212, 164, 90, 0.45);
+}
+
+.score-measure {
+  position: absolute;
+  top: 2px;
+  z-index: 1;
+  padding-left: 5px;
+  font-family: var(--mono);
+  font-size: 10px;
+  line-height: 14px;
+  color: var(--brass);
+  pointer-events: none;
+  text-shadow: 0 0 6px #050506, 0 0 8px #050506;
+}
+
 .score-lane.lyric-lane {
   height: 56px;
   border-top: 1px solid var(--line);
@@ -868,13 +899,17 @@ input {
 
 .chord-lane {
   position: relative;
-  height: 48px;
+}
+
+.chord-lane.with-measures .chord-seg {
+  top: 20px;
 }
 
 .chord-seg {
   position: absolute;
   top: 18px;
   bottom: 8px;
+  z-index: 1;
   display: flex;
   align-items: center;
   justify-content: center;

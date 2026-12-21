@@ -28,6 +28,7 @@ type Props = {
   selectedIndex: number | null;
   currentTime: number;
   busy?: boolean;
+  notationLabel?: string | null;
   onRelabel: (parsed: ParsedChord) => void;
   onMerge: (direction: MergeDirection, parsed: ParsedChord) => void;
   onSplit: (atSec: number, left: ParsedChord, right: ParsedChord) => void;
@@ -39,6 +40,7 @@ export default function ChordEditor({
   selectedIndex,
   currentTime,
   busy,
+  notationLabel,
   onRelabel,
   onMerge,
   onSplit,
@@ -128,6 +130,7 @@ export default function ChordEditor({
       <div className="chord-edit-row">
         <span className="chord-edit-kicker">
           Edit {selected.label}
+          {notationLabel && notationLabel !== selected.label ? ` · ${notationLabel}` : ""}
           <small>
             {fmt(selected.startSec)}–{fmt(selected.endSec)}
           </small>
