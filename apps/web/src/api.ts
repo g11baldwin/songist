@@ -167,10 +167,12 @@ export function surfaceUrl(
   end: number,
   stem?: string | null,
   maxHz?: number | null,
+  nFft?: number | null,
 ): string {
   const query = new URLSearchParams({ start: String(start), end: String(end) });
   if (stem) query.set("stem", stem);
   if (maxHz != null && Number.isFinite(maxHz) && maxHz > 0) query.set("maxHz", String(Math.round(maxHz)));
+  if (nFft != null && Number.isFinite(nFft) && nFft > 0) query.set("nFft", String(Math.round(nFft)));
   return analyzePath(`/jobs/${id}/surface?${query.toString()}`);
 }
 

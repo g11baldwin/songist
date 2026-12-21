@@ -23,6 +23,10 @@ SURFACE_ROWS = 128
 SURFACE_COLS = 160
 WINDOW_ROWS = 160
 WINDOW_COLS = 72
+WINDOW_ROWS_MAX = 256
+WINDOW_SPAN_SEC = 12.0
+FFT_SIZES = (2048, 4096, 8192, 16384)
+MAX_STFT_FRAMES = 4000
 
 
 _MAGMA = np.array(
@@ -83,14 +87,53 @@ def _to_mono(samples: np.ndarray) -> np.ndarray:
     return samples
 
 
-def _stft_db(y_mono: np.ndarray, sr: int) -> np.ndarray:
+def clamp_fft_size(n_fft: int | None) -> int:
+    if n_fft is None:
+        return FFT_SIZE
+    try:
+        n = int(n_fft)
+    except (TypeError, ValueError):
+        return FFT_SIZE
+    if n in FFT_SIZES:
+        return n
+    return min(FFT_SIZES, key=lambda size: abs(size - n))
+
+
+def hop_for(n_fft: int, n_samples: int = 0) -> int:
+    hop = max(64, int(n_fft) // 4)
+    if n_samples > 0:
+        hop = max(hop, int(np.ceil(n_samples / MAX_STFT_FRAMES)))
+    return int(hop)
+
+
+def display_rows(n_fft: int, sr: int, max_hz: float | None, base: int) -> int:
+    if n_fft <= FFT_SIZE:
+        return int(base)
+    n_bins = n_fft // 2 + 1
+    nyquist = max(float(sr) / 2.0, 1.0)
+    want = min(nyquist, max(float(max_hz), 20.0)) if max_hz is not None else nyquist
+    keep = int(np.ceil(want / nyquist * (n_bins - 1))) + 1
+    keep = int(np.clip(keep, 8, n_bins))
+    return int(np.clip(max(base, keep), base, WINDOW_ROWS_MAX))
+
+
+def _surface_meta(payload: dict, n_fft: int, sr: int, hop: int) -> dict:
+    payload["fftSize"] = int(n_fft)
+    payload["hopLength"] = int(hop)
+    payload["binHz"] = round(float(sr) / float(n_fft), 2) if n_fft else 0.0
+    return payload
+
+
+def _stft_db(y_mono: np.ndarray, sr: int, n_fft: int | None = None) -> tuple[np.ndarray, int, int]:
+    n_fft = clamp_fft_size(n_fft)
+    hop = hop_for(n_fft, int(y_mono.size))
     if y_mono.size < 16:
         y_mono = np.pad(y_mono, (0, 16 - int(y_mono.size)))
-    stft = librosa.stft(y_mono.astype(np.float32), n_fft=FFT_SIZE, hop_length=HOP_LENGTH)
+    stft = librosa.stft(y_mono.astype(np.float32), n_fft=n_fft, hop_length=hop)
     mag = np.abs(stft)
     peak = float(np.max(mag)) if mag.size else 0.0
     db = librosa.amplitude_to_db(mag, ref=peak if peak > 0 else 1.0)
-    return db.astype(np.float32)
+    return db.astype(np.float32), n_fft, hop
 
 
 def surface_payload(
@@ -126,18 +169,32 @@ def surface_window(
     sr: int,
     start_sec: float,
     end_sec: float,
-    rows: int = WINDOW_ROWS,
-    cols: int = WINDOW_COLS,
+    rows: int | None = None,
+    cols: int | None = None,
     max_hz: float | None = None,
+    n_fft: int | None = None,
 ) -> dict:
+    n_fft = clamp_fft_size(n_fft)
     n = int(y_mono.size)
+    span = max(0.0, float(end_sec) - float(start_sec))
+    if rows is None:
+        rows = SURFACE_ROWS if span > WINDOW_SPAN_SEC else WINDOW_ROWS
+    if cols is None:
+        cols = SURFACE_COLS if span > WINDOW_SPAN_SEC else WINDOW_COLS
+    rows = display_rows(n_fft, max(sr, 1), max_hz, rows)
     if n < 1 or sr < 1:
-        return surface_payload(np.full((8, 8), SPEC_DB_MIN, dtype=np.float32), max(sr, 1), rows, cols, max_hz=max_hz)
+        return _surface_meta(
+            surface_payload(np.full((8, 8), SPEC_DB_MIN, dtype=np.float32), max(sr, 1), rows, cols, max_hz=max_hz),
+            n_fft,
+            max(sr, 1),
+            hop_for(n_fft, 0),
+        )
     start = int(np.clip(start_sec, 0, None) * sr)
     end = int(np.clip(end_sec, 0, None) * sr)
     start = min(max(0, start), max(0, n - 1))
     end = min(max(start + 8, end), n)
-    return surface_payload(_stft_db(y_mono[start:end], sr), sr, rows, cols, max_hz=max_hz)
+    db, used_fft, hop = _stft_db(y_mono[start:end], sr, n_fft)
+    return _surface_meta(surface_payload(db, sr, rows, cols, max_hz=max_hz), used_fft, sr, hop)
 
 
 def analyze(y_mono: np.ndarray, sr: int, image_path: Path, image_rel: str | None = None) -> dict:

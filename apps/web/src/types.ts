@@ -27,6 +27,9 @@ export type FrequencySurface = {
   dbMin: number;
   dbMax: number;
   freqAxis?: "linear" | "log";
+  fftSize?: number;
+  hopLength?: number;
+  binHz?: number;
   db: number[][];
 };
 

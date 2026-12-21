@@ -84,3 +84,35 @@ class StemSpectrogramTests(unittest.TestCase):
         low_peak = int(np.argmax([max(row) for row in low["db"]]))
         self.assertGreater(low_peak, full_peak)
         self.assertLess(low_peak, len(low["db"]) * 0.5)
+
+    def test_clamp_fft_size_snaps_to_allowed(self) -> None:
+        self.assertEqual(frequency.clamp_fft_size(None), 2048)
+        self.assertEqual(frequency.clamp_fft_size(8192), 8192)
+        self.assertEqual(frequency.clamp_fft_size(9000), 8192)
+        self.assertEqual(frequency.clamp_fft_size(14000), 16384)
+
+    def test_hop_for_caps_long_mixes(self) -> None:
+        hop = frequency.hop_for(16384, 44100 * 240)
+        self.assertGreaterEqual(hop, 16384 // 4)
+        self.assertLessEqual(44100 * 240 / hop, frequency.MAX_STFT_FRAMES + 1)
+
+    def test_surface_window_high_fft_adds_low_band_rows(self) -> None:
+        sr = 44100
+        t = np.linspace(0, 1.0, sr, endpoint=False)
+        y = (0.5 * np.sin(2 * np.pi * 200 * t)).astype(np.float32)
+        coarse = frequency.surface_window(y, sr, 0.2, 0.8, max_hz=1000, n_fft=2048)
+        fine = frequency.surface_window(y, sr, 0.2, 0.8, max_hz=1000, n_fft=8192)
+        self.assertEqual(coarse["fftSize"], 2048)
+        self.assertEqual(fine["fftSize"], 8192)
+        self.assertAlmostEqual(coarse["binHz"], sr / 2048, places=1)
+        self.assertAlmostEqual(fine["binHz"], sr / 8192, places=1)
+        self.assertGreater(len(fine["db"]), len(coarse["db"]))
+        fine_peak = int(np.argmax([max(row) for row in fine["db"]]))
+        self.assertLess(fine_peak, len(fine["db"]) * 0.4)
+
+    def test_long_window_uses_overview_grid(self) -> None:
+        sr = 22050
+        y = np.zeros(sr * 20, dtype=np.float32)
+        grid = frequency.surface_window(y, sr, 0.0, 20.0, n_fft=2048)
+        self.assertEqual(len(grid["db"]), 128)
+        self.assertEqual(len(grid["db"][0]), 160)
