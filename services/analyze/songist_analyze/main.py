@@ -609,7 +609,13 @@ def get_stem_spectrogram(job_id: str, name: str):
 
 
 @app.get("/jobs/{job_id}/surface")
-def get_surface(job_id: str, start: float = 0.0, end: float | None = None, stem: str | None = None):
+def get_surface(
+    job_id: str,
+    start: float = 0.0,
+    end: float | None = None,
+    stem: str | None = None,
+    maxHz: float | None = None,
+):
     import numpy as np
     import soundfile as sf
 
@@ -636,7 +642,7 @@ def get_surface(job_id: str, start: float = 0.0, end: float | None = None, stem:
     y = frequency._to_mono(np.asarray(samples))
     duration = float(y.size / sr) if sr else 0.0
     end_sec = duration if end is None else float(end)
-    return frequency.surface_window(y, int(sr), float(start), end_sec)
+    return frequency.surface_window(y, int(sr), float(start), end_sec, max_hz=maxHz)
 
 
 @app.get("/jobs/{job_id}/analysis.json")
