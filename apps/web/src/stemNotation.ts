@@ -254,6 +254,21 @@ export function durationMeta(name: DurationName): {
   };
 }
 
+/** Solid 8th / 16th / 32nd flags stay distinct at a glance. */
+export function flagTint(name: DurationName): string | null {
+  const flags = durationMeta(name).flags;
+  if (flags === 1) return "#e0b35c";
+  if (flags === 2) return "#5eb0d6";
+  if (flags === 3) return "#c084fc";
+  return null;
+}
+
+/** Keep flags a stable size so zoom spreads notes instead of growing flags into neighbors. */
+export function flagScale(pxPerSec: number): number {
+  if (!(pxPerSec > 0)) return 1;
+  return Math.min(1.15, Math.max(1, pxPerSec / 160));
+}
+
 export function unitsFromSec(sec: number, bpm: number | null | undefined): number {
   const unit = beatSec(bpm) / 8;
   if (sec <= 0 || unit <= 0) return 0;

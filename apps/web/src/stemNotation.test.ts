@@ -8,6 +8,8 @@ import {
   defaultStemNotation,
   diatonicFromMidi,
   durationMeta,
+  flagScale,
+  flagTint,
   fifthsForKey,
   keySignatureMarks,
   ledgerHalfLines,
@@ -58,6 +60,14 @@ assertEqual(durationMeta("half").filled, false, "half open");
 assertEqual(durationMeta("whole").stem, false, "whole no stem");
 assertEqual(durationMeta("eighth").flags, 1, "eighth flag");
 assertEqual(durationMeta("sixteenth").flags, 2, "16th flags");
+assertEqual(flagTint("eighth"), "#e0b35c", "eighth flag color");
+assertEqual(flagTint("dottedEighth"), "#e0b35c", "dotted eighth same color");
+assertEqual(flagTint("sixteenth"), "#5eb0d6", "sixteenth flag color");
+assertEqual(flagTint("thirtySecond"), "#c084fc", "32nd flag color");
+assertEqual(flagTint("quarter"), null, "quarter has no flag tint");
+assertEqual(flagScale(40), 1, "zoom-out flags stay readable size");
+assert(flagScale(280) >= flagScale(80), "high zoom does not shrink flags");
+assert(flagScale(280) <= 1.15, "high zoom does not grow flags into neighbors");
 
 assertEqual(diatonicFromMidi(60).letter, "C", "C4 letter");
 assertEqual(diatonicFromMidi(60).step, 28, "C4 step");
