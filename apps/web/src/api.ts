@@ -1,9 +1,17 @@
 import { JobNotFoundError } from "./lastJob";
-import { loadJobsPayload, looksLikeHtml, LOCAL_ANALYZE } from "./jobsPayload";
+import {
+  analyzePath,
+  audioUrl,
+  loadJobsPayload,
+  looksLikeHtml,
+  LOCAL_ANALYZE,
+  shouldProxyJobs,
+  stemUrl,
+} from "./jobsPayload";
 import type { CompareSnapshot } from "./compareSnapshot";
 import type { AnalysisJob, ChordSegment } from "./types";
 
-export { LOCAL_ANALYZE };
+export { audioUrl, LOCAL_ANALYZE, stemUrl };
 
 function isJsonResponse(res: Response): boolean {
   return (res.headers.get("content-type") || "").includes("json");
@@ -17,11 +25,14 @@ function jsonHeaders(init?: RequestInit): Headers {
 
 async function fetchAnalyze(path: string, init?: RequestInit): Promise<Response> {
   const opts: RequestInit = { cache: "no-store", ...init, headers: jsonHeaders(init) };
-  const urls = [`${LOCAL_ANALYZE}${path}`, `/api${path}`];
+  const urls = shouldProxyJobs()
+    ? [`${LOCAL_ANALYZE}${path}`, `/api${path}`]
+    : [`${LOCAL_ANALYZE}${path}`];
   let fallback: Response | null = null;
   for (const url of urls) {
     try {
       const res = await fetch(url, opts);
+      if (res.status === 404) return res;
       if (res.ok && isJsonResponse(res)) return res;
       if (res.ok) {
         const text = await res.clone().text();
@@ -74,7 +85,7 @@ function xhrError(xhr: XMLHttpRequest): string {
 export function createJob(file: File, onProgress?: (fraction: number) => void): Promise<AnalysisJob> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open("POST", "/api/jobs");
+    xhr.open("POST", analyzePath("/jobs"));
     xhr.responseType = "json";
     xhr.upload.onprogress = (event) => {
       if (!onProgress || !event.lengthComputable || event.total <= 0) return;
@@ -128,7 +139,8 @@ export type DeleteJobResult = {
 };
 
 export async function deleteJob(id: string): Promise<DeleteJobResult> {
-  const res = await fetch(`/api/jobs/${encodeURIComponent(id)}`, { method: "DELETE" });
+  // Loopback must DELETE 127.0.0.1:8000. Leftover Vite `/api/jobs/...` 404s (Past list already uses 8000).
+  const res = await fetchAnalyze(`/jobs/${encodeURIComponent(id)}`, { method: "DELETE" });
   if (res.status === 404) throw new JobNotFoundError(id);
   if (!res.ok) throw new Error(await readError(res));
   try {
@@ -142,32 +154,24 @@ export async function deleteJob(id: string): Promise<DeleteJobResult> {
   }
 }
 
-export function audioUrl(id: string): string {
-  return `/api/jobs/${id}/audio`;
-}
-
 export function spectrogramUrl(id: string, stem?: string | null): string {
-  if (stem) return `/api/jobs/${id}/stems/${encodeURIComponent(stem)}/spectrogram.png`;
-  return `/api/jobs/${id}/spectrogram.png`;
+  if (stem) return analyzePath(`/jobs/${id}/stems/${encodeURIComponent(stem)}/spectrogram.png`);
+  return analyzePath(`/jobs/${id}/spectrogram.png`);
 }
 
 export function surfaceUrl(id: string, start: number, end: number, stem?: string | null): string {
   const query = new URLSearchParams({ start: String(start), end: String(end) });
   if (stem) query.set("stem", stem);
-  return `/api/jobs/${id}/surface?${query.toString()}`;
+  return analyzePath(`/jobs/${id}/surface?${query.toString()}`);
 }
 
 export function analysisJsonUrl(id: string): string {
-  return `/api/jobs/${id}/analysis.json`;
-}
-
-export function stemUrl(id: string, name: string): string {
-  return `/api/jobs/${id}/stems/${name}.wav`;
+  return analyzePath(`/jobs/${id}/analysis.json`);
 }
 
 export async function startStems(id: string, model: "htdemucs" | "htdemucs_6s" = "htdemucs"): Promise<AnalysisJob> {
   const query = `?model=${encodeURIComponent(model)}`;
-  const res = await fetch(`/api/jobs/${id}/stems/start${query}`, {
+  const res = await fetchAnalyze(`/jobs/${id}/stems/start${query}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ model }),
@@ -177,19 +181,19 @@ export async function startStems(id: string, model: "htdemucs" | "htdemucs_6s" =
 }
 
 export async function skipStems(id: string): Promise<AnalysisJob> {
-  const res = await fetch(`/api/jobs/${id}/stems/skip`, { method: "POST" });
+  const res = await fetchAnalyze(`/jobs/${id}/stems/skip`, { method: "POST" });
   if (!res.ok) throw new Error(await readError(res));
   return res.json();
 }
 
 export async function startStemTab(id: string, name: string): Promise<AnalysisJob> {
-  const res = await fetch(`/api/jobs/${id}/stems/${name}/tab`, { method: "POST" });
+  const res = await fetchAnalyze(`/jobs/${id}/stems/${name}/tab`, { method: "POST" });
   if (!res.ok) throw new Error(await readError(res));
   return res.json();
 }
 
 export async function startLyrics(id: string): Promise<AnalysisJob> {
-  const res = await fetch(`/api/jobs/${id}/lyrics/start`, { method: "POST" });
+  const res = await fetchAnalyze(`/jobs/${id}/lyrics/start`, { method: "POST" });
   if (!res.ok) throw new Error(await readError(res));
   return res.json();
 }
@@ -198,7 +202,7 @@ export async function saveLyrics(
   id: string,
   payload: { lines: { startSec: number; endSec: number; text: string }[]; text: string },
 ): Promise<AnalysisJob> {
-  const res = await fetch(`/api/jobs/${id}/lyrics`, {
+  const res = await fetchAnalyze(`/jobs/${id}/lyrics`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ lines: payload.lines, text: payload.text }),
@@ -208,7 +212,7 @@ export async function saveLyrics(
 }
 
 export async function patchChordSegments(id: string, segments: ChordSegment[]): Promise<AnalysisJob> {
-  const res = await fetch(`/api/jobs/${encodeURIComponent(id)}/chords`, {
+  const res = await fetchAnalyze(`/jobs/${encodeURIComponent(id)}/chords`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ segments }),
@@ -281,7 +285,7 @@ export async function getHealth(): Promise<Health> {
 }
 
 export async function createJobFromInbox(filename: string): Promise<AnalysisJob> {
-  const res = await fetch("/api/jobs/from-inbox", {
+  const res = await fetchAnalyze("/jobs/from-inbox", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ filename }),
@@ -307,7 +311,7 @@ export type CompareLibrary = {
 };
 
 export async function getCompareLibrary(): Promise<CompareLibrary> {
-  const res = await fetch("/api/compare-library", { cache: "no-store" });
+  const res = await fetchAnalyze("/compare-library");
   if (!res.ok) throw new Error(await readError(res));
   return res.json();
 }
@@ -317,7 +321,7 @@ export async function pinCompareRef(body: {
   name?: string | null;
   sourceJobId?: string | null;
 }): Promise<SavedCompareRef> {
-  const res = await fetch("/api/compare-library/refs", {
+  const res = await fetchAnalyze("/compare-library/refs", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -327,7 +331,7 @@ export async function pinCompareRef(body: {
 }
 
 export async function renameCompareRef(id: string, name: string): Promise<SavedCompareRef> {
-  const res = await fetch(`/api/compare-library/refs/${encodeURIComponent(id)}`, {
+  const res = await fetchAnalyze(`/compare-library/refs/${encodeURIComponent(id)}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ name }),
@@ -337,7 +341,7 @@ export async function renameCompareRef(id: string, name: string): Promise<SavedC
 }
 
 export async function deleteCompareRef(id: string): Promise<void> {
-  const res = await fetch(`/api/compare-library/refs/${encodeURIComponent(id)}`, { method: "DELETE" });
+  const res = await fetchAnalyze(`/compare-library/refs/${encodeURIComponent(id)}`, { method: "DELETE" });
   if (!res.ok) throw new Error(await readError(res));
 }
 
@@ -355,7 +359,7 @@ export type DrumPocketResult = {
 };
 
 export async function getDrumPocket(id: string): Promise<DrumPocketResult> {
-  const res = await fetch(`/api/jobs/${encodeURIComponent(id)}/drum-pocket`, { cache: "no-store" });
+  const res = await fetchAnalyze(`/jobs/${encodeURIComponent(id)}/drum-pocket`);
   if (!res.ok) throw new Error(await readError(res));
   return res.json();
 }
@@ -374,7 +378,7 @@ export async function askCoach(
     references?: CompareSnapshot[];
   },
 ): Promise<CoachReply> {
-  const res = await fetch(`/api/jobs/${encodeURIComponent(id)}/coach`, {
+  const res = await fetchAnalyze(`/jobs/${encodeURIComponent(id)}/coach`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -384,7 +388,7 @@ export async function askCoach(
 }
 
 export async function setCompareOn(jobId: string, refIds: string[]): Promise<CompareLibrary> {
-  const res = await fetch(`/api/compare-library/on/${encodeURIComponent(jobId)}`, {
+  const res = await fetchAnalyze(`/compare-library/on/${encodeURIComponent(jobId)}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ refIds }),

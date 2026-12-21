@@ -1,9 +1,14 @@
 import {
+  analyzePath,
+  audioUrl,
   loadJobsPayload,
   looksLikeHtml,
   mergeJobLibraries,
   normalizeJobsPayload,
+  originIsLoopback,
   pickJobsPayload,
+  shouldProxyJobs,
+  stemUrl,
 } from "./jobsPayload.ts";
 
 function assertEqual<T>(got: T, expected: T, label: string): void {
@@ -109,6 +114,65 @@ try {
   }
 }
 assertEqual(apiCalls, 1, "502 /api/jobs is not retried");
+
+assertEqual(originIsLoopback("http://localhost:5174"), true, "localhost is loopback");
+assertEqual(originIsLoopback("http://127.0.0.1:5174"), true, "127.0.0.1 is loopback");
+assertEqual(originIsLoopback("http://[::1]:5174"), true, "::1 is loopback");
+assertEqual(originIsLoopback("http://192.168.1.140:5174"), false, "LAN is not loopback");
+assertEqual(shouldProxyJobs("http://localhost:5174"), false, "localhost never proxies /api/jobs");
+assertEqual(shouldProxyJobs("http://192.168.1.140:5174"), true, "LAN may use Vite /api");
+assertEqual(
+  audioUrl("job_1dcd60240cc8", "http://localhost:5174"),
+  "http://127.0.0.1:8000/jobs/job_1dcd60240cc8/audio",
+  "localhost mix audio hits IPv4 8000, not /api",
+);
+assertEqual(audioUrl("job_1", "http://192.168.1.140:5174"), "/api/jobs/job_1/audio", "LAN mix audio uses /api");
+assertEqual(
+  stemUrl("job_28c4da863f62", "drums", "http://localhost:5174"),
+  "http://127.0.0.1:8000/jobs/job_28c4da863f62/stems/drums.wav",
+  "localhost stem WAV hits IPv4 8000, not leftover /api",
+);
+assertEqual(
+  stemUrl("job_1", "vocals", "http://192.168.1.140:5174"),
+  "/api/jobs/job_1/stems/vocals.wav",
+  "LAN stem WAV uses /api",
+);
+assertEqual(
+  analyzePath("/jobs/job_9d0615c48a69", "http://localhost:5174"),
+  "http://127.0.0.1:8000/jobs/job_9d0615c48a69",
+  "localhost Past Remove hits IPv4 8000, not leftover Vite DELETE /api",
+);
+assertEqual(
+  analyzePath("/jobs/job_1", "http://192.168.1.140:5174"),
+  "/api/jobs/job_1",
+  "LAN Past Remove uses /api",
+);
+
+const loopbackUrls: string[] = [];
+try {
+  await loadJobsPayload(
+    async (url) => {
+      loopbackUrls.push(String(url).split("?")[0]);
+      throw new Error("uvicorn fetch failed");
+    },
+    { attempts: 3, sleep: async () => undefined, delayMs: 0, origin: "http://localhost:5174" },
+  );
+  throw new Error("expected localhost poll to throw without /api/jobs");
+} catch (err) {
+  if (!(err instanceof Error) || !err.message.includes("not return JSON")) {
+    throw err;
+  }
+}
+assertEqual(
+  loopbackUrls.some((url) => url.includes("127.0.0.1:8000")),
+  true,
+  "localhost poll still hits 127.0.0.1:8000",
+);
+assertEqual(
+  loopbackUrls.some((url) => url === "/api/jobs" || url.endsWith("/api/jobs")),
+  false,
+  "localhost poll never GET /api/jobs even if 8000 fetch fails",
+);
 
 try {
   await loadJobsPayload(async () => htmlResponse.clone(), { attempts: 2, sleep: async () => undefined });

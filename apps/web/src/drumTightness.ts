@@ -1,5 +1,17 @@
 /** Full-scale travel vs the grid. 80 ms was too small to hear on a mix. */
 export const MAX_NUDGE_SEC = 0.25;
+
+/** GET /drum-pocket only when the mix (or drums stem) should already be on disk. */
+export function shouldFetchDrumPocket(job: {
+  analyses: {
+    tempo?: { status?: string } | null;
+    decode?: { status?: string } | null;
+    stems?: { status?: string } | null;
+  };
+}): boolean {
+  if (job.analyses.tempo?.status !== "complete") return false;
+  return job.analyses.decode?.status === "complete" || job.analyses.stems?.status === "complete";
+}
 export const GRAIN_FADE_SEC = 0.012;
 
 export type DrumOnset = {

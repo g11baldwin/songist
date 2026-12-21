@@ -253,3 +253,18 @@ def test_jobs_payload_lists_this_computer(tmp_path, monkeypatch) -> None:
     assert payload["thisComputer"] is True
     assert payload["dataPath"] == str(root)
     assert [row["id"] for row in payload["jobs"]] == ["job_new"]
+
+
+def test_delete_matching_jobs_removes_folder_without_analysis_json(tmp_path, monkeypatch) -> None:
+    """Past Remove still rmtree a mix folder if analysis.json is missing."""
+    root = tmp_path / "jobs"
+    folder = root / "job_orphan"
+    folder.mkdir(parents=True)
+    (folder / "original.wav").write_bytes(b"RIFF")
+    (folder / "stems").mkdir()
+    (folder / "stems" / "drums.wav").write_bytes(b"RIFF")
+    monkeypatch.setattr(jobs, "DATA_DIR", root)
+    monkeypatch.setattr("songist_analyze.jobs.DATA_DIR", root)
+    deleted = delete_matching_jobs("job_orphan")
+    assert deleted == ["job_orphan"]
+    assert not folder.exists()

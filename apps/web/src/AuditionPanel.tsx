@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { audioUrl, getDrumPocket, stemUrl, type DrumPocketResult } from "./api";
-import { formatTightness, nudgeChannel, planGrains } from "./drumTightness";
+import { formatTightness, nudgeChannel, planGrains, shouldFetchDrumPocket } from "./drumTightness";
 import type { AnalysisJob, StemName } from "./types";
 import { stemNamesOf } from "./types";
 
@@ -89,11 +89,12 @@ export default function AuditionPanel({ job, bpm }: Props) {
     return stemUrl(job.id, source);
   }, [job.id, source]);
 
-  useEffect(() => {
+  const ensureGraph = () => {
     const audio = audioRef.current;
-    if (!audio) return;
+    if (!audio) return null;
     if (!graphRef.current) graphRef.current = connectGraph(audio);
-  }, []);
+    return graphRef.current;
+  };
 
   useEffect(() => {
     const g = graphRef.current;
@@ -117,6 +118,11 @@ export default function AuditionPanel({ job, bpm }: Props) {
   }, [src]);
 
   useEffect(() => {
+    if (!shouldFetchDrumPocket(job)) {
+      setPocket(null);
+      setPocketError(null);
+      return;
+    }
     let cancelled = false;
     setPocketError(null);
     void getDrumPocket(job.id)
@@ -129,7 +135,7 @@ export default function AuditionPanel({ job, bpm }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [job.id]);
+  }, [job.id, job.analyses.tempo?.status, job.analyses.decode?.status, job.analyses.stems?.status]);
 
   const beatMs = bpm && bpm > 40 ? 60000 / bpm : null;
   const dotted8 = beatMs ? Math.round(beatMs * 0.75) : null;
@@ -177,7 +183,6 @@ export default function AuditionPanel({ job, bpm }: Props) {
 
   const toggle = async () => {
     const audio = audioRef.current;
-    const g = graphRef.current;
     if (!audio) return;
     if (playing) {
       audio.pause();
@@ -192,7 +197,8 @@ export default function AuditionPanel({ job, bpm }: Props) {
         setPlaying(true);
         return;
       }
-      await g?.ctx.resume();
+      const graph = ensureGraph();
+      await graph?.ctx.resume();
       await audio.play();
       setPlaying(true);
     } catch {
@@ -292,7 +298,7 @@ export default function AuditionPanel({ job, bpm }: Props) {
       <audio
         ref={audioRef}
         src={src}
-        preload="metadata"
+        preload="none"
         onEnded={() => setPlaying(false)}
         onPause={() => setPlaying(false)}
       />

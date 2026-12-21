@@ -4,6 +4,52 @@ import { uniqueJobSummaries } from "./jobLibrary.ts";
 /** uvicorn on this Mac (--host 127.0.0.1). Prefer this over Vite's /api proxy. */
 export const LOCAL_ANALYZE = "http://127.0.0.1:8000";
 
+/** Chrome `localhost` is often ::1; analyze JSON is always this IPv4 origin. */
+export function originIsLoopback(origin: string): boolean {
+  const raw = origin.trim();
+  if (!raw) return false;
+  try {
+    const host = (raw.includes("://") ? new URL(raw) : new URL(`http://${raw}`)).hostname;
+    return host === "localhost" || host === "127.0.0.1" || host === "[::1]" || host === "::1";
+  } catch {
+    return false;
+  }
+}
+
+export function pageOrigin(): string {
+  if (typeof globalThis.location?.origin === "string") return globalThis.location.origin;
+  return "";
+}
+
+/** LAN tabs may use Vite /api. Loopback Chrome must never GET /api/jobs (502 spam). */
+export function shouldProxyJobs(origin = pageOrigin()): boolean {
+  return !originIsLoopback(origin);
+}
+
+/** Loopback talks to uvicorn on IPv4 8000. LAN tabs still use Vite `/api`. */
+export function analyzeApiBase(origin = pageOrigin()): string {
+  return originIsLoopback(origin) ? LOCAL_ANALYZE : "/api";
+}
+
+export function analyzePath(path: string, origin = pageOrigin()): string {
+  const suffix = path.startsWith("/") ? path : `/${path}`;
+  return `${analyzeApiBase(origin)}${suffix}`;
+}
+
+/** Mix <audio> on localhost talks to IPv4 8000 (leftover Vite `/api` 404s). */
+export function audioUrl(id: string, origin = pageOrigin()): string {
+  return analyzePath(`/jobs/${id}/audio`, origin);
+}
+
+/**
+ * Stem WAVs on localhost also talk to 8000. Leftover Vite `/api` either 404s
+ * or stops after the first buffer (~8s CORS, ~20s without Range).
+ * `crossOrigin` stays off so Safari does not CORS-fetch the WAV.
+ */
+export function stemUrl(id: string, name: string, origin = pageOrigin()): string {
+  return analyzePath(`/jobs/${id}/stems/${name}.wav`, origin);
+}
+
 function asJobSummary(row: unknown): JobSummary | null {
   if (!row || typeof row !== "object") return null;
   const rec = row as Record<string, unknown>;
@@ -127,13 +173,14 @@ export async function loadJobsPayload(
     attempts?: number;
     delayMs?: number;
     sleep?: (ms: number) => Promise<void>;
+    origin?: string;
   },
 ): Promise<JobLibrary> {
   const attempts = Math.max(1, options?.attempts ?? 3);
   const delayMs = options?.delayMs ?? 120;
   const sleep = options?.sleep ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)));
   let lastError: Error | null = null;
-  let useProxy = true;
+  let useProxy = shouldProxyJobs(options?.origin ?? pageOrigin());
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     try {
       const loaded = await loadJobsPayloadOnce(fetchFn, attempt > 0, useProxy);

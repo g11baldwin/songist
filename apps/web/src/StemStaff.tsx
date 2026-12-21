@@ -204,9 +204,11 @@ function KeySignature({ fifths, clef, x }: { fifths: number; clef: Clef; x: numb
         : trebleFlatSteps;
   return (
     <g>
-      {sig.pcs.map((_, i) =>
-        accidentalMark(sig.kind, x + i * 8, yAtStep(steps[i], clef)),
-      )}
+      {sig.pcs.map((_, i) => (
+        <g key={`ks-${sig.kind}-${i}`}>
+          {accidentalMark(sig.kind, x + i * 8, yAtStep(steps[i], clef))}
+        </g>
+      ))}
     </g>
   );
 }

@@ -1,11 +1,17 @@
+import dns from "node:dns";
 import http from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
+import { filterAnalyzeProxyHeaders } from "./src/analyzeProxyHeaders";
+
+dns.setDefaultResultOrder("ipv4first");
 
 /** uvicorn in run-api.sh binds --host 127.0.0.1 (IPv4 only), not ::1. */
 const ANALYZE_HOST = "127.0.0.1";
 const ANALYZE_PORT = 8000;
+const BOOT_ID = String(Date.now());
+const IPV4_AGENT = new http.Agent({ family: 4, keepAlive: true });
 
 type ConnectNext = (err?: unknown) => void;
 
@@ -24,19 +30,25 @@ function analyzeIpv4Proxy(): Plugin {
       return;
     }
     const path = incoming.replace(/^\/api/, "") || "/";
-    const headers: http.OutgoingHttpHeaders = { ...req.headers, host: `${ANALYZE_HOST}:${ANALYZE_PORT}` };
-    delete headers.connection;
+    const headers: http.OutgoingHttpHeaders = {
+      ...filterAnalyzeProxyHeaders(req.headers),
+      host: `${ANALYZE_HOST}:${ANALYZE_PORT}`,
+    };
     const proxyReq = http.request(
       {
+        agent: IPV4_AGENT,
         hostname: ANALYZE_HOST,
         port: ANALYZE_PORT,
         family: 4,
+        lookup: (_host, _opts, cb) => {
+          cb(null, ANALYZE_HOST, 4);
+        },
         method: req.method,
         path,
         headers,
       },
       (proxyRes) => {
-        res.writeHead(proxyRes.statusCode ?? 502, proxyRes.headers);
+        res.writeHead(proxyRes.statusCode ?? 502, filterAnalyzeProxyHeaders(proxyRes.headers));
         proxyRes.pipe(res);
       },
     );
@@ -64,8 +76,18 @@ function analyzeIpv4Proxy(): Plugin {
   };
 }
 
+/** New Vite boot → new module URL so Chrome cannot keep a stale jobsPayload. */
+function htmlCacheBust(): Plugin {
+  return {
+    name: "songist-html-cache-bust",
+    transformIndexHtml(html) {
+      return html.replace("/src/main.tsx?v=direct-8000", `/src/main.tsx?v=direct-8000-${BOOT_ID}`);
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), analyzeIpv4Proxy()],
+  plugins: [react(), htmlCacheBust(), analyzeIpv4Proxy()],
   server: {
     // 5174: Cursor/Try Live often already owns 5173 on Gary's Mac.
     host: true,
@@ -73,7 +95,8 @@ export default defineConfig({
     strictPort: true,
     allowedHosts: true,
     headers: {
-      "Cache-Control": "no-store",
+      "Cache-Control": "no-store, no-cache, must-revalidate",
+      Pragma: "no-cache",
     },
   },
   preview: {
