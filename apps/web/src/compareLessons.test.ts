@@ -63,7 +63,7 @@ const vsGenre = compareLessons(yours, [], "pop");
 const genreBy = Object.fromEntries(vsGenre.map((a) => [a.id, a]));
 assert(genreBy.how.title.toLowerCase().includes("hit") || genreBy.how.verdict.toLowerCase().includes("save"), "empty refs explain how to compare");
 assert(genreBy.tempo.detail.includes("95") && genreBy.tempo.detail.includes("128"), "pop BPM envelope");
-assert(genreBy.how.detail.includes("does not include"), "no bundled catalog");
+assert(genreBy.how.detail.toLowerCase().includes("specific song") || genreBy.how.detail.toLowerCase().includes("you choose"), "choose a specific song, not a catalog");
 
 const fakeJob = {
   id: "job_snap",

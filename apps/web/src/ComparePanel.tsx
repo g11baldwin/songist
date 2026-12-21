@@ -58,11 +58,14 @@ export default function ComparePanel({ job, libraryJobs, health, onError, onLibr
   const [onIds, setOnIds] = useState<string[]>([]);
   const [draftNames, setDraftNames] = useState<Record<string, string>>({});
   const [loadingId, setLoadingId] = useState<string | null>(null);
+  const [showTypical, setShowTypical] = useState(false);
+  const [openDetail, setOpenDetail] = useState<"instrumentation" | "melody" | "chords" | null>(null);
   const yours = useMemo(() => snapshotFromJob(job), [job]);
-  const activeRefs = useMemo(
-    () => saved.refs.filter((row) => onIds.includes(row.id) && row.sourceJobId !== job.id).map(columnFromSaved),
-    [saved.refs, onIds, job.id],
-  );
+  const activeRefs = useMemo(() => {
+    const rows = saved.refs.filter((row) => onIds.includes(row.id) && row.sourceJobId !== job.id);
+    return rows.slice(0, 1).map(columnFromSaved);
+  }, [saved.refs, onIds, job.id]);
+  const chosen = activeRefs[0] ?? null;
   const lessons = useMemo(() => compareLessons(yours, activeRefs, genre), [yours, activeRefs, genre]);
   const pinnedSourceIds = useMemo(
     () => new Set(saved.refs.map((row) => row.sourceJobId).filter((id): id is string => Boolean(id))),
@@ -114,7 +117,7 @@ export default function ComparePanel({ job, libraryJobs, health, onError, onLibr
   const toggleSaved = async (id: string) => {
     const row = saved.refs.find((item) => item.id === id);
     if (!row || row.sourceJobId === job.id) return;
-    const next = onIds.includes(id) ? onIds.filter((item) => item !== id) : [...onIds, id];
+    const next = onIds.includes(id) ? [] : [id];
     setOnIds(next);
     setLoadingId(id);
     onError(null);
@@ -138,10 +141,7 @@ export default function ComparePanel({ job, libraryJobs, health, onError, onLibr
     const next = await getCompareLibrary();
     applyLibrary(next, job.id);
     if (turnOn && analysis.id !== job.id) {
-      const ids = next.onFor[job.id] ?? [];
-      if (!ids.includes(row.id)) {
-        await persistOn([...ids, row.id]);
-      }
+      await persistOn([row.id]);
     }
     return row;
   };
@@ -239,10 +239,9 @@ export default function ComparePanel({ job, libraryJobs, health, onError, onLibr
         <p className="mix-kicker">Assistance · not a hit-score</p>
       </div>
       <p className="hint">
-        Songist does not include Billboard or Spotify recordings. Save a widely heard record you have
-        as a file — this computer keeps the numbers (tempo, key, loudness, stereo, chords), not a
-        second copy of the audio, in the local data folder. Genre chips are typical commercial
-        ranges — they do not name a chart hit.
+        Start here with tempo, key, and loudness, then pick <strong>one song</strong> you have as a
+        file — not a generic commercial average. The table expands to instrumentation and top-line
+        melody when that mix is On. This computer keeps the numbers, not a second copy of the audio.
       </p>
 
       <div className="compare-toolbar">
@@ -257,6 +256,13 @@ export default function ComparePanel({ job, libraryJobs, health, onError, onLibr
           </select>
         </label>
         <div className="compare-refs">
+          <button
+            type="button"
+            className={showTypical ? "chip on" : "chip"}
+            onClick={() => setShowTypical((on) => !on)}
+          >
+            Typical range
+          </button>
           <button
             type="button"
             className="chip"
@@ -290,8 +296,8 @@ export default function ComparePanel({ job, libraryJobs, health, onError, onLibr
         <h4>Saved on this computer</h4>
         {saved.refs.length === 0 ? (
           <p className="hint">
-            Nothing pinned yet. Open a commercial mix you have, or save this song so later mixes can
-            compare against it.
+            Nothing pinned yet. Open the specific song you want to compare against, or save this mix
+            so later songs can use it as the reference.
           </p>
         ) : (
           <ul className="compare-saved-list">
@@ -367,7 +373,7 @@ export default function ComparePanel({ job, libraryJobs, health, onError, onLibr
               {columns.map((col) => (
                 <th key={col.jobId}>{col.jobId === yours.jobId ? "Yours" : displayName(col)}</th>
               ))}
-              <th>Typical {genre === "unspecified" ? "commercial" : genre}</th>
+              {showTypical ? <th>Typical {genre === "unspecified" ? "range" : genre}</th> : null}
             </tr>
           </thead>
           <tbody>
@@ -376,25 +382,29 @@ export default function ComparePanel({ job, libraryJobs, health, onError, onLibr
               {columns.map((col) => (
                 <td key={col.jobId}>{fmtNum(col.bpm, 1, " BPM")}</td>
               ))}
-              <td>
-                {envelope.bpm[0]}–{envelope.bpm[1]} BPM
-              </td>
+              {showTypical ? (
+                <td>
+                  {envelope.bpm[0]}–{envelope.bpm[1]} BPM
+                </td>
+              ) : null}
             </tr>
             <tr>
               <td>Key</td>
               {columns.map((col) => (
                 <td key={col.jobId}>{keyLabel(col)}</td>
               ))}
-              <td>—</td>
+              {showTypical ? <td>—</td> : null}
             </tr>
             <tr>
               <td>Loudness</td>
               {columns.map((col) => (
                 <td key={col.jobId}>{fmtNum(col.lufs, 1, " LUFS")}</td>
               ))}
-              <td>
-                {envelope.lufs[0]} to {envelope.lufs[1]} LUFS
-              </td>
+              {showTypical ? (
+                <td>
+                  {envelope.lufs[0]} to {envelope.lufs[1]} LUFS
+                </td>
+              ) : null}
             </tr>
             <tr>
               <td>Width / phase</td>
@@ -403,25 +413,75 @@ export default function ComparePanel({ job, libraryJobs, health, onError, onLibr
                   {pct(col.width)} side · {fmtNum(col.phase, 2)}
                 </td>
               ))}
-              <td>Small side, high phase</td>
+              {showTypical ? <td>Small side, high phase</td> : null}
             </tr>
             <tr>
               <td>Chords</td>
               {columns.map((col) => (
                 <td key={col.jobId}>{col.chordLabels.slice(0, 6).join(" · ") || "—"}</td>
               ))}
-              <td>Triads; 7 / m7 when the record uses them</td>
+              {showTypical ? <td>Triads; 7 / m7 when the record uses them</td> : null}
             </tr>
             <tr>
               <td>Sung lines</td>
               {columns.map((col) => (
                 <td key={col.jobId}>{col.lyricLines == null ? "—" : String(col.lyricLines)}</td>
               ))}
-              <td>Not a story score</td>
+              {showTypical ? <td>Not a story score</td> : null}
             </tr>
           </tbody>
         </table>
       </div>
+
+      <div className="compare-expand" role="group" aria-label="Compare details">
+        <button
+          type="button"
+          className={openDetail === "instrumentation" ? "chip on" : "chip"}
+          onClick={() => setOpenDetail((cur) => (cur === "instrumentation" ? null : "instrumentation"))}
+        >
+          Instrumentation
+        </button>
+        <button
+          type="button"
+          className={openDetail === "melody" ? "chip on" : "chip"}
+          onClick={() => setOpenDetail((cur) => (cur === "melody" ? null : "melody"))}
+        >
+          Top line
+        </button>
+        <button
+          type="button"
+          className={openDetail === "chords" ? "chip on" : "chip"}
+          onClick={() => setOpenDetail((cur) => (cur === "chords" ? null : "chords"))}
+        >
+          Chord sequence
+        </button>
+      </div>
+      {openDetail === "instrumentation" ? (
+        <p className="hint">
+          Yours: {yours.stemsPresent.filter((s) => s.present).map((s) => s.id).join(", ") || "none"}
+          {chosen
+            ? ` · ${displayName(chosen)}: ${chosen.stemsPresent.filter((s) => s.present).map((s) => s.id).join(", ") || "none"}`
+            : " · turn a saved song On to compare arrangement"}
+        </p>
+      ) : null}
+      {openDetail === "melody" ? (
+        <p className="hint">
+          {yours.melody
+            ? `Yours ${yours.melody.stem}: ${yours.melody.noteCount} notes, ${yours.melody.midiHigh - yours.melody.midiLow} semitones`
+            : "Calculate tab on this mix to capture the top line"}
+          {chosen?.melody
+            ? ` · ${displayName(chosen)} ${chosen.melody.stem}: ${chosen.melody.noteCount} notes, ${chosen.melody.midiHigh - chosen.melody.midiLow} semitones`
+            : chosen
+              ? ` · ${displayName(chosen)} has no tab yet — open that job and calculate tab, then update the saved numbers`
+              : ""}
+        </p>
+      ) : null}
+      {openDetail === "chords" ? (
+        <p className="hint">
+          Yours: {yours.chordLabels.join(" · ") || "—"}
+          {chosen ? ` · ${displayName(chosen)}: ${chosen.chordLabels.join(" · ") || "—"}` : ""}
+        </p>
+      ) : null}
 
       <div className="mix-attrs">
         <h4>What this suggests</h4>

@@ -87,6 +87,21 @@ def test_build_messages_include_user_lines_not_hit_sheet() -> None:
     assert any(item["role"] == "user" for item in messages)
 
 
+def test_build_messages_critique_mode_asks_why() -> None:
+    messages = coach.build_messages(
+        {"filename": "mine.wav", "bpm": 90, "melody": {"stem": "vocals", "noteCount": 12, "midiLow": 60, "midiHigh": 72}},
+        [{"startSec": 0.2, "text": "only my line"}],
+        "pop",
+        [],
+        [{"role": "user", "content": "Critique this mix"}],
+        "critique",
+    )
+    blob = "\n".join(item["content"] for item in messages)
+    assert "WHY" in blob or "why" in blob
+    assert "Rhythm section" in blob
+    assert "melody" in blob.lower()
+
+
 def test_complete_chat_uses_injected_fetch(monkeypatch) -> None:
     monkeypatch.setenv("SONGIST_LLM_API_KEY", "sk-test")
 

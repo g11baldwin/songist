@@ -387,6 +387,7 @@ export async function askCoach(
     messages: { role: "user" | "assistant"; content: string }[];
     genre?: string | null;
     references?: CompareSnapshot[];
+    mode?: "chat" | "critique" | "suggest" | null;
   },
 ): Promise<CoachReply> {
   const res = await fetchAnalyze(`/jobs/${encodeURIComponent(id)}/coach`, {

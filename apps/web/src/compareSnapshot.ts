@@ -50,6 +50,7 @@ export type CompareSnapshot = {
   stemsPresent: { id: string; present: boolean; pan: number | null }[];
   lyricLines: number | null;
   vocalPresent: boolean | null;
+  melody?: { stem: string; noteCount: number; midiLow: number; midiHigh: number } | null;
 };
 
 export function snapshotFromJob(job: AnalysisJob): CompareSnapshot {
@@ -65,6 +66,24 @@ export function snapshotFromJob(job: AnalysisJob): CompareSnapshot {
   const present = job.analyses.instrumentation?.payload?.present ?? [];
   const lines = job.analyses.lyrics?.payload?.lines;
   const vocals = job.analyses.vocals?.payload;
+  const tabs = job.analyses.tabs?.payload?.stems;
+  const melodyStem = tabs?.vocals?.notes?.length
+    ? tabs.vocals
+    : tabs?.guitar?.notes?.length
+      ? tabs.guitar
+      : tabs?.other?.notes?.length
+        ? tabs.other
+        : null;
+  const midis = melodyStem?.notes?.map((note) => note.midi) ?? [];
+  const melody =
+    melodyStem && midis.length
+      ? {
+          stem: melodyStem.stem,
+          noteCount: midis.length,
+          midiLow: Math.min(...midis),
+          midiHigh: Math.max(...midis),
+        }
+      : null;
   return {
     jobId: job.id,
     filename: job.audio.filename,
@@ -87,6 +106,7 @@ export function snapshotFromJob(job: AnalysisJob): CompareSnapshot {
     })),
     lyricLines: lines ? lines.filter((line) => line.text.trim()).length : null,
     vocalPresent: vocals ? vocals.present : null,
+    melody,
   };
 }
 

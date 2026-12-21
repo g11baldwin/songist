@@ -157,6 +157,7 @@ class CoachBody(BaseModel):
     messages: list[CoachTurn] = []
     genre: str | None = None
     references: list[dict[str, Any]] = []
+    mode: str | None = None
 
 
 class LyricLineEdit(BaseModel):
@@ -542,6 +543,7 @@ def post_coach(job_id: str, body: CoachBody) -> dict:
             body.genre,
             list(body.references or []),
             history,
+            body.mode,
         )
         reply = coach_mod.complete_chat(messages)
     except HTTPException:

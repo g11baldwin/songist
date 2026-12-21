@@ -55,6 +55,7 @@ import {
 import FreqView from "./FreqView";
 import MixViewer from "./MixViewer";
 import ComparePanel from "./ComparePanel";
+import TabSheet from "./TabSheet";
 import AuditionPanel from "./AuditionPanel";
 import { clampPan } from "./freqZoom";
 import { tempoHalfWidth, tempoRangeLabel } from "./tempoRange";
@@ -1305,6 +1306,29 @@ export default function App() {
             setGraphStems([]);
             setFollowPlayGraph(false);
           }}
+        />
+      )}
+
+      {showSong && job && ready && (
+        <TabSheet
+          title={job.audio.filename}
+          durationSec={durationSec}
+          bpm={tempo?.payload?.bpm ?? null}
+          beatTimesSec={tempo?.payload?.beatTimesSec ?? []}
+          concertKey={key?.payload ?? job.analyses.chords?.payload?.keyHint ?? null}
+          chords={rawChordSegments ?? []}
+          lyrics={job.analyses.lyrics?.payload?.lines ?? []}
+          vocalNotes={job.analyses.tabs?.payload?.stems?.vocals?.notes}
+          guitarNotes={
+            job.analyses.tabs?.payload?.stems?.guitar?.notes ??
+            job.analyses.tabs?.payload?.stems?.other?.notes
+          }
+          guitarStrings={
+            job.analyses.tabs?.payload?.stems?.guitar?.strings ??
+            job.analyses.tabs?.payload?.stems?.other?.strings
+          }
+          currentTime={currentTime}
+          onSeek={seekTo}
         />
       )}
 
