@@ -76,8 +76,15 @@ def delete_matching_jobs(job_id: str) -> list[str]:
         return []
     from .library import matching_job_dir_names
 
+    names = matching_job_dir_names(job_id)
+    if job_id not in names:
+        names = [job_id, *names]
     deleted: list[str] = []
-    for name in matching_job_dir_names(job_id):
+    seen: set[str] = set()
+    for name in names:
+        if name in seen:
+            continue
+        seen.add(name)
         if delete_job(name):
             deleted.append(name)
     return deleted

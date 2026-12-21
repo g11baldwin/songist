@@ -26,10 +26,28 @@ export function shouldProxyJobs(origin = pageOrigin()): boolean {
   return !originIsLoopback(origin);
 }
 
-/** Mix <audio> on localhost talks to IPv4 8000. Stem WAVs stay same-origin `/api`. */
+/** Loopback talks to uvicorn on IPv4 8000. LAN tabs still use Vite `/api`. */
+export function analyzeApiBase(origin = pageOrigin()): string {
+  return originIsLoopback(origin) ? LOCAL_ANALYZE : "/api";
+}
+
+export function analyzePath(path: string, origin = pageOrigin()): string {
+  const suffix = path.startsWith("/") ? path : `/${path}`;
+  return `${analyzeApiBase(origin)}${suffix}`;
+}
+
+/** Mix <audio> on localhost talks to IPv4 8000 (leftover Vite `/api` 404s). */
 export function audioUrl(id: string, origin = pageOrigin()): string {
-  const base = originIsLoopback(origin) ? LOCAL_ANALYZE : "/api";
-  return `${base}/jobs/${id}/audio`;
+  return analyzePath(`/jobs/${id}/audio`, origin);
+}
+
+/**
+ * Stem WAVs on localhost also talk to 8000. Leftover Vite `/api` either 404s
+ * or stops after the first buffer (~8s CORS, ~20s without Range).
+ * `crossOrigin` stays off so Safari does not CORS-fetch the WAV.
+ */
+export function stemUrl(id: string, name: string, origin = pageOrigin()): string {
+  return analyzePath(`/jobs/${id}/stems/${name}.wav`, origin);
 }
 
 function asJobSummary(row: unknown): JobSummary | null {

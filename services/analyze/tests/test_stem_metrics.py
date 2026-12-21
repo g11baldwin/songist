@@ -90,6 +90,17 @@ def test_match_stem_length_rejects_one_htdemucs_chunk() -> None:
         raise AssertionError("expected short stem to fail")
 
 
+def test_match_stem_length_rejects_twenty_second_partial() -> None:
+    sr = 44100
+    chunk = np.ones((sr * 20, 2), dtype=np.float32)
+    try:
+        match_stem_length(chunk, sr * 83, sr)
+    except RuntimeError as exc:
+        assert "20.0s" in str(exc) or "transformer chunk" in str(exc)
+    else:
+        raise AssertionError("expected 20s stem vs full mix to fail")
+
+
 def test_match_stem_length_trims_overrun() -> None:
     sr = 44100
     audio = np.ones((sr * 10 + 50, 2), dtype=np.float32)

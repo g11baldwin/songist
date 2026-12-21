@@ -1,4 +1,5 @@
 import {
+  analyzePath,
   audioUrl,
   loadJobsPayload,
   looksLikeHtml,
@@ -7,6 +8,7 @@ import {
   originIsLoopback,
   pickJobsPayload,
   shouldProxyJobs,
+  stemUrl,
 } from "./jobsPayload.ts";
 
 function assertEqual<T>(got: T, expected: T, label: string): void {
@@ -125,6 +127,26 @@ assertEqual(
   "localhost mix audio hits IPv4 8000, not /api",
 );
 assertEqual(audioUrl("job_1", "http://192.168.1.140:5174"), "/api/jobs/job_1/audio", "LAN mix audio uses /api");
+assertEqual(
+  stemUrl("job_28c4da863f62", "drums", "http://localhost:5174"),
+  "http://127.0.0.1:8000/jobs/job_28c4da863f62/stems/drums.wav",
+  "localhost stem WAV hits IPv4 8000, not leftover /api",
+);
+assertEqual(
+  stemUrl("job_1", "vocals", "http://192.168.1.140:5174"),
+  "/api/jobs/job_1/stems/vocals.wav",
+  "LAN stem WAV uses /api",
+);
+assertEqual(
+  analyzePath("/jobs/job_9d0615c48a69", "http://localhost:5174"),
+  "http://127.0.0.1:8000/jobs/job_9d0615c48a69",
+  "localhost Past Remove hits IPv4 8000, not leftover Vite DELETE /api",
+);
+assertEqual(
+  analyzePath("/jobs/job_1", "http://192.168.1.140:5174"),
+  "/api/jobs/job_1",
+  "LAN Past Remove uses /api",
+);
 
 const loopbackUrls: string[] = [];
 try {
