@@ -1272,9 +1272,15 @@ input {
 
 .grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
   margin-top: 12px;
+}
+
+.stats {
+  gap: 8px;
+  margin-top: 8px;
+  align-items: start;
 }
 
 .card {
@@ -1283,6 +1289,56 @@ input {
   border-radius: 14px;
   padding: 14px 16px 16px;
   min-height: 148px;
+}
+
+.stats .card {
+  position: relative;
+  min-height: 0;
+  padding: 8px 10px 9px;
+  border-radius: 10px;
+  overflow: visible;
+}
+
+.stat-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.stat-help {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  padding: 0;
+  cursor: pointer;
+}
+
+.stat-help:hover,
+.stat-help[aria-expanded="true"] {
+  color: var(--brass);
+  border-color: var(--brass);
+}
+
+.stat-help-copy {
+  position: absolute;
+  z-index: 8;
+  top: calc(100% + 6px);
+  left: 0;
+  width: min(420px, calc(200% + 8px));
+  margin: 0;
+  padding: 8px 10px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
 }
 
 .card h3 {
@@ -1299,6 +1355,17 @@ input {
   font-family: var(--mono);
   font-size: 28px;
   letter-spacing: -0.04em;
+}
+
+.stats .value {
+  margin: 2px 0 0;
+  font-size: 22px;
+}
+
+.stats .hint,
+.stats .warn {
+  margin: 2px 0 0;
+  font-size: 11px;
 }
 
 .value small {
@@ -1325,6 +1392,12 @@ input {
   gap: 6px;
   height: 72px;
   margin-top: 12px;
+}
+
+.stats .bands {
+  height: 40px;
+  margin-top: 6px;
+  gap: 4px;
 }
 
 .band {

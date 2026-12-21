@@ -57,6 +57,7 @@ import MixViewer from "./MixViewer";
 import ComparePanel from "./ComparePanel";
 import AuditionPanel from "./AuditionPanel";
 import { clampPan } from "./freqZoom";
+import { tempoHalfWidth, tempoRangeLabel } from "./tempoRange";
 import {
   forgetLastJob,
   isMissingJobError,
@@ -172,6 +173,7 @@ export default function App() {
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState(0);
   const [restoring, setRestoring] = useState(() => Boolean(resolveRestoreJobId()));
+  const [freqHelp, setFreqHelp] = useState(false);
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
   const [removingId, setRemovingId] = useState<string | null>(null);
   const discardJobRef = useRef(false);
@@ -689,6 +691,16 @@ export default function App() {
   }, []);
 
   const tempo = job?.analyses.tempo;
+  const tempoBpm = tempo?.payload?.bpm;
+  const tempoHalf =
+    tempoBpm != null
+      ? tempoHalfWidth({
+          bpm: tempoBpm,
+          confidence: tempo?.confidence,
+          tempoStd: tempo?.payload?.tempoStd,
+        })
+      : 0;
+  const tempoRange = tempoBpm != null ? tempoRangeLabel(tempoBpm, tempoHalf) : "";
   const key = job?.analyses.key;
   const stereo = job?.analyses.stereo;
   const loudness = job?.analyses.loudness;
@@ -1079,15 +1091,26 @@ export default function App() {
       <audio ref={audioRef} preload="metadata" />
 
       {showSong && job && (
-        <div className="grid">
+        <div className="grid stats">
           <article className="card">
-            <h3>
-              {view.mode === "stack"
-                ? `Frequency · ${view.stems.join(" + ")}`
-                : meterStem
-                  ? `Frequency · ${meterStem}`
-                  : "Frequency"}
-            </h3>
+            <div className="stat-head">
+              <h3>
+                {view.mode === "stack"
+                  ? `Frequency · ${view.stems.join(" + ")}`
+                  : meterStem
+                    ? `Frequency · ${meterStem}`
+                    : "Frequency"}
+              </h3>
+              <button
+                type="button"
+                className="stat-help"
+                aria-label="About frequency"
+                aria-expanded={freqHelp}
+                onClick={() => setFreqHelp((on) => !on)}
+              >
+                ?
+              </button>
+            </div>
             <div className="bands">
               {(freqView?.bands ?? []).map((band) => {
                 const db = bandAtTime(band, freqView?.timeHopSec ?? 0.1, currentTime);
@@ -1101,32 +1124,29 @@ export default function App() {
                 );
               })}
             </div>
-            <p className="hint">
-              {view.mode === "stack"
-                ? `Stacked spectrograms of ${view.stems.join(", ")}. 3D waterfall: Hz left–right, time recedes, amplitude up.`
-                : meterStem
-                  ? `Waterfall of the ${meterStem} stem. Hz left–right, time into the distance, amplitude up.`
-                  : "3D waterfall: frequency left–right, time recedes, amplitude is peak height. Hz chips crop the floor — 1 kHz spreads bass and low mids across it. FFT 2k–16k changes bin size on the view that’s showing; 1 kHz + 8k is the finest bass detail. Window is the visible time range, Song is the full mix."}
-            </p>
+            {freqHelp ? (
+              <p className="hint stat-help-copy">
+                {view.mode === "stack"
+                  ? `Stacked spectrograms of ${view.stems.join(", ")}. 3D waterfall: Hz left–right, time recedes, amplitude up.`
+                  : meterStem
+                    ? `Waterfall of the ${meterStem} stem. Hz left–right, time into the distance, amplitude up.`
+                    : "3D waterfall: frequency left–right, time recedes, amplitude is peak height. Hz chips crop the floor — 1 kHz spreads bass and low mids across it. FFT 2k–16k changes bin size on the view that’s showing; 1 kHz + 8k is the finest bass detail. Window is the visible time range, Song is the full mix."}
+              </p>
+            ) : null}
           </article>
 
           <article className="card">
             <h3>Tempo</h3>
             <div className="value">
-              {tempo?.payload?.bpm ?? "—"}
+              {tempoBpm ?? "—"}
               <small>BPM</small>
             </div>
-            <p className="hint">
-              {tempo?.payload?.source === "drums" ? "From the drums stem · " : "From the mix · "}
-              confidence {pct(tempo?.confidence)}
-            </p>
-            {tempo?.payload && !tempo.payload.constant && (
-              <p className="warn">Unstable tempo — showing a single BPM anyway.</p>
-            )}
-            {!!tempo?.payload?.octaveCandidates.length && (
-              <p className="hint">
-                2×/0.5× candidates: {tempo.payload.octaveCandidates.map((n) => `${n}`).join(" · ")}
+            {tempoRange ? (
+              <p className={`hint${tempo?.payload && !tempo.payload.constant ? " warn" : ""}`}>
+                {tempoRange}
               </p>
+            ) : (
+              <p className="hint">—</p>
             )}
           </article>
 
@@ -1135,12 +1155,12 @@ export default function App() {
             <div className="value">
               {key?.payload ? `${key.payload.key} ${key.payload.scale}` : "—"}
             </div>
-            <p className="hint">Confidence {pct(key?.confidence)} · estimate, not a guarantee</p>
-            {key?.payload?.alternate && (
-              <p className="hint">
-                Relative: {key.payload.alternate.key} {key.payload.alternate.scale}
-              </p>
-            )}
+            <p className="hint">
+              {pct(key?.confidence)}
+              {key?.payload?.alternate
+                ? ` · ${key.payload.alternate.key} ${key.payload.alternate.scale}`
+                : ""}
+            </p>
           </article>
 
           <article className="card">
@@ -1150,7 +1170,7 @@ export default function App() {
               <small>LUFS</small>
             </div>
             <p className="hint">
-              True peak {loudness?.payload?.truePeakDbtp ?? "—"} dBTP · ITU-R BS.1770
+              {loudness?.payload?.truePeakDbtp ?? "—"} dBTP
             </p>
           </article>
         </div>
