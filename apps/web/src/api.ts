@@ -1,17 +1,20 @@
 import { JobNotFoundError } from "./lastJob";
 import {
+  analyzeFetchUrls,
   analyzePath,
   audioUrl,
+  deleteJobRequest,
   loadJobsPayload,
   looksLikeHtml,
   LOCAL_ANALYZE,
-  shouldProxyJobs,
+  stemPlaySrc,
   stemUrl,
+  STEM_AUDIO_CROSS_ORIGIN,
 } from "./jobsPayload";
 import type { CompareSnapshot } from "./compareSnapshot";
 import type { AnalysisJob, ChordSegment } from "./types";
 
-export { audioUrl, LOCAL_ANALYZE, stemUrl };
+export { audioUrl, LOCAL_ANALYZE, stemPlaySrc, stemUrl, STEM_AUDIO_CROSS_ORIGIN };
 
 function isJsonResponse(res: Response): boolean {
   return (res.headers.get("content-type") || "").includes("json");
@@ -25,9 +28,7 @@ function jsonHeaders(init?: RequestInit): Headers {
 
 async function fetchAnalyze(path: string, init?: RequestInit): Promise<Response> {
   const opts: RequestInit = { cache: "no-store", ...init, headers: jsonHeaders(init) };
-  const urls = shouldProxyJobs()
-    ? [`${LOCAL_ANALYZE}${path}`, `/api${path}`]
-    : [`${LOCAL_ANALYZE}${path}`];
+  const urls = analyzeFetchUrls(path);
   let fallback: Response | null = null;
   for (const url of urls) {
     try {
@@ -140,7 +141,8 @@ export type DeleteJobResult = {
 
 export async function deleteJob(id: string): Promise<DeleteJobResult> {
   // Loopback must DELETE 127.0.0.1:8000. Leftover Vite `/api/jobs/...` 404s (Past list already uses 8000).
-  const res = await fetchAnalyze(`/jobs/${encodeURIComponent(id)}`, { method: "DELETE" });
+  const req = deleteJobRequest(id);
+  const res = await fetchAnalyze(`/jobs/${encodeURIComponent(id)}`, { method: req.method });
   if (res.status === 404) throw new JobNotFoundError(id);
   if (!res.ok) throw new Error(await readError(res));
   try {

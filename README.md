@@ -101,11 +101,15 @@ cd services/analyze
 .venv/bin/python scripts/make_fixture.py
 ```
 
-Stem metrics (no Demucs) from `services/analyze`:
+Tests (fast, no Demucs). GitHub Actions runs these on every pull request and on `main`:
 
 ```bash
-PYTHONPATH=. .venv/bin/python -m pytest tests/test_inbox.py tests/test_jobs.py tests/test_library.py tests/test_compare_library.py tests/test_stem_metrics.py tests/test_other_labels.py tests/test_chords.py tests/test_chord_edit.py tests/test_tab.py tests/test_tempo.py tests/test_lyrics.py tests/test_whisper_weights.py tests/test_stems_runtime.py tests/test_drum_pocket.py tests/test_coach.py
+cd apps/web && npm test && npx tsc -b
+cd services/analyze && .venv/bin/pip install -r requirements-dev.txt
+PYTHONPATH=. .venv/bin/python -m pytest tests -q
 ```
+
+The `tests` check on the Tests workflow fails if either job fails. Mark that check required on `main` so a red run cannot merge.
 
 ## Out of this slice
 

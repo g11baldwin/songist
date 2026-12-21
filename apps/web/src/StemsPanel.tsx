@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
-import { skipStems, startStemTab, startStems, stemUrl, type Health } from "./api";
+import { skipStems, startStemTab, startStems, stemPlaySrc, type Health } from "./api";
 import { applyPlaySpeed, mediaDurationSec, wirePlaySpeed, type PlaySpeed } from "./playbackSpeed";
 import StemTab from "./StemTab";
 import { readStemNotation, rememberStemNotation, type StemNotationMode } from "./stemNotation";
@@ -440,7 +440,7 @@ const StemsPanel = forwardRef<StemTransport, Props>(function StemsPanel(
                     className="stem-native"
                     controls
                     preload="auto"
-                    src={stemUrl(job.id, name)}
+                    src={stemPlaySrc(job.id, name, notation)}
                     data-stem-wav={name}
                     ref={(el) => {
                       audioRefs.current[name] = el;
