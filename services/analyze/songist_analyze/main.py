@@ -615,6 +615,7 @@ def get_surface(
     end: float | None = None,
     stem: str | None = None,
     maxHz: float | None = None,
+    nFft: int | None = None,
 ):
     import numpy as np
     import soundfile as sf
@@ -642,7 +643,7 @@ def get_surface(
     y = frequency._to_mono(np.asarray(samples))
     duration = float(y.size / sr) if sr else 0.0
     end_sec = duration if end is None else float(end)
-    return frequency.surface_window(y, int(sr), float(start), end_sec, max_hz=maxHz)
+    return frequency.surface_window(y, int(sr), float(start), end_sec, max_hz=maxHz, n_fft=nFft)
 
 
 @app.get("/jobs/{job_id}/analysis.json")

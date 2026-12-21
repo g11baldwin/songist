@@ -1106,7 +1106,7 @@ export default function App() {
                 ? `Stacked spectrograms of ${view.stems.join(", ")}. 3D waterfall: Hz left–right, time recedes, amplitude up.`
                 : meterStem
                   ? `Waterfall of the ${meterStem} stem. Hz left–right, time into the distance, amplitude up.`
-                  : "3D waterfall: frequency left–right, time recedes, amplitude is peak height. Hz chips crop the floor — 1 kHz spreads bass and low mids across it."}
+                  : "3D waterfall: frequency left–right, time recedes, amplitude is peak height. Hz chips crop the floor — 1 kHz spreads bass and low mids across it. FFT 2k–16k changes bin size on the view that’s showing; 1 kHz + 8k is the finest bass detail. Window is the visible time range, Song is the full mix."}
             </p>
           </article>
 
