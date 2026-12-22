@@ -163,7 +163,7 @@ async function readUrl(fetchFn: FetchLike, url: string, bust = false): Promise<R
   try {
     const res = await fetchFn(href, {
       cache: "no-store",
-      headers: { Accept: "application/json", "Cache-Control": "no-store" },
+      headers: { Accept: "application/json" },
     });
     return { text: await res.text(), status: res.status };
   } catch {
@@ -178,9 +178,10 @@ function libraryFromText(text: string | undefined): JobLibrary | null {
 }
 
 /**
- * Load GET /jobs. Try uvicorn first and skip Vite /api/jobs when that JSON is
- * valid — Chrome on localhost:5174 was logging 502 every poll because both URLs
- * were always fetched. /api is only a fallback (LAN tabs, HTML SPA).
+ * Load GET /jobs from http://127.0.0.1:8000. On localhost / 127.0.0.1 / ::1,
+ * never GET Vite /api/jobs — that path 502s in Chrome when leftover Vite still
+ * proxies IPv6 localhost, even while uvicorn on 8000 is healthy. /api is only
+ * a fallback for LAN tabs that cannot open this Mac's 127.0.0.1.
  */
 async function loadJobsPayloadOnce(
   fetchFn: FetchLike,

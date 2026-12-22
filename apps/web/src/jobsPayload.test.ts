@@ -216,6 +216,27 @@ assertEqual(
   "localhost poll never GET /api/jobs even if 8000 fetch fails",
 );
 
+const ipv6Urls: string[] = [];
+try {
+  await loadJobsPayload(
+    async (url) => {
+      ipv6Urls.push(String(url).split("?")[0]);
+      return htmlResponse.clone();
+    },
+    { attempts: 2, sleep: async () => undefined, delayMs: 0, origin: "http://[::1]:5174" },
+  );
+  throw new Error("expected ::1 poll to throw without /api/jobs");
+} catch (err) {
+  if (!(err instanceof Error) || !err.message.includes("not return JSON")) {
+    throw err;
+  }
+}
+assertEqual(
+  ipv6Urls.some((url) => url === "/api/jobs" || url.endsWith("/api/jobs")),
+  false,
+  "IPv6 localhost never GET /api/jobs",
+);
+
 try {
   await loadJobsPayload(async () => htmlResponse.clone(), { attempts: 2, sleep: async () => undefined });
   throw new Error("expected HTML-only fetch to throw");
