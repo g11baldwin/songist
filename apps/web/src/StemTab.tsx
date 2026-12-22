@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import DurationLegend from "./DurationLegend";
 import StemStaff, { StaffGutter } from "./StemStaff";
 import {
   buildStaffModel,
@@ -301,14 +302,7 @@ export default function StemTab({
           </button>
         </span>
         {staff ? (
-          <span className="tab-flag-legend" aria-hidden>
-            <span className="flag-swatch eighth" />
-            8th
-            <span className="flag-swatch sixteenth" />
-            16th
-            <span className="flag-swatch thirty" />
-            32nd
-          </span>
+          <DurationLegend />
         ) : null}
         <span className="hint">
           {staff

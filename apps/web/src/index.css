@@ -2767,6 +2767,22 @@ button.linkish {
   color: #5c5850;
 }
 
+.sheet-duration-legend {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0 0;
+  font-size: 11px;
+  font-family: var(--mono);
+  color: #5c5850;
+}
+
+.sheet-duration-legend .duration-dot {
+  margin-left: 4px;
+}
+
 .sheet-diagrams {
   display: flex;
   flex-wrap: wrap;

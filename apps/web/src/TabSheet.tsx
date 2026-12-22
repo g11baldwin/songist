@@ -14,6 +14,7 @@ import {
   systemWindowsFromBars,
   tokensInWindow,
 } from "./tabSheet";
+import DurationLegend from "./DurationLegend";
 import { barTimesSec, buildStaffModel, clefForTab, timeTicks } from "./stemNotation";
 import type { ChordSegment, LyricLine, TabNote, TabString } from "./types";
 
@@ -180,6 +181,7 @@ export default function TabSheet({
               {bpm ? ` · ${Math.round(bpm)} BPM` : ""}
             </p>
           ) : null}
+          <DurationLegend className="sheet-duration-legend" />
         </header>
         {diagrams.length ? (
           <div className="sheet-diagrams">
