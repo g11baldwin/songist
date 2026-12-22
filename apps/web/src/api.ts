@@ -13,6 +13,7 @@ import {
 } from "./jobsPayload";
 import type { CompareSnapshot } from "./compareSnapshot";
 import type { AnalysisJob, ChordSegment, SheetMeta } from "./types";
+import type { SheetVoicings } from "./chordDiagrams";
 
 export { audioUrl, LOCAL_ANALYZE, stemPlaySrc, stemUrl, STEM_AUDIO_CROSS_ORIGIN };
 
@@ -227,6 +228,16 @@ export async function patchChordSegments(id: string, segments: ChordSegment[]): 
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ segments }),
+  });
+  if (!res.ok) throw new Error(await readError(res));
+  return res.json();
+}
+
+export async function saveSheetVoicings(id: string, voicings: SheetVoicings): Promise<AnalysisJob> {
+  const res = await fetchAnalyze(`/jobs/${encodeURIComponent(id)}/sheet-voicings`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ voicings }),
   });
   if (!res.ok) throw new Error(await readError(res));
   return res.json();

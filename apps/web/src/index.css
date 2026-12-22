@@ -2889,16 +2889,34 @@ button.linkish {
   justify-content: center;
   gap: 8px;
   margin: 4px 0 8px;
+  overflow-x: auto;
 }
 
 .sheet-diagram {
   margin: 0;
   text-align: center;
+  min-width: 72px;
 }
 
 .sheet-diagram figcaption {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
   font-size: 11px;
   font-weight: 600;
+}
+
+.sheet-cage {
+  max-width: 92px;
+  border: 1px solid #c9c2b4;
+  background: #f6f1e6;
+  color: #1a1814;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 9px;
+  font-weight: 500;
+  padding: 1px 2px;
 }
 
 .sheet-system {
@@ -3023,6 +3041,12 @@ button.linkish {
   .sheet-card .sheet-meta-form,
   .sheet-fold {
     display: none;
+  }
+  .sheet-cage {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    padding: 0;
   }
   .sheet-page {
     max-height: none;
