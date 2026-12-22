@@ -15,6 +15,12 @@ import {
   tokensInWindow,
 } from "./tabSheet";
 import DurationLegend from "./DurationLegend";
+import {
+  draftSheetMeta,
+  PRO_OPTIONS,
+  sheetCreditParts,
+  type SheetMeta,
+} from "./sheetMeta";
 import { barTimesSec, buildStaffModel, clefForTab, timeTicks } from "./stemNotation";
 import type { ChordSegment, LyricLine, TabNote, TabString } from "./types";
 
@@ -54,6 +60,9 @@ type Props = {
   guitarStrings?: TabString[];
   melodyStatus?: "ready" | "running" | "needs-stems" | "needs-tab";
   onFillMelody?: () => void;
+  sheetMeta?: SheetMeta | null;
+  createdAt?: string | null;
+  onSaveMeta?: (meta: SheetMeta) => Promise<void>;
   currentTime: number;
   onSeek: (time: number) => void;
 };
@@ -120,6 +129,9 @@ export default function TabSheet({
   guitarStrings = DEFAULT_GUITAR,
   melodyStatus,
   onFillMelody,
+  sheetMeta,
+  createdAt,
+  onSaveMeta,
   currentTime,
   onSeek,
 }: Props) {
@@ -154,6 +166,16 @@ export default function TabSheet({
   })();
   const staffNotes = vocalNotes ?? [];
   const [showTab, setShowTab] = useState(readShowTab);
+  const [editingMeta, setEditingMeta] = useState(false);
+  const [draftMeta, setDraftMeta] = useState(() => draftSheetMeta(sheetMeta, createdAt));
+  const [savingMeta, setSavingMeta] = useState(false);
+  const [metaError, setMetaError] = useState<string | null>(null);
+  const credits = sheetCreditParts(sheetMeta);
+
+  useEffect(() => {
+    if (editingMeta) return;
+    setDraftMeta(draftSheetMeta(sheetMeta, createdAt));
+  }, [sheetMeta, createdAt, editingMeta]);
 
   const toggleTab = () => {
     setShowTab((on) => {
@@ -177,6 +199,20 @@ export default function TabSheet({
     }, 500);
   };
 
+  const saveMeta = async () => {
+    if (!onSaveMeta) return;
+    setSavingMeta(true);
+    setMetaError(null);
+    try {
+      await onSaveMeta(draftMeta);
+      setEditingMeta(false);
+    } catch (err) {
+      setMetaError(err instanceof Error ? err.message : "Could not save metadata");
+    } finally {
+      setSavingMeta(false);
+    }
+  };
+
   return (
     <article className="card sheet-card">
       <div className="mix-head">
@@ -189,6 +225,17 @@ export default function TabSheet({
             onClick={toggleTab}
           >
             {showTab ? "Hide TAB" : "Show TAB"}
+          </button>
+          <button
+            type="button"
+            className={editingMeta ? "chip on" : "chip"}
+            aria-pressed={editingMeta}
+            onClick={() => {
+              setEditingMeta((open) => !open);
+              setMetaError(null);
+            }}
+          >
+            Metadata
           </button>
           <button type="button" className="chip" onClick={printSheet}>
             Export / Print
@@ -212,9 +259,88 @@ export default function TabSheet({
       {melodyStatus === "needs-stems" ? (
         <p className="hint">Separate stems, then fill vocal melody on the Vocals row.</p>
       ) : null}
+      {editingMeta ? (
+        <form
+          className="sheet-meta-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void saveMeta();
+          }}
+        >
+          <label>
+            Author(s)
+            <input
+              type="text"
+              value={draftMeta.authors}
+              autoComplete="name"
+              placeholder="Writer names"
+              onChange={(event) => setDraftMeta({ ...draftMeta, authors: event.target.value })}
+            />
+          </label>
+          <label>
+            Date created
+            <input
+              type="date"
+              value={draftMeta.dateCreated}
+              onChange={(event) => setDraftMeta({ ...draftMeta, dateCreated: event.target.value })}
+            />
+          </label>
+          <label className="sheet-meta-check">
+            <input
+              type="checkbox"
+              checked={draftMeta.copyrighted}
+              onChange={(event) => setDraftMeta({ ...draftMeta, copyrighted: event.target.checked })}
+            />
+            Copyrighted (prints ©)
+          </label>
+          <label>
+            Performing rights org
+            <select
+              value={draftMeta.pro}
+              onChange={(event) =>
+                setDraftMeta({ ...draftMeta, pro: event.target.value as SheetMeta["pro"] })
+              }
+            >
+              {PRO_OPTIONS.map((row) => (
+                <option key={row.id} value={row.id}>
+                  {row.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          {draftMeta.pro === "other" ? (
+            <label>
+              PRO name
+              <input
+                type="text"
+                value={draftMeta.proName ?? ""}
+                placeholder="e.g. GEMA"
+                onChange={(event) => setDraftMeta({ ...draftMeta, proName: event.target.value })}
+              />
+            </label>
+          ) : null}
+          <div className="sheet-meta-actions">
+            <button type="button" className="chip" onClick={() => setEditingMeta(false)}>
+              Cancel
+            </button>
+            <button type="submit" className="chip on" disabled={savingMeta || !onSaveMeta}>
+              {savingMeta ? "Saving…" : "Save"}
+            </button>
+          </div>
+          {metaError ? <p className="hint">{metaError}</p> : null}
+        </form>
+      ) : null}
       <div className="sheet-page">
         <header className="sheet-title">
-          <h2>{title.replace(/\.[^.]+$/, "") || "Untitled"}</h2>
+          <h2>
+            {title.replace(/\.[^.]+$/, "") || "Untitled"}
+            {sheetMeta?.copyrighted ? (
+              <span className="sheet-copy-mark" title="Copyrighted">
+                {" "}
+                ©
+              </span>
+            ) : null}
+          </h2>
           {concertKey ? (
             <p>
               {chordNotation === "nashville" && tonic
@@ -222,6 +348,9 @@ export default function TabSheet({
                 : `${concertKey.key} ${concertKey.scale}`}
               {bpm ? ` · ${Math.round(bpm)} BPM` : ""}
             </p>
+          ) : null}
+          {credits.length ? (
+            <p className="sheet-credits">{credits.join(" · ")}</p>
           ) : null}
           <DurationLegend className="sheet-duration-legend" />
         </header>

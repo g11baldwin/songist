@@ -33,6 +33,7 @@ from .config import (
 from .decode import extension_ok
 from .inbox import inbox_payload, resolve_track, sync_inbox
 from .chord_edit import replace_chord_segments
+from .sheet_meta import apply_sheet_meta
 from .jobs import (
     analysis_path,
     delete_matching_jobs,
@@ -169,6 +170,14 @@ class LyricLineEdit(BaseModel):
 class LyricEditBody(BaseModel):
     lines: list[LyricLineEdit] = []
     text: str | None = None
+
+
+class SheetMetaBody(BaseModel):
+    authors: str = ""
+    dateCreated: str = ""
+    copyrighted: bool = False
+    pro: str = "none"
+    proName: str = ""
 
 
 def _create_job_from_file(source: Path, filename: str) -> dict:
@@ -321,6 +330,16 @@ def get_job(job_id: str) -> dict:
     if doc is None:
         raise HTTPException(status_code=404, detail="Job not found")
     return doc
+
+
+@app.patch("/jobs/{job_id}/sheet-meta")
+def patch_job_sheet_meta(job_id: str, body: SheetMetaBody) -> dict:
+    if read_document(job_id) is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+    try:
+        return update_document(job_id, lambda doc: apply_sheet_meta(doc, body.model_dump()))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
 
 
 @app.patch("/jobs/{job_id}/chords")

@@ -10,6 +10,7 @@ import {
   getJob,
   listJobs,
   patchChordSegments,
+  saveSheetMeta,
   spectrogramUrl,
   startStemTab,
 } from "./api";
@@ -1358,6 +1359,12 @@ export default function App() {
           }
           melodyStatus={melodyStatus}
           onFillMelody={() => void fillVocalMelody()}
+          sheetMeta={job.sheetMeta}
+          createdAt={job.createdAt}
+          onSaveMeta={async (meta) => {
+            setError(null);
+            keepJob(await saveSheetMeta(job.id, meta));
+          }}
           currentTime={currentTime}
           onSeek={seekTo}
         />

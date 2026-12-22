@@ -2773,6 +2773,64 @@ button.linkish {
   color: #5c5850;
 }
 
+.sheet-copy-mark {
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.sheet-credits {
+  margin: 6px 0 0;
+  font-size: 11px;
+  color: #3f3c36;
+}
+
+.sheet-meta-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px 14px;
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-2);
+}
+
+.sheet-meta-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.sheet-meta-form input,
+.sheet-meta-form select {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+  border-radius: 8px;
+  padding: 6px 8px;
+  font: inherit;
+  font-size: 13px;
+}
+
+.sheet-meta-check {
+  flex-direction: row !important;
+  align-items: center;
+  gap: 8px;
+}
+
+.sheet-meta-check input {
+  width: auto;
+}
+
+.sheet-meta-actions {
+  display: flex;
+  align-items: end;
+  gap: 8px;
+}
+
 .sheet-duration-legend {
   display: flex;
   align-items: center;
@@ -2924,7 +2982,8 @@ button.linkish {
     border: 0;
   }
   .sheet-card .mix-head,
-  .sheet-card > .hint {
+  .sheet-card > .hint,
+  .sheet-card .sheet-meta-form {
     display: none;
   }
 }

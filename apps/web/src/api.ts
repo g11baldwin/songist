@@ -12,7 +12,7 @@ import {
   STEM_AUDIO_CROSS_ORIGIN,
 } from "./jobsPayload";
 import type { CompareSnapshot } from "./compareSnapshot";
-import type { AnalysisJob, ChordSegment } from "./types";
+import type { AnalysisJob, ChordSegment, SheetMeta } from "./types";
 
 export { audioUrl, LOCAL_ANALYZE, stemPlaySrc, stemUrl, STEM_AUDIO_CROSS_ORIGIN };
 
@@ -227,6 +227,16 @@ export async function patchChordSegments(id: string, segments: ChordSegment[]): 
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ segments }),
+  });
+  if (!res.ok) throw new Error(await readError(res));
+  return res.json();
+}
+
+export async function saveSheetMeta(id: string, meta: SheetMeta): Promise<AnalysisJob> {
+  const res = await fetchAnalyze(`/jobs/${encodeURIComponent(id)}/sheet-meta`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(meta),
   });
   if (!res.ok) throw new Error(await readError(res));
   return res.json();
