@@ -20,6 +20,17 @@ import type { ChordSegment, LyricLine, TabNote, TabString } from "./types";
 
 const SHEET_WIDTH = 720;
 const TAB_LINE_GAP = 10;
+const SHEET_TAB_KEY = "songist.sheetTab";
+
+function readShowTab(): boolean {
+  try {
+    const raw = window.localStorage.getItem(SHEET_TAB_KEY);
+    if (raw === "0" || raw === "false") return false;
+  } catch {
+    /* private mode */
+  }
+  return true;
+}
 
 const DEFAULT_GUITAR: TabString[] = [
   { label: "e", openMidi: 64 },
@@ -142,16 +153,47 @@ export default function TabSheet({
     return rows;
   })();
   const staffNotes = vocalNotes ?? [];
+  const [showTab, setShowTab] = useState(readShowTab);
 
-  const print = () => window.print();
+  const toggleTab = () => {
+    setShowTab((on) => {
+      const next = !on;
+      try {
+        window.localStorage.setItem(SHEET_TAB_KEY, next ? "1" : "0");
+      } catch {
+        /* private mode */
+      }
+      return next;
+    });
+  };
+
+  const printSheet = () => {
+    const prev = document.title;
+    const name = title.replace(/\.[^.]+$/, "") || "lead-sheet";
+    document.title = `${name} lead sheet`;
+    window.print();
+    window.setTimeout(() => {
+      document.title = prev;
+    }, 500);
+  };
 
   return (
     <article className="card sheet-card">
       <div className="mix-head">
         <h3>Lead sheet</h3>
-        <button type="button" className="chip" onClick={print}>
-          Print
-        </button>
+        <div className="sheet-tools">
+          <button
+            type="button"
+            className={showTab ? "chip on" : "chip"}
+            aria-pressed={showTab}
+            onClick={toggleTab}
+          >
+            {showTab ? "Hide TAB" : "Show TAB"}
+          </button>
+          <button type="button" className="chip" onClick={printSheet}>
+            Export / Print
+          </button>
+        </div>
       </div>
       <p className="hint">
         Estimated from this mix — not a licensed transcription. Chord names follow Concert key /
@@ -263,6 +305,7 @@ export default function TabSheet({
                     />
                   </div>
                 </div>
+                {showTab ? (
                 <div className="sheet-tab-row">
                   <div className="sheet-tab-gutter" aria-hidden>
                     TAB
@@ -306,6 +349,7 @@ export default function TabSheet({
                     })}
                   </svg>
                 </div>
+                ) : null}
                 <div className="sheet-bar-overlay" style={{ left: GUTTER_WIDTH, width: inner }} aria-hidden>
                   {localBars.map((t) => (
                     <span key={`ov-${t}`} className="sheet-bar-line" style={{ left: t * pxPerSec }} />

@@ -2197,6 +2197,12 @@ pre {
   margin: 0;
 }
 
+.sheet-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .mix-kicker {
   margin: 0;
   font-family: var(--mono);
