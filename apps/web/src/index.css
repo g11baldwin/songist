@@ -2727,9 +2727,41 @@ button.linkish {
   background: #f6f1e6;
   color: #1a1814;
   border-radius: 8px;
-  padding: 18px 22px 28px;
+  padding: 12px 16px 14px;
   margin-top: 10px;
-  overflow-x: auto;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  max-height: min(80vh, 11in);
+}
+
+.sheet-card.sheet-collapsed .sheet-page {
+  max-height: none;
+}
+
+.sheet-card.sheet-collapsed > .hint,
+.sheet-card.sheet-collapsed .sheet-tab-chip {
+  display: none;
+}
+
+.sheet-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+
+.sheet-card.sheet-collapsed .sheet-scroll {
+  display: none;
+}
+
+.sheet-fold {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  color: #5c5850;
+  font-size: 14px;
+  line-height: 1;
+  pointer-events: none;
 }
 
 .sheet-body {
@@ -2757,13 +2789,17 @@ button.linkish {
 }
 
 .sheet-title {
+  position: relative;
   text-align: center;
-  margin-bottom: 8px;
+  margin-bottom: 4px;
+  padding: 0 22px;
+  flex: 0 0 auto;
+  cursor: pointer;
 }
 
 .sheet-title h2 {
   margin: 0;
-  font-size: 22px;
+  font-size: 18px;
   letter-spacing: 0.02em;
 }
 
@@ -2837,7 +2873,7 @@ button.linkish {
   justify-content: center;
   flex-wrap: wrap;
   gap: 8px;
-  margin: 8px 0 0;
+  margin: 4px 0 0;
   font-size: 11px;
   font-family: var(--mono);
   color: #5c5850;
@@ -2851,8 +2887,8 @@ button.linkish {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 12px;
-  margin: 8px 0 16px;
+  gap: 8px;
+  margin: 4px 0 8px;
 }
 
 .sheet-diagram {
@@ -2866,7 +2902,7 @@ button.linkish {
 }
 
 .sheet-system {
-  margin: 14px 0 20px;
+  margin: 6px 0 8px;
   position: relative;
 }
 
@@ -2949,7 +2985,8 @@ button.linkish {
   display: none;
 }
 
-.sheet-staff .staff-canvas {
+.sheet-staff .staff-canvas,
+.sheet-page .tab-canvas {
   background: transparent;
   min-height: 0;
   padding: 0;
@@ -2983,8 +3020,20 @@ button.linkish {
   }
   .sheet-card .mix-head,
   .sheet-card > .hint,
-  .sheet-card .sheet-meta-form {
+  .sheet-card .sheet-meta-form,
+  .sheet-fold {
     display: none;
+  }
+  .sheet-page {
+    max-height: none;
+    overflow: visible;
+    display: block;
+  }
+  .sheet-card.sheet-collapsed .sheet-scroll,
+  .sheet-scroll {
+    display: block;
+    max-height: none;
+    overflow: visible;
   }
 }
 

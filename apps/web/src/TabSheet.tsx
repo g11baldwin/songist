@@ -27,15 +27,25 @@ import type { ChordSegment, LyricLine, TabNote, TabString } from "./types";
 const SHEET_WIDTH = 720;
 const TAB_LINE_GAP = 10;
 const SHEET_TAB_KEY = "songist.sheetTab";
+const SHEET_OPEN_KEY = "songist.sheetOpen";
 
-function readShowTab(): boolean {
+function readFlag(key: string, fallback: boolean): boolean {
   try {
-    const raw = window.localStorage.getItem(SHEET_TAB_KEY);
+    const raw = window.localStorage.getItem(key);
     if (raw === "0" || raw === "false") return false;
+    if (raw === "1" || raw === "true") return true;
   } catch {
     /* private mode */
   }
-  return true;
+  return fallback;
+}
+
+function writeFlag(key: string, on: boolean) {
+  try {
+    window.localStorage.setItem(key, on ? "1" : "0");
+  } catch {
+    /* private mode */
+  }
 }
 
 const DEFAULT_GUITAR: TabString[] = [
@@ -137,6 +147,7 @@ export default function TabSheet({
 }: Props) {
   const pageRef = useRef<HTMLDivElement>(null);
   const [inner, setInner] = useState(SHEET_WIDTH - GUTTER_WIDTH);
+  const [pageOpen, setPageOpen] = useState(() => readFlag(SHEET_OPEN_KEY, true));
   useEffect(() => {
     const el = pageRef.current;
     if (!el) return;
@@ -145,7 +156,7 @@ export default function TabSheet({
     const ro = new ResizeObserver(update);
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+  }, [pageOpen]);
   const songBars = alignedBarTimes(barTimesSec(beatTimesSec, bpm, durationSec), durationSec);
   const windows = systemWindowsFromBars(songBars, durationSec, 4);
   const tonic = keyTonic(concertKey);
@@ -165,7 +176,7 @@ export default function TabSheet({
     return rows;
   })();
   const staffNotes = vocalNotes ?? [];
-  const [showTab, setShowTab] = useState(readShowTab);
+  const [showTab, setShowTab] = useState(() => readFlag(SHEET_TAB_KEY, true));
   const [editingMeta, setEditingMeta] = useState(false);
   const [draftMeta, setDraftMeta] = useState(() => draftSheetMeta(sheetMeta, createdAt));
   const [savingMeta, setSavingMeta] = useState(false);
@@ -180,11 +191,15 @@ export default function TabSheet({
   const toggleTab = () => {
     setShowTab((on) => {
       const next = !on;
-      try {
-        window.localStorage.setItem(SHEET_TAB_KEY, next ? "1" : "0");
-      } catch {
-        /* private mode */
-      }
+      writeFlag(SHEET_TAB_KEY, next);
+      return next;
+    });
+  };
+
+  const togglePage = () => {
+    setPageOpen((on) => {
+      const next = !on;
+      writeFlag(SHEET_OPEN_KEY, next);
       return next;
     });
   };
@@ -214,13 +229,22 @@ export default function TabSheet({
   };
 
   return (
-    <article className="card sheet-card">
+    <article className={`card sheet-card${pageOpen ? "" : " sheet-collapsed"}`}>
       <div className="mix-head">
         <h3>Lead sheet</h3>
         <div className="sheet-tools">
           <button
             type="button"
-            className={showTab ? "chip on" : "chip"}
+            className={pageOpen ? "chip on" : "chip"}
+            aria-pressed={pageOpen}
+            aria-controls="sheet-scroll"
+            onClick={togglePage}
+          >
+            {pageOpen ? "Title only" : "Full page"}
+          </button>
+          <button
+            type="button"
+            className={`chip sheet-tab-chip${showTab ? " on" : ""}`}
             aria-pressed={showTab}
             onClick={toggleTab}
           >
@@ -330,8 +354,24 @@ export default function TabSheet({
           {metaError ? <p className="hint">{metaError}</p> : null}
         </form>
       ) : null}
-      <div className="sheet-page">
-        <header className="sheet-title">
+      <div className="sheet-page" ref={pageRef}>
+        <header
+          className="sheet-title"
+          role="button"
+          tabIndex={0}
+          aria-expanded={pageOpen}
+          aria-controls="sheet-scroll"
+          onClick={togglePage}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              togglePage();
+            }
+          }}
+        >
+          <span className="sheet-fold" aria-hidden="true">
+            {pageOpen ? "▾" : "▸"}
+          </span>
           <h2>
             {title.replace(/\.[^.]+$/, "") || "Untitled"}
             {sheetMeta?.copyrighted ? (
@@ -352,8 +392,9 @@ export default function TabSheet({
           {credits.length ? (
             <p className="sheet-credits">{credits.join(" · ")}</p>
           ) : null}
-          <DurationLegend className="sheet-duration-legend" />
         </header>
+        <div className="sheet-scroll" id="sheet-scroll">
+          <DurationLegend className="sheet-duration-legend" />
         {diagrams.length ? (
           <div className="sheet-diagrams">
             {diagrams.map((row) => (
@@ -361,7 +402,7 @@ export default function TabSheet({
             ))}
           </div>
         ) : null}
-        <div className="sheet-body" ref={pageRef}>
+        <div className="sheet-body">
         {windows.map((win) => {
           const span = Math.max(0.5, win.endSec - win.startSec);
           const pxPerSec = inner / span;
@@ -499,6 +540,7 @@ export default function TabSheet({
             </section>
           );
         })}
+        </div>
         </div>
       </div>
     </article>
