@@ -245,6 +245,7 @@ export type AnalysisJob = {
   status: JobStatus;
   error: string | null;
   sheetMeta?: SheetMeta | null;
+  sheetVoicings?: Record<string, "C" | "A" | "G" | "E" | "D"> | null;
   audio: {
     filename: string;
     durationSec: number | null;

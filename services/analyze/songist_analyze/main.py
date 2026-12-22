@@ -34,6 +34,7 @@ from .decode import extension_ok
 from .inbox import inbox_payload, resolve_track, sync_inbox
 from .chord_edit import replace_chord_segments
 from .sheet_meta import apply_sheet_meta
+from .sheet_voicings import apply_sheet_voicings
 from .jobs import (
     analysis_path,
     delete_matching_jobs,
@@ -178,6 +179,10 @@ class SheetMetaBody(BaseModel):
     copyrighted: bool = False
     pro: str = "none"
     proName: str = ""
+
+
+class SheetVoicingsBody(BaseModel):
+    voicings: dict[str, str] = {}
 
 
 def _create_job_from_file(source: Path, filename: str) -> dict:
@@ -338,6 +343,16 @@ def patch_job_sheet_meta(job_id: str, body: SheetMetaBody) -> dict:
         raise HTTPException(status_code=404, detail="Job not found")
     try:
         return update_document(job_id, lambda doc: apply_sheet_meta(doc, body.model_dump()))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+
+
+@app.patch("/jobs/{job_id}/sheet-voicings")
+def patch_job_sheet_voicings(job_id: str, body: SheetVoicingsBody) -> dict:
+    if read_document(job_id) is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+    try:
+        return update_document(job_id, lambda doc: apply_sheet_voicings(doc, body.voicings))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
 

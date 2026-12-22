@@ -11,6 +11,7 @@ import {
   listJobs,
   patchChordSegments,
   saveSheetMeta,
+  saveSheetVoicings,
   spectrogramUrl,
   startStemTab,
 } from "./api";
@@ -1351,6 +1352,7 @@ export default function App() {
           concertKey={key?.payload ?? job.analyses.chords?.payload?.keyHint ?? null}
           chordNotation={chordNotation}
           chords={chordSegments}
+          allChords={rawChordSegments}
           lyrics={job.analyses.lyrics?.payload?.lines ?? []}
           vocalNotes={job.analyses.tabs?.payload?.stems?.vocals?.notes}
           guitarStrings={
@@ -1364,6 +1366,11 @@ export default function App() {
           onSaveMeta={async (meta) => {
             setError(null);
             keepJob(await saveSheetMeta(job.id, meta));
+          }}
+          sheetVoicings={job.sheetVoicings}
+          onSaveVoicings={async (next) => {
+            setError(null);
+            keepJob(await saveSheetVoicings(job.id, next));
           }}
           currentTime={currentTime}
           onSeek={seekTo}

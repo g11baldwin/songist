@@ -1,6 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import StemStaff, { GUTTER_WIDTH, StaffGutter } from "./StemStaff";
-import { chordShape, chordVoicingsInWindow } from "./chordDiagrams";
+import {
+  cageVariants,
+  chordVoicingsInWindow,
+  parseCageId,
+  resolveCageId,
+  uniqueSongChords,
+  type CageId,
+  type CageVariant,
+  type SheetVoicings,
+} from "./chordDiagrams";
 import { displayChordLabel, keyTonic, type ChordNotation } from "./nashville";
 import {
   alignedBarTimes,
@@ -65,6 +74,8 @@ type Props = {
   concertKey?: { key: string; scale: string } | null;
   chordNotation?: ChordNotation;
   chords: ChordSegment[];
+  /** Every analyzed chord, including short ones hidden by Less detail. */
+  allChords?: ChordSegment[];
   lyrics: LyricLine[];
   vocalNotes?: TabNote[];
   guitarStrings?: TabString[];
@@ -73,40 +84,74 @@ type Props = {
   sheetMeta?: SheetMeta | null;
   createdAt?: string | null;
   onSaveMeta?: (meta: SheetMeta) => Promise<void>;
+  sheetVoicings?: SheetVoicings | null;
+  onSaveVoicings?: (voicings: SheetVoicings) => Promise<void>;
   currentTime: number;
   onSeek: (time: number) => void;
 };
 
-function ChordDiagram({ label, frets }: { label: string; frets: number[] }) {
-  const played = frets.filter((f) => f > 0);
-  const base = played.length ? Math.max(1, Math.min(...played)) : 1;
+function ChordDiagram({
+  label,
+  frets,
+  cageId,
+  variants,
+  onCage,
+}: {
+  label: string;
+  frets: number[];
+  cageId: CageId;
+  variants: CageVariant[];
+  onCage: (id: CageId) => void;
+}) {
+  const hasOpen = frets.includes(0);
+  const played = frets.filter((fret) => fret > 0);
+  const minFret = played.length ? Math.min(...played) : 0;
+  const base = hasOpen ? 1 : Math.max(1, minFret);
+  const nut = hasOpen;
+  const barreAt = played.filter((fret) => fret === minFret).length >= 3 && minFret > 0 ? minFret : 0;
   return (
     <figure className="sheet-diagram">
-      <svg viewBox="0 0 44 58" width="44" height="58" aria-hidden>
+      <svg viewBox="0 0 50 58" width="50" height="58" aria-hidden>
+        {!nut && minFret > 1 ? (
+          <text x="3" y="18" fontSize="7" fill="currentColor">
+            {base}
+          </text>
+        ) : null}
         {[0, 1, 2, 3, 4].map((fret) => (
           <line
             key={`f${fret}`}
-            x1="6"
-            x2="38"
+            x1="10"
+            x2="42"
             y1={10 + fret * 10}
             y2={10 + fret * 10}
             stroke="currentColor"
-            strokeWidth={fret === 0 ? 2.2 : 1}
+            strokeWidth={fret === 0 && nut ? 2.2 : 1}
           />
         ))}
         {frets.map((_, string) => (
           <line
             key={`s${string}`}
-            x1={6 + string * 6.4}
-            x2={6 + string * 6.4}
+            x1={10 + string * 6.4}
+            x2={10 + string * 6.4}
             y1="10"
             y2="50"
             stroke="currentColor"
             strokeWidth="1"
           />
         ))}
+        {barreAt ? (
+          <rect
+            x="8"
+            y={10 + (barreAt - base) * 10 + 2}
+            width="36"
+            height="6"
+            rx="3"
+            fill="currentColor"
+            opacity="0.85"
+          />
+        ) : null}
         {frets.map((fret, string) => {
-          const x = 6 + string * 6.4;
+          const x = 10 + string * 6.4;
           if (fret < 0) {
             return (
               <text key={string} x={x} y="8" textAnchor="middle" fontSize="6">
@@ -117,11 +162,30 @@ function ChordDiagram({ label, frets }: { label: string; frets: number[] }) {
           if (fret === 0) {
             return <circle key={string} cx={x} cy="6" r="2" fill="none" stroke="currentColor" />;
           }
+          if (barreAt && fret === barreAt) return null;
           const y = 10 + (fret - base + 0.5) * 10;
           return <circle key={string} cx={x} cy={Math.min(45, y)} r="2.4" fill="currentColor" />;
         })}
       </svg>
-      <figcaption>{label}</figcaption>
+      <figcaption>
+        <span>{label}</span>
+        <select
+          className="sheet-cage"
+          aria-label={`${label} CAGED shape`}
+          value={cageId}
+          onClick={(event) => event.stopPropagation()}
+          onChange={(event) => {
+            const next = parseCageId(event.target.value);
+            if (next) onCage(next);
+          }}
+        >
+          {variants.map((row) => (
+            <option key={row.id} value={row.id}>
+              {row.option}
+            </option>
+          ))}
+        </select>
+      </figcaption>
     </figure>
   );
 }
@@ -134,6 +198,7 @@ export default function TabSheet({
   concertKey,
   chordNotation = "concert",
   chords,
+  allChords,
   lyrics,
   vocalNotes,
   guitarStrings = DEFAULT_GUITAR,
@@ -142,6 +207,8 @@ export default function TabSheet({
   sheetMeta,
   createdAt,
   onSaveMeta,
+  sheetVoicings,
+  onSaveVoicings,
   currentTime,
   onSeek,
 }: Props) {
@@ -160,21 +227,32 @@ export default function TabSheet({
   const songBars = alignedBarTimes(barTimesSec(beatTimesSec, bpm, durationSec), durationSec);
   const windows = systemWindowsFromBars(songBars, durationSec, 4);
   const tonic = keyTonic(concertKey);
-  const diagrams = (() => {
-    const seen = new Set<string>();
-    const rows: { key: string; caption: string; frets: number[] }[] = [];
-    for (const seg of chords) {
-      const shape = chordShape(seg.label);
-      if (!shape || seen.has(shape.label)) continue;
-      seen.add(shape.label);
-      rows.push({
-        key: shape.label,
-        caption: displayChordLabel(seg, chordNotation, tonic),
-        frets: shape.frets,
-      });
-    }
-    return rows;
-  })();
+  const [voicings, setVoicings] = useState<SheetVoicings>(() => sheetVoicings ?? {});
+  useEffect(() => {
+    setVoicings(sheetVoicings ?? {});
+  }, [sheetVoicings]);
+
+  const pickCage = (key: string, cage: CageId) => {
+    const next = { ...voicings, [key]: cage };
+    setVoicings(next);
+    void onSaveVoicings?.(next);
+  };
+
+  const diagrams = uniqueSongChords(allChords?.length ? allChords : chords).map(({ key, sample }) => {
+    const parsed = key.split("|");
+    const root = parsed[0];
+    const family = parsed[1] === "min" ? "min" : "maj";
+    const cage = resolveCageId(root, family, voicings[key]);
+    const variants = cageVariants(root, family);
+    const chosen = variants.find((row) => row.id === cage) ?? variants[0];
+    return {
+      key,
+      caption: displayChordLabel(sample, chordNotation, tonic),
+      cage,
+      variants,
+      frets: chosen.frets,
+    };
+  });
   const staffNotes = vocalNotes ?? [];
   const [showTab, setShowTab] = useState(() => readFlag(SHEET_TAB_KEY, true));
   const [editingMeta, setEditingMeta] = useState(false);
@@ -398,7 +476,14 @@ export default function TabSheet({
         {diagrams.length ? (
           <div className="sheet-diagrams">
             {diagrams.map((row) => (
-              <ChordDiagram key={row.key} label={row.caption} frets={row.frets} />
+              <ChordDiagram
+                key={row.key}
+                label={row.caption}
+                frets={row.frets}
+                cageId={row.cage}
+                variants={row.variants}
+                onCage={(id) => pickCage(row.key, id)}
+              />
             ))}
           </div>
         ) : null}
@@ -412,7 +497,7 @@ export default function TabSheet({
             winTokens,
           );
           const winChords = chordsInWindow(chords, win.startSec, win.endSec);
-          const voicings = chordVoicingsInWindow(chords, win.startSec, win.endSec);
+          const tabVoicings = chordVoicingsInWindow(chords, win.startSec, win.endSec, voicings);
           const localBars = barsInWindow(songBars, win.startSec, win.endSec);
           const startMeasure = firstMeasureNumber(songBars, win.startSec);
           const shifted = shiftNotes(vNotes, win.startSec);
@@ -502,7 +587,7 @@ export default function TabSheet({
                         </text>
                       </g>
                     ))}
-                    {voicings.map((col, i) => {
+                    {tabVoicings.map((col, i) => {
                       const x = Math.min(inner - 12, ((col.startSec - win.startSec) / span) * inner + 6);
                       return col.frets.map((fret, string) => {
                         const y = 11 + string * TAB_LINE_GAP;
