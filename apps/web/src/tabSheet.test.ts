@@ -1,4 +1,12 @@
-import { melodySummary, systemWindows } from "./tabSheet.ts";
+import {
+  alignedBarTimes,
+  asTabNotes,
+  firstMeasureNumber,
+  melodySummary,
+  placeOnNeck,
+  systemWindows,
+  systemWindowsFromBars,
+} from "./tabSheet.ts";
 
 function assert(cond: unknown, label: string): void {
   if (!cond) throw new Error(label);
@@ -23,5 +31,26 @@ assertEqual(summary?.noteCount, 2, "two notes");
 assertEqual(summary?.midiLow, 60, "low C");
 assertEqual(summary?.midiHigh, 67, "high G");
 assert(melodySummary([]) == null, "empty melody");
+
+const eOpen = placeOnNeck(64);
+assertEqual(eOpen.string, 0, "high E is string 0");
+assertEqual(eOpen.fret, 0, "open high E");
+const c4 = placeOnNeck(60);
+assert(c4.fret >= 0 && c4.fret <= 5, `C4 sits on a low fret, got string ${c4.string} fret ${c4.fret}`);
+
+const fromBars = systemWindowsFromBars([0, 2, 4, 6, 8, 10, 12, 14, 16], 16, 4);
+assertEqual(fromBars.length, 2, "8 bars → 2 systems of 4");
+assertEqual(fromBars[0].endSec, 8, "first system ends at bar 5 downbeat");
+assertEqual(fromBars[1].startSec, 8, "second system starts at measure 5");
+
+const pickup = alignedBarTimes([0.225, 3.1, 5.3, 8.8], 11.1);
+assertEqual(pickup[0], 0, "snap short pickup to 0");
+const oneSystem = systemWindowsFromBars(pickup, 11.1, 4);
+assertEqual(oneSystem.length, 1, "11s mix stays on one 4-bar system");
+assertEqual(firstMeasureNumber([0, 2, 4, 6, 8, 10], 8), 5, "window at 8s is measure 5");
+
+const placed = asTabNotes([{ startSec: 0, endSec: 0.4, midi: 64, name: "E4" }]);
+assertEqual(placed[0].string, 0, "open high E TAB string");
+assertEqual(placed[0].fret, 0, "open high E TAB fret");
 
 console.log("tabSheet.test.ts ok");

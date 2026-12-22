@@ -314,6 +314,7 @@ export default function StemStaff({
             t <= 0 || t >= durationSec ? null : (
               <line
                 key={`bar-${t}`}
+                className="staff-bar"
                 x1={t * pxPerSec}
                 x2={t * pxPerSec}
                 y1={STAFF_TOP}

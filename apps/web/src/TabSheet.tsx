@@ -1,13 +1,18 @@
+import { useEffect, useRef, useState } from "react";
 import StemStaff, { GUTTER_WIDTH, StaffGutter } from "./StemStaff";
 import { chordShape, uniqueChordLabels } from "./chordDiagrams";
 import {
+  alignedBarTimes,
+  asTabNotes,
+  barsInWindow,
   chordsInWindow,
+  firstMeasureNumber,
   lyricsInWindow,
   notesInWindow,
   shiftNotes,
-  systemWindows,
+  systemWindowsFromBars,
 } from "./tabSheet";
-import { buildStaffModel, clefForTab, timeTicks } from "./stemNotation";
+import { barTimesSec, buildStaffModel, clefForTab, timeTicks } from "./stemNotation";
 import type { ChordSegment, LyricLine, TabNote, TabString } from "./types";
 
 const SHEET_WIDTH = 720;
@@ -100,11 +105,24 @@ export default function TabSheet({
   currentTime,
   onSeek,
 }: Props) {
-  const windows = systemWindows(durationSec, bpm, 4);
+  const pageRef = useRef<HTMLDivElement>(null);
+  const [inner, setInner] = useState(SHEET_WIDTH - GUTTER_WIDTH);
+  useEffect(() => {
+    const el = pageRef.current;
+    if (!el) return;
+    const update = () => setInner(Math.max(280, el.clientWidth - GUTTER_WIDTH));
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const songBars = alignedBarTimes(barTimesSec(beatTimesSec, bpm, durationSec), durationSec);
+  const windows = systemWindowsFromBars(songBars, durationSec, 4);
   const diagrams = uniqueChordLabels(chords.map((seg) => seg.label))
     .map((label) => ({ label, shape: chordShape(label) }))
     .filter((row) => row.shape);
-  const inner = SHEET_WIDTH - GUTTER_WIDTH;
+  const staffNotes = vocalNotes?.length ? vocalNotes : guitarNotes;
+  const tabSource = guitarNotes?.length ? guitarNotes : vocalNotes;
 
   const print = () => window.print();
 
@@ -118,8 +136,8 @@ export default function TabSheet({
       </div>
       <p className="hint">
         Estimated chords, sung pitches, and guitar frets from this mix — not a licensed transcription.
-        Layout follows a typical chord + staff + TAB + lyrics page. Calculate vocals and guitar tab
-        to fill the staves.
+        Each system is measure-by-measure: chords and melody on treble, the same line as guitar TAB
+        underneath. Bar lines run through both translations.
       </p>
       <div className="sheet-page">
         <header className="sheet-title">
@@ -138,35 +156,56 @@ export default function TabSheet({
             )}
           </div>
         ) : null}
+        <div className="sheet-body" ref={pageRef}>
         {windows.map((win) => {
           const span = Math.max(0.5, win.endSec - win.startSec);
           const pxPerSec = inner / span;
-          const vNotes = notesInWindow(vocalNotes, win.startSec, win.endSec);
-          const gNotes = notesInWindow(guitarNotes, win.startSec, win.endSec);
+          const vNotes = notesInWindow(staffNotes, win.startSec, win.endSec);
+          const gNotes = asTabNotes(notesInWindow(tabSource, win.startSec, win.endSec));
           const winChords = chordsInWindow(chords, win.startSec, win.endSec);
           const winLyrics = lyricsInWindow(lyrics, win.startSec, win.endSec);
+          const localBars = barsInWindow(songBars, win.startSec, win.endSec);
+          const startMeasure = firstMeasureNumber(songBars, win.startSec);
           const shifted = shiftNotes(vNotes, win.startSec);
+          const localBeats = localBars.flatMap((t) => [t, t, t, t]);
           const model = buildStaffModel(shifted, {
             durationSec: span,
             bpm,
-            beatTimesSec: (beatTimesSec ?? []).map((t) => t - win.startSec).filter((t) => t >= 0 && t <= span),
+            beatTimesSec: localBeats,
             key: concertKey,
             clef: clefForTab({ instrument: "voice", stem: "vocals" }),
           });
+          const tabH = 14 + guitarStrings.length * TAB_LINE_GAP;
           const ticks = timeTicks(span, pxPerSec);
+          const seek = (event: { currentTarget: { getBoundingClientRect: () => DOMRect }; clientX: number }) => {
+            const box = event.currentTarget.getBoundingClientRect();
+            const x = event.clientX - box.left;
+            onSeek(win.startSec + (x / Math.max(1, box.width)) * span);
+          };
           return (
             <section key={`${win.startSec}`} className="sheet-system">
-              <div className="sheet-chords" style={{ marginLeft: GUTTER_WIDTH }}>
+              <div className="sheet-measures" style={{ marginLeft: GUTTER_WIDTH, width: inner }}>
+                {localBars.map((t, i) =>
+                  t >= span - 0.04 ? null : (
+                    <span key={`m-${t}`} style={{ left: `${(t / span) * 100}%` }}>
+                      {startMeasure + i}
+                    </span>
+                  ),
+                )}
+              </div>
+              <div className="sheet-chords" style={{ marginLeft: GUTTER_WIDTH, width: inner }}>
                 {winChords.map((seg) => (
                   <span
                     key={`${seg.startSec}-${seg.label}`}
-                    style={{ left: `${((seg.startSec - win.startSec) / span) * 100}%` }}
+                    style={{
+                      left: `${Math.max(0, ((seg.startSec - win.startSec) / span) * 100)}%`,
+                    }}
                   >
                     {seg.label}
                   </span>
                 ))}
               </div>
-              {vNotes.length ? (
+              <div className="sheet-staves">
                 <div className="sheet-staff">
                   <div className="sheet-staff-row">
                     <StaffGutter model={model} />
@@ -183,47 +222,56 @@ export default function TabSheet({
                           : null
                       }
                       fmt={() => ""}
-                      onSeekClick={(event) => {
-                        const box = event.currentTarget.getBoundingClientRect();
-                        const x = event.clientX - box.left;
-                        onSeek(win.startSec + (x / Math.max(1, box.width)) * span);
-                      }}
+                      onSeekClick={seek}
                     />
                   </div>
                 </div>
-              ) : null}
-              {gNotes.length ? (
-              <div className="sheet-tab" style={{ marginLeft: GUTTER_WIDTH }}>
-                <svg width={inner} height={10 + guitarStrings.length * TAB_LINE_GAP} aria-label="Guitar tab">
-                  {guitarStrings.map((string, index) => (
-                    <g key={string.label}>
-                      <line
-                        x1="0"
-                        x2={inner}
-                        y1={8 + index * TAB_LINE_GAP}
-                        y2={8 + index * TAB_LINE_GAP}
-                        stroke="currentColor"
-                        strokeOpacity="0.45"
-                      />
-                      <text x="-14" y={11 + index * TAB_LINE_GAP} fontSize="9" fill="currentColor" textAnchor="end">
-                        {string.label}
-                      </text>
-                    </g>
+                <div className="sheet-tab-row">
+                  <div className="sheet-tab-gutter" aria-hidden>
+                    TAB
+                  </div>
+                  <svg
+                    className="sheet-tab"
+                    width={inner}
+                    height={tabH}
+                    aria-label="Guitar tab"
+                    onClick={seek}
+                  >
+                    {guitarStrings.map((string, index) => (
+                      <g key={string.label}>
+                        <line
+                          x1="0"
+                          x2={inner}
+                          y1={8 + index * TAB_LINE_GAP}
+                          y2={8 + index * TAB_LINE_GAP}
+                          stroke="currentColor"
+                          strokeOpacity="0.9"
+                        />
+                        <text x="-10" y={11 + index * TAB_LINE_GAP} fontSize="9" fill="currentColor" textAnchor="end">
+                          {string.label}
+                        </text>
+                      </g>
+                    ))}
+                    {gNotes.map((note, i) => {
+                      if (note.string == null || note.fret == null) return null;
+                      const x = ((note.startSec - win.startSec) / span) * inner;
+                      const y = 11 + note.string * TAB_LINE_GAP;
+                      return (
+                        <text key={`${note.startSec}-${i}`} x={x} y={y} fontSize="10" fill="currentColor">
+                          {note.fret}
+                        </text>
+                      );
+                    })}
+                  </svg>
+                </div>
+                <div className="sheet-bar-overlay" style={{ left: GUTTER_WIDTH, width: inner }} aria-hidden>
+                  {localBars.map((t) => (
+                    <span key={`ov-${t}`} className="sheet-bar-line" style={{ left: t * pxPerSec }} />
                   ))}
-                  {gNotes.map((note, i) => {
-                    if (note.string == null || note.fret == null) return null;
-                    const x = ((note.startSec - win.startSec) / span) * inner;
-                    const y = 11 + note.string * TAB_LINE_GAP;
-                    return (
-                      <text key={`${note.startSec}-${i}`} x={x} y={y} fontSize="10" fill="currentColor">
-                        {note.fret}
-                      </text>
-                    );
-                  })}
-                </svg>
+                  <span className="sheet-bar-line sheet-bar-end" style={{ left: inner - 1 }} />
+                </div>
               </div>
-              ) : null}
-              <div className="sheet-lyrics" style={{ marginLeft: GUTTER_WIDTH }}>
+              <div className="sheet-lyrics" style={{ marginLeft: GUTTER_WIDTH, width: inner }}>
                 {winLyrics.map((line) => (
                   <span
                     key={`${line.startSec}-${line.text}`}
@@ -236,6 +284,7 @@ export default function TabSheet({
             </section>
           );
         })}
+        </div>
       </div>
     </article>
   );
