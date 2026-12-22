@@ -153,7 +153,7 @@ export default function TabSheet({
       <p className="hint">
         Estimated from this mix — not a licensed transcription. Chord names follow Concert key /
         Nashville from the chord lane. Treble is the lead vocal melody. TAB shows open-position
-        chord shapes at each change, not a strum pattern (down/up from this mix is a guess).
+        chord voicings at each change.
       </p>
       {melodyStatus === "running" ? <p className="hint">Calculating vocal melody…</p> : null}
       {melodyStatus === "needs-tab" && onFillMelody ? (

@@ -42,7 +42,7 @@ export function chordShape(label: string): ChordShape | null {
   return { label: triad, frets: SHAPES[triad] };
 }
 
-/** Open-position shapes at each chord change — voicings, not a strum pattern. */
+/** Open-position chord voicings at each chord change. */
 export function chordVoicingsInWindow(
   segments: ChordSegment[] | undefined,
   startSec: number,
