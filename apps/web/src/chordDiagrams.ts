@@ -1,7 +1,7 @@
 import { parseChordLabel } from "./chordEdit.ts";
 import type { ChordQuality, ChordSegment } from "./types";
 
-/** Open-position guitar shapes, strings high e → low E. -1 mute, 0 open. */
+/** Voicings are stored high e → low E (TAB order). Chord boxes draw the reverse. -1 mute, 0 open. */
 
 export type CageId = "C" | "A" | "G" | "E" | "D";
 
@@ -78,6 +78,14 @@ function shiftFrets(frets: number[], semitones: number): number[] {
 function positionOf(frets: number[]): number {
   const played = frets.filter((fret) => fret > 0);
   return played.length ? Math.min(...played) : 0;
+}
+
+const DIAGRAM_LEFT = 10;
+const DIAGRAM_STRING_GAP = 6.4;
+
+/** Chord-chart slot: low E on the left, high e on the right. `highEIndex` is 0 = high e. */
+export function diagramStringX(highEIndex: number, count = 6): number {
+  return DIAGRAM_LEFT + (count - 1 - highEIndex) * DIAGRAM_STRING_GAP;
 }
 
 export function qualityFamily(quality: ChordQuality | string | undefined): "maj" | "min" | null {

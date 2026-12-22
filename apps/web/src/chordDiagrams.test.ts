@@ -4,6 +4,7 @@ import {
   chordShape,
   chordVoicingsInWindow,
   defaultCageId,
+  diagramStringX,
   uniqueChordLabels,
   uniqueSongChords,
   voicingKey,
@@ -21,6 +22,9 @@ function assertEqual<T>(got: T, expected: T, label: string): void {
 }
 
 assert(chordShape("C")?.frets[0] === 0, "C high e is open");
+assertEqual(diagramStringX(0), 42, "high e is the rightmost chord-box string");
+assertEqual(diagramStringX(5), 10, "low E is the leftmost chord-box string");
+assert(diagramStringX(5) < diagramStringX(0), "neck reads low E → high e left to right");
 assert(chordShape("Am") != null, "Am shape");
 assert(chordShape("Gmaj")?.frets.length === 6, "Gmaj uses G");
 assert(chordShape("G7")?.label === "G", "G7 uses the G triad shape");

@@ -3,6 +3,7 @@ import StemStaff, { GUTTER_WIDTH, StaffGutter } from "./StemStaff";
 import {
   cageVariants,
   chordVoicingsInWindow,
+  diagramStringX,
   parseCageId,
   resolveCageId,
   uniqueSongChords,
@@ -111,7 +112,7 @@ function ChordDiagram({
   const barreAt = played.filter((fret) => fret === minFret).length >= 3 && minFret > 0 ? minFret : 0;
   return (
     <figure className="sheet-diagram">
-      <svg viewBox="0 0 50 58" width="50" height="58" aria-hidden>
+      <svg viewBox="0 0 50 66" width="72" height="95" aria-label={`${label} chord, low E left, high e right`}>
         {!nut && minFret > 1 ? (
           <text x="3" y="18" fontSize="7" fill="currentColor">
             {base}
@@ -128,17 +129,20 @@ function ChordDiagram({
             strokeWidth={fret === 0 && nut ? 2.2 : 1}
           />
         ))}
-        {frets.map((_, string) => (
-          <line
-            key={`s${string}`}
-            x1={10 + string * 6.4}
-            x2={10 + string * 6.4}
-            y1="10"
-            y2="50"
-            stroke="currentColor"
-            strokeWidth="1"
-          />
-        ))}
+        {frets.map((_, string) => {
+          const x = diagramStringX(string, frets.length);
+          return (
+            <line
+              key={`s${string}`}
+              x1={x}
+              x2={x}
+              y1="10"
+              y2="50"
+              stroke="currentColor"
+              strokeWidth="1"
+            />
+          );
+        })}
         {barreAt ? (
           <rect
             x="8"
@@ -151,7 +155,7 @@ function ChordDiagram({
           />
         ) : null}
         {frets.map((fret, string) => {
-          const x = 10 + string * 6.4;
+          const x = diagramStringX(string, frets.length);
           if (fret < 0) {
             return (
               <text key={string} x={x} y="8" textAnchor="middle" fontSize="6">
@@ -166,6 +170,18 @@ function ChordDiagram({
           const y = 10 + (fret - base + 0.5) * 10;
           return <circle key={string} cx={x} cy={Math.min(45, y)} r="2.4" fill="currentColor" />;
         })}
+        {["e", "B", "G", "D", "A", "E"].map((name, string) => (
+          <text
+            key={`n${name}`}
+            x={diagramStringX(string, frets.length)}
+            y="57"
+            textAnchor="middle"
+            fontSize="7"
+            fill="currentColor"
+          >
+            {name}
+          </text>
+        ))}
       </svg>
       <figcaption>
         <span>{label}</span>
