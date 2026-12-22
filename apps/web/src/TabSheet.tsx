@@ -23,7 +23,7 @@ import {
   snapNotesToLyrics,
   systemWindowsFromBars,
   tokensInWindow,
-} from "./tabSheet";
+} from "./sheetLayout";
 import DurationLegend from "./DurationLegend";
 import {
   draftSheetMeta,

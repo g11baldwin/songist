@@ -8,7 +8,7 @@ import {
   snapNotesToLyrics,
   systemWindows,
   systemWindowsFromBars,
-} from "./tabSheet.ts";
+} from "./sheetLayout.ts";
 
 function assert(cond: unknown, label: string): void {
   if (!cond) throw new Error(label);
@@ -85,4 +85,4 @@ const far = snapNotesToLyrics(
 );
 assertEqual(far[0].startSec, 1.8, "far notes stay put");
 
-console.log("tabSheet.test.ts ok");
+console.log("sheetLayout.test.ts ok");

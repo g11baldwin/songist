@@ -1,3 +1,4 @@
+/** Lead-sheet layout helpers. Named apart from TabSheet.tsx so macOS can import both. */
 import type { ChordSegment, LyricLine, LyricWord, TabNote } from "./types";
 
 export type SheetWindow = {
