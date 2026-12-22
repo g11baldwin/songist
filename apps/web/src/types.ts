@@ -148,10 +148,17 @@ export type VocalsPayload = {
   rmsDb: number;
 };
 
+export type LyricWord = {
+  startSec: number;
+  endSec: number;
+  text: string;
+};
+
 export type LyricLine = {
   startSec: number;
   endSec: number;
   text: string;
+  words?: LyricWord[];
 };
 
 export type LyricsPayload = {

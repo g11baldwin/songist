@@ -1,4 +1,4 @@
-import type { ChordSegment, LyricLine, TabNote } from "./types";
+import type { ChordSegment, LyricLine, LyricWord, TabNote } from "./types";
 
 export type SheetWindow = {
   startSec: number;
@@ -92,6 +92,66 @@ export function notesInWindow(notes: TabNote[] | undefined, startSec: number, en
 export function lyricsInWindow(lines: LyricLine[] | undefined, startSec: number, endSec: number): LyricLine[] {
   if (!lines?.length) return [];
   return lines.filter((line) => line.startSec < endSec && (line.endSec || line.startSec) > startSec);
+}
+
+/** Word times when Whisper has them; otherwise space tokens across the line. */
+export function lyricTokens(lines: LyricLine[] | undefined): LyricWord[] {
+  if (!lines?.length) return [];
+  const out: LyricWord[] = [];
+  for (const line of lines) {
+    const timed = (line.words ?? []).filter((word) => word.text.trim());
+    if (timed.length) {
+      out.push(...timed.map((word) => ({ ...word, text: word.text.trim() })));
+      continue;
+    }
+    const tokens = line.text.trim().split(/\s+/).filter(Boolean);
+    if (!tokens.length) continue;
+    const span = Math.max(0.08, (line.endSec || line.startSec) - line.startSec);
+    tokens.forEach((text, i) => {
+      const start = line.startSec + (i / tokens.length) * span;
+      const end = line.startSec + ((i + 1) / tokens.length) * span;
+      out.push({ startSec: start, endSec: end, text });
+    });
+  }
+  return out;
+}
+
+export function tokensInWindow(tokens: LyricWord[], startSec: number, endSec: number): LyricWord[] {
+  return tokens.filter((tok) => tok.startSec < endSec && tok.endSec > startSec);
+}
+
+/** Pull sung pitches onto the nearest lyric word when they already sit close. */
+export function snapNotesToLyrics(
+  notes: TabNote[],
+  tokens: LyricWord[],
+  maxShiftSec = 0.22,
+): TabNote[] {
+  if (!notes.length || !tokens.length) return notes;
+  const used = new Set<number>();
+  const startAt = new Map<number, number>();
+  const syllables = [...tokens].sort((a, b) => a.startSec - b.startSec);
+  for (const syl of syllables) {
+    let bestI = -1;
+    let bestD = maxShiftSec;
+    notes.forEach((note, i) => {
+      if (used.has(i)) return;
+      const d = Math.abs(note.startSec - syl.startSec);
+      if (d <= bestD) {
+        bestD = d;
+        bestI = i;
+      }
+    });
+    if (bestI >= 0) {
+      used.add(bestI);
+      startAt.set(bestI, syl.startSec);
+    }
+  }
+  return notes.map((note, i) => {
+    const start = startAt.get(i);
+    if (start == null) return note;
+    const dur = Math.max(0.04, note.endSec - note.startSec);
+    return { ...note, startSec: start, endSec: start + dur };
+  });
 }
 
 export function chordsInWindow(segments: ChordSegment[] | undefined, startSec: number, endSec: number): ChordSegment[] {

@@ -19,10 +19,12 @@ export function applyLyricLineEdits(job: AnalysisJob, texts: string[]): Analysis
   const payload = lyrics.payload;
   let nextPayload: LyricsPayload;
   if (payload.lines.length) {
-    const lines = payload.lines.map((line, i) => ({
-      ...line,
-      text: (texts[i] ?? line.text).replace(/\s+/g, " ").trim(),
-    }));
+    const lines = payload.lines.map((line, i) => {
+      const text = (texts[i] ?? line.text).replace(/\s+/g, " ").trim();
+      const next = { ...line, text };
+      if (text !== line.text.trim()) delete next.words;
+      return next;
+    });
     nextPayload = {
       ...payload,
       lines,

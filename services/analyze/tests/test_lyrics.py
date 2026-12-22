@@ -26,6 +26,25 @@ def _complete_lyrics_payload() -> dict:
     }
 
 
+def test_lines_from_segments_keeps_word_times() -> None:
+    lines = lines_from_segments(
+        [
+            {
+                "start": 0.4,
+                "end": 2.1,
+                "text": "Hello darkness",
+                "words": [
+                    {"word": " Hello", "start": 0.42, "end": 0.8},
+                    {"word": "darkness", "start": 0.9, "end": 1.6},
+                ],
+            }
+        ]
+    )
+    assert lines[0]["words"][0]["text"] == "Hello"
+    assert lines[0]["words"][0]["startSec"] == 0.42
+    assert lines[0]["words"][1]["startSec"] == 0.9
+
+
 def test_lines_from_segments_drops_empty_and_orders() -> None:
     lines = lines_from_segments(
         [

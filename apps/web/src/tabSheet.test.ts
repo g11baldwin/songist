@@ -2,8 +2,10 @@ import {
   alignedBarTimes,
   asTabNotes,
   firstMeasureNumber,
+  lyricTokens,
   melodySummary,
   placeOnNeck,
+  snapNotesToLyrics,
   systemWindows,
   systemWindowsFromBars,
 } from "./tabSheet.ts";
@@ -52,5 +54,35 @@ assertEqual(firstMeasureNumber([0, 2, 4, 6, 8, 10], 8), 5, "window at 8s is meas
 const placed = asTabNotes([{ startSec: 0, endSec: 0.4, midi: 64, name: "E4" }]);
 assertEqual(placed[0].string, 0, "open high E TAB string");
 assertEqual(placed[0].fret, 0, "open high E TAB fret");
+
+const spaced = lyricTokens([{ startSec: 0, endSec: 2, text: "hello darkness" }]);
+assertEqual(spaced.length, 2, "two tokens from a phrase");
+assertEqual(spaced[0].text, "hello", "first word");
+assert(spaced[1].startSec > spaced[0].startSec, "second word later");
+
+const worded = lyricTokens([
+  {
+    startSec: 0,
+    endSec: 2,
+    text: "hello darkness",
+    words: [
+      { startSec: 0.1, endSec: 0.5, text: "hello" },
+      { startSec: 0.6, endSec: 1.1, text: "darkness" },
+    ],
+  },
+]);
+assertEqual(worded[0].startSec, 0.1, "uses Whisper word time");
+
+const snapped = snapNotesToLyrics(
+  [{ startSec: 0.18, endSec: 0.5, midi: 64, name: "E4" }],
+  [{ startSec: 0.1, endSec: 0.5, text: "hello" }],
+);
+assertEqual(snapped[0].startSec, 0.1, "note snaps onto the sung word");
+
+const far = snapNotesToLyrics(
+  [{ startSec: 1.8, endSec: 2.1, midi: 64, name: "E4" }],
+  [{ startSec: 0.1, endSec: 0.5, text: "hello" }],
+);
+assertEqual(far[0].startSec, 1.8, "far notes stay put");
 
 console.log("tabSheet.test.ts ok");

@@ -7,10 +7,12 @@ import {
   barsInWindow,
   chordsInWindow,
   firstMeasureNumber,
-  lyricsInWindow,
+  lyricTokens,
   notesInWindow,
   shiftNotes,
+  snapNotesToLyrics,
   systemWindowsFromBars,
+  tokensInWindow,
 } from "./tabSheet";
 import { barTimesSec, buildStaffModel, clefForTab, timeTicks } from "./stemNotation";
 import type { ChordSegment, LyricLine, TabNote, TabString } from "./types";
@@ -152,8 +154,8 @@ export default function TabSheet({
       </div>
       <p className="hint">
         Estimated from this mix — not a licensed transcription. Chord names follow Concert key /
-        Nashville from the chord lane. Treble is the lead vocal melody. TAB shows open-position
-        chord voicings at each change.
+        Nashville from the chord lane. Treble is the lead vocal melody, lined up with the sung
+        words. TAB shows open-position chord voicings at each change.
       </p>
       {melodyStatus === "running" ? <p className="hint">Calculating vocal melody…</p> : null}
       {melodyStatus === "needs-tab" && onFillMelody ? (
@@ -190,10 +192,13 @@ export default function TabSheet({
         {windows.map((win) => {
           const span = Math.max(0.5, win.endSec - win.startSec);
           const pxPerSec = inner / span;
-          const vNotes = notesInWindow(staffNotes, win.startSec, win.endSec);
+          const winTokens = tokensInWindow(lyricTokens(lyrics), win.startSec, win.endSec);
+          const vNotes = snapNotesToLyrics(
+            notesInWindow(staffNotes, win.startSec, win.endSec),
+            winTokens,
+          );
           const winChords = chordsInWindow(chords, win.startSec, win.endSec);
           const voicings = chordVoicingsInWindow(chords, win.startSec, win.endSec);
-          const winLyrics = lyricsInWindow(lyrics, win.startSec, win.endSec);
           const localBars = barsInWindow(songBars, win.startSec, win.endSec);
           const startMeasure = firstMeasureNumber(songBars, win.startSec);
           const shifted = shiftNotes(vNotes, win.startSec);
@@ -307,12 +312,12 @@ export default function TabSheet({
                 </div>
               </div>
               <div className="sheet-lyrics" style={{ marginLeft: GUTTER_WIDTH, width: inner }}>
-                {winLyrics.map((line) => (
+                {winTokens.map((tok, i) => (
                   <span
-                    key={`${line.startSec}-${line.text}`}
-                    style={{ left: `${((line.startSec - win.startSec) / span) * 100}%` }}
+                    key={`${tok.startSec}-${tok.text}-${i}`}
+                    style={{ left: `${Math.max(0, ((tok.startSec - win.startSec) / span) * 100)}%` }}
                   >
-                    {line.text}
+                    {tok.text}
                   </span>
                 ))}
               </div>
