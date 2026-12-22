@@ -199,6 +199,28 @@ export function compareLessons(
     );
   }
 
+  if (yours.melody && ref?.melody) {
+    const yoursSpan = yours.melody.midiHigh - yours.melody.midiLow;
+    const refSpan = ref.melody.midiHigh - ref.melody.midiLow;
+    push(
+      out,
+      "melody",
+      "Top line",
+      `${yours.melody.noteCount} notes · ${yoursSpan} semitones vs ${refName(ref)} ${ref.melody.noteCount} · ${refSpan}`,
+      "Pitch-track of the vocal (or guitar) stem, not a score. A much narrower range often feels less sung; a much busier note count can be hooky or cluttered — listen before you rewrite.",
+      Math.abs(yoursSpan - refSpan) > 7 ? "watch" : "note",
+    );
+  } else if (yours.melody) {
+    push(
+      out,
+      "melody",
+      "Top line",
+      `${yours.melody.noteCount} captured notes · ${yours.melody.midiHigh - yours.melody.midiLow} semitones`,
+      "Calculate tab on both this mix and the chosen song to compare melody range and density.",
+      "note",
+    );
+  }
+
   if (yours.lyricLines != null) {
     push(
       out,
@@ -216,9 +238,9 @@ export function compareLessons(
     push(
       out,
       "how",
-      "How to compare to a hit",
+      "Pick a specific song",
       "Save a mix you have on this computer",
-      "Songist does not include Billboard or Spotify audio. Open a widely heard record you have as a file, then save it as a named reference — the numbers stay on this machine after you leave the page. Genre chips only describe typical commercial ranges — they do not name a chart hit.",
+      "Compare against one song you choose — not a generic commercial average. Open that mix as a file, save it as a named reference, then turn it On. Typical ranges stay optional.",
       "note",
     );
   }

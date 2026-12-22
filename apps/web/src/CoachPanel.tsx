@@ -21,12 +21,12 @@ export default function CoachPanel({ job, genre, refs, health, onError }: Props)
   const available = runtime?.available === true;
   const lineCount = job.analyses.lyrics?.payload?.lines?.filter((line) => line.text.trim()).length ?? 0;
 
-  const send = async () => {
-    const text = draft.trim();
-    if (!text || busy || !available) return;
-    const nextTurns: ChatTurn[] = [...turns, { role: "user", content: text }];
+  const send = async (text: string, mode: "chat" | "critique" | "suggest" = "chat") => {
+    const trimmed = text.trim();
+    if (!trimmed || busy || !available) return;
+    const nextTurns: ChatTurn[] = [...turns, { role: "user", content: trimmed }];
     setTurns(nextTurns);
-    setDraft("");
+    if (mode === "chat") setDraft("");
     setBusy(true);
     onError(null);
     try {
@@ -34,6 +34,7 @@ export default function CoachPanel({ job, genre, refs, health, onError }: Props)
         messages: nextTurns,
         genre,
         references: refs,
+        mode,
       });
       setTurns([...nextTurns, { role: "assistant", content: result.reply }]);
     } catch (err) {
@@ -47,10 +48,11 @@ export default function CoachPanel({ job, genre, refs, health, onError }: Props)
     <div className="coach-panel">
       <h4>Coach</h4>
       <p className="hint">
-        Talks story and arrangement from this mix’s numbers
-        {lineCount ? ` and ${lineCount} transcribed line${lineCount === 1 ? "" : "s"}` : ""}.
-        It does not look up or paste a hit’s published lyrics.
-        {refs.length ? ` Reference files are metrics only (${refs.map((row) => row.name || row.filename).join(", ")}).` : ""}
+        Analyze writes a critique with why (lyrics, melody, pocket, arrangement). Suggest proposes
+        enhancements toward
+        {refs.length ? ` ${refs.map((row) => row.name || row.filename).join(", ")}` : " the genre lane"}
+        . Chat stays open for follow-ups. Numbers and Whisper lines only — not a hit’s published lyrics.
+        {lineCount ? ` ${lineCount} transcribed line${lineCount === 1 ? "" : "s"}.` : ""}
       </p>
       {!available && <p className="warn">{runtime?.warning ?? "Coach is off until the analyze API has SONGIST_LLM_API_KEY or OPENAI_API_KEY."}</p>}
       {turns.length > 0 && (
@@ -67,9 +69,37 @@ export default function CoachPanel({ job, genre, refs, health, onError }: Props)
         className="coach-compose"
         onSubmit={(event) => {
           event.preventDefault();
-          void send();
+          void send(draft);
         }}
       >
+        <div className="coach-presets">
+          <button
+            type="button"
+            className="chip"
+            disabled={!available || busy}
+            onClick={() =>
+              void send(
+                "Critique this mix in detail. For lyrics, melody, and the rhythm section, say what is weak or working and why, citing the numbers and my transcribed lines.",
+                "critique",
+              )
+            }
+          >
+            Analyze mix
+          </button>
+          <button
+            type="button"
+            className="chip"
+            disabled={!available || busy}
+            onClick={() =>
+              void send(
+                "Suggest concrete enhancements so this mix moves toward the chosen reference (or the genre lane if none). Melody, lead vocal tonality, EQ/filter, arrangement. For each: what, why, and how to try it.",
+                "suggest",
+              )
+            }
+          >
+            Suggest
+          </button>
+        </div>
         <label className="sr-only" htmlFor="coach-draft">
           Ask the coach
         </label>

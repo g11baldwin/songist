@@ -10,7 +10,9 @@ import {
   getJob,
   listJobs,
   patchChordSegments,
+  saveSheetMeta,
   spectrogramUrl,
+  startStemTab,
 } from "./api";
 import { mergeJobLibraries } from "./jobsPayload";
 import type { Health, Inbox, JobLibrary, JobSummary } from "./api";
@@ -55,6 +57,7 @@ import {
 import FreqView from "./FreqView";
 import MixViewer from "./MixViewer";
 import ComparePanel from "./ComparePanel";
+import TabSheet from "./TabSheet";
 import AuditionPanel from "./AuditionPanel";
 import { clampPan } from "./freqZoom";
 import { tempoHalfWidth, tempoRangeLabel } from "./tempoRange";
@@ -179,6 +182,7 @@ export default function App() {
   const discardJobRef = useRef(false);
   const jobRef = useRef<AnalysisJob | null>(null);
   const chordDirtyRef = useRef(false);
+  const vocalTabRequestedRef = useRef<string | null>(null);
   jobRef.current = job;
 
   const dropMissingJob = useCallback(() => {
@@ -220,6 +224,7 @@ export default function App() {
     setPan(0);
     setSelectedChordKey(null);
     chordDirtyRef.current = false;
+    vocalTabRequestedRef.current = null;
   }, [job?.id]);
 
   const ready = job?.status === "complete";
@@ -239,6 +244,35 @@ export default function App() {
     job?.analyses.lyrics?.status === "running" ||
       (job?.analyses.lyrics?.status === "pending" && job.analyses.stems?.status === "complete"),
   );
+  const vocalTab = job?.analyses.tabs?.payload?.stems?.vocals;
+  const stemsSeparated = job?.analyses.stems?.status === "complete";
+  const hasVocalStem = Boolean(job?.analyses.stems?.payload?.files?.vocals);
+  const melodyStatus: "ready" | "running" | "needs-stems" | "needs-tab" = vocalTab?.status === "complete"
+    ? "ready"
+    : vocalTab?.status === "running" || job?.analyses.tabs?.status === "running"
+      ? "running"
+      : stemsSeparated && hasVocalStem
+        ? "needs-tab"
+        : "needs-stems";
+
+  const fillVocalMelody = useCallback(async () => {
+    const current = jobRef.current;
+    if (!current) return;
+    setError(null);
+    try {
+      keepJob(await startStemTab(current.id, "vocals"));
+    } catch (err) {
+      vocalTabRequestedRef.current = null;
+      setError(err instanceof Error ? err.message : "Vocal melody failed");
+    }
+  }, [keepJob]);
+
+  useEffect(() => {
+    if (!job || melodyStatus !== "needs-tab") return;
+    if (vocalTabRequestedRef.current === job.id) return;
+    vocalTabRequestedRef.current = job.id;
+    void fillVocalMelody();
+  }, [job?.id, melodyStatus, fillVocalMelody]);
   const durationSec = duration || job?.audio.durationSec || 0;
 
   const startClock = () => {
@@ -1305,6 +1339,34 @@ export default function App() {
             setGraphStems([]);
             setFollowPlayGraph(false);
           }}
+        />
+      )}
+
+      {showSong && job && ready && (
+        <TabSheet
+          title={job.audio.filename}
+          durationSec={durationSec}
+          bpm={tempo?.payload?.bpm ?? null}
+          beatTimesSec={tempo?.payload?.beatTimesSec ?? []}
+          concertKey={key?.payload ?? job.analyses.chords?.payload?.keyHint ?? null}
+          chordNotation={chordNotation}
+          chords={chordSegments}
+          lyrics={job.analyses.lyrics?.payload?.lines ?? []}
+          vocalNotes={job.analyses.tabs?.payload?.stems?.vocals?.notes}
+          guitarStrings={
+            job.analyses.tabs?.payload?.stems?.guitar?.strings ??
+            job.analyses.tabs?.payload?.stems?.other?.strings
+          }
+          melodyStatus={melodyStatus}
+          onFillMelody={() => void fillVocalMelody()}
+          sheetMeta={job.sheetMeta}
+          createdAt={job.createdAt}
+          onSaveMeta={async (meta) => {
+            setError(null);
+            keepJob(await saveSheetMeta(job.id, meta));
+          }}
+          currentTime={currentTime}
+          onSeek={seekTo}
         />
       )}
 

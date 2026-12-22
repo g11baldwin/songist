@@ -26,6 +26,27 @@ _HEADER_HINT = (
 )
 
 
+CRITIQUE_PROMPT = """You are doing a structured critique of the user's own mix.
+
+For each area, say whether it is a weakness or a strength and WHY, citing the JSON numbers and the user's transcribed lines:
+- Lyrics: clarity, emotion, specificity (Whisper lines only — never another artist's published lyrics)
+- Melody / top line: range, repetition, interest (tab summary if present)
+- Rhythm section: pocket/sync (drumPocket) and whether drums, bass, and the rest feel complementary
+- Arrangement / instrumentation: missing or crowded stems
+
+Be specific. Do not give a hit-score. Do not invent facts that are not in the JSON."""
+
+SUGGEST_PROMPT = """You are suggesting enhancements so THIS mix can move toward the user's chosen reference metrics (or the genre lane if none).
+
+Cover, with a what / why / how for each:
+- Melody line (contour, range, space)
+- Lead vocal tonality and presence
+- Filter and EQ
+- Arrangement
+
+These are mix and writing notes, not a bounced master. Do not invent the reference's lyrics. Do not claim the song will chart."""
+
+
 class CoachConfigError(RuntimeError):
     """Local env/key problem. The API should return 4xx, not 500."""
 
@@ -133,6 +154,21 @@ def metrics_from_doc(doc: dict[str, Any]) -> dict[str, Any]:
             labels.append(label)
     present = ((analyses.get("instrumentation") or {}).get("payload") or {}).get("present") or []
     vocals = (analyses.get("vocals") or {}).get("payload") or {}
+    pocket = (analyses.get("drumPocket") or {}).get("payload") or {}
+    tabs = ((analyses.get("tabs") or {}).get("payload") or {}).get("stems") or {}
+    melody = None
+    for stem_name in ("vocals", "guitar", "other", "bass"):
+        notes = ((tabs.get(stem_name) or {}).get("notes") or []) if isinstance(tabs, dict) else []
+        if notes:
+            midis = [int(n["midi"]) for n in notes if isinstance(n, dict) and "midi" in n]
+            if midis:
+                melody = {
+                    "stem": stem_name,
+                    "noteCount": len(midis),
+                    "midiLow": min(midis),
+                    "midiHigh": max(midis),
+                }
+                break
     band_db = []
     for band in bands:
         series = band.get("dbOverTime") or []
@@ -157,6 +193,8 @@ def metrics_from_doc(doc: dict[str, Any]) -> dict[str, Any]:
             for item in present
         ],
         "vocalPresent": vocals.get("present") if vocals else None,
+        "drumPocketMs": pocket.get("meanAbsOffsetMs"),
+        "melody": melody,
     }
 
 
@@ -192,6 +230,8 @@ def sanitize_reference(snapshot: dict[str, Any]) -> dict[str, Any]:
         "stemsPresent",
         "lyricLines",
         "vocalPresent",
+        "melody",
+        "drumPocketMs",
     }
     clean = {key: snapshot[key] for key in allowed if key in snapshot}
     clean.pop("lines", None)
@@ -206,6 +246,7 @@ def build_messages(
     genre: str | None,
     references: list[dict[str, Any]],
     history: list[dict[str, str]],
+    mode: str | None = None,
 ) -> list[dict[str, str]]:
     context = {
         "yourMix": metrics,
@@ -224,6 +265,10 @@ def build_messages(
             "content": "Analysis context (JSON):\n" + json.dumps(context, ensure_ascii=False),
         },
     ]
+    if mode == "critique":
+        messages.append({"role": "system", "content": CRITIQUE_PROMPT})
+    elif mode == "suggest":
+        messages.append({"role": "system", "content": SUGGEST_PROMPT})
     for item in history[-12:]:
         role = item.get("role")
         content = (item.get("content") or "").strip()

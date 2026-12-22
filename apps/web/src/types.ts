@@ -148,10 +148,17 @@ export type VocalsPayload = {
   rmsDb: number;
 };
 
+export type LyricWord = {
+  startSec: number;
+  endSec: number;
+  text: string;
+};
+
 export type LyricLine = {
   startSec: number;
   endSec: number;
   text: string;
+  words?: LyricWord[];
 };
 
 export type LyricsPayload = {
@@ -210,6 +217,10 @@ export type TabsPayload = {
   stems: Partial<Record<StemName, StemTabResult>>;
 };
 
+import type { SheetMeta } from "./sheetMeta";
+
+export type { ProOrg as SheetPro, SheetMeta } from "./sheetMeta";
+
 export type DecodePayload = {
   durationSec?: number;
 };
@@ -233,6 +244,7 @@ export type AnalysisJob = {
   createdAt: string;
   status: JobStatus;
   error: string | null;
+  sheetMeta?: SheetMeta | null;
   audio: {
     filename: string;
     durationSec: number | null;
