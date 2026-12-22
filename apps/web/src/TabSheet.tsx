@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import StemStaff, { GUTTER_WIDTH, StaffGutter } from "./StemStaff";
-import { chordShape, uniqueChordLabels } from "./chordDiagrams";
+import { chordShape, chordVoicingsInWindow } from "./chordDiagrams";
+import { displayChordLabel, keyTonic, type ChordNotation } from "./nashville";
 import {
   alignedBarTimes,
-  asTabNotes,
   barsInWindow,
   chordsInWindow,
   firstMeasureNumber,
@@ -33,11 +33,13 @@ type Props = {
   bpm?: number | null;
   beatTimesSec?: number[] | null;
   concertKey?: { key: string; scale: string } | null;
+  chordNotation?: ChordNotation;
   chords: ChordSegment[];
   lyrics: LyricLine[];
   vocalNotes?: TabNote[];
-  guitarNotes?: TabNote[];
   guitarStrings?: TabString[];
+  melodyStatus?: "ready" | "running" | "needs-stems" | "needs-tab";
+  onFillMelody?: () => void;
   currentTime: number;
   onSeek: (time: number) => void;
 };
@@ -97,11 +99,13 @@ export default function TabSheet({
   bpm,
   beatTimesSec,
   concertKey,
+  chordNotation = "concert",
   chords,
   lyrics,
   vocalNotes,
-  guitarNotes,
   guitarStrings = DEFAULT_GUITAR,
+  melodyStatus,
+  onFillMelody,
   currentTime,
   onSeek,
 }: Props) {
@@ -118,11 +122,23 @@ export default function TabSheet({
   }, []);
   const songBars = alignedBarTimes(barTimesSec(beatTimesSec, bpm, durationSec), durationSec);
   const windows = systemWindowsFromBars(songBars, durationSec, 4);
-  const diagrams = uniqueChordLabels(chords.map((seg) => seg.label))
-    .map((label) => ({ label, shape: chordShape(label) }))
-    .filter((row) => row.shape);
-  const staffNotes = vocalNotes?.length ? vocalNotes : guitarNotes;
-  const tabSource = guitarNotes?.length ? guitarNotes : vocalNotes;
+  const tonic = keyTonic(concertKey);
+  const diagrams = (() => {
+    const seen = new Set<string>();
+    const rows: { key: string; caption: string; frets: number[] }[] = [];
+    for (const seg of chords) {
+      const shape = chordShape(seg.label);
+      if (!shape || seen.has(shape.label)) continue;
+      seen.add(shape.label);
+      rows.push({
+        key: shape.label,
+        caption: displayChordLabel(seg, chordNotation, tonic),
+        frets: shape.frets,
+      });
+    }
+    return rows;
+  })();
+  const staffNotes = vocalNotes ?? [];
 
   const print = () => window.print();
 
@@ -135,25 +151,39 @@ export default function TabSheet({
         </button>
       </div>
       <p className="hint">
-        Estimated chords, sung pitches, and guitar frets from this mix — not a licensed transcription.
-        Each system is measure-by-measure: chords and melody on treble, the same line as guitar TAB
-        underneath. Bar lines run through both translations.
+        Estimated from this mix — not a licensed transcription. Chord names follow Concert key /
+        Nashville from the chord lane. Treble is the lead vocal melody. TAB shows open-position
+        chord shapes at each change, not a strum pattern (down/up from this mix is a guess).
       </p>
+      {melodyStatus === "running" ? <p className="hint">Calculating vocal melody…</p> : null}
+      {melodyStatus === "needs-tab" && onFillMelody ? (
+        <p className="hint">
+          <button type="button" className="chip" onClick={onFillMelody}>
+            Fill vocal melody
+          </button>{" "}
+          Runs pitch tracking on the vocals stem.
+        </p>
+      ) : null}
+      {melodyStatus === "needs-stems" ? (
+        <p className="hint">Separate stems, then fill vocal melody on the Vocals row.</p>
+      ) : null}
       <div className="sheet-page">
         <header className="sheet-title">
           <h2>{title.replace(/\.[^.]+$/, "") || "Untitled"}</h2>
           {concertKey ? (
             <p>
-              {concertKey.key} {concertKey.scale}
+              {chordNotation === "nashville" && tonic
+                ? `Nashville from ${concertKey.key} ${concertKey.scale}`
+                : `${concertKey.key} ${concertKey.scale}`}
               {bpm ? ` · ${Math.round(bpm)} BPM` : ""}
             </p>
           ) : null}
         </header>
         {diagrams.length ? (
           <div className="sheet-diagrams">
-            {diagrams.map((row) =>
-              row.shape ? <ChordDiagram key={row.label} label={row.label} frets={row.shape.frets} /> : null,
-            )}
+            {diagrams.map((row) => (
+              <ChordDiagram key={row.key} label={row.caption} frets={row.frets} />
+            ))}
           </div>
         ) : null}
         <div className="sheet-body" ref={pageRef}>
@@ -161,8 +191,8 @@ export default function TabSheet({
           const span = Math.max(0.5, win.endSec - win.startSec);
           const pxPerSec = inner / span;
           const vNotes = notesInWindow(staffNotes, win.startSec, win.endSec);
-          const gNotes = asTabNotes(notesInWindow(tabSource, win.startSec, win.endSec));
           const winChords = chordsInWindow(chords, win.startSec, win.endSec);
+          const voicings = chordVoicingsInWindow(chords, win.startSec, win.endSec);
           const winLyrics = lyricsInWindow(lyrics, win.startSec, win.endSec);
           const localBars = barsInWindow(songBars, win.startSec, win.endSec);
           const startMeasure = firstMeasureNumber(songBars, win.startSec);
@@ -201,7 +231,7 @@ export default function TabSheet({
                       left: `${Math.max(0, ((seg.startSec - win.startSec) / span) * 100)}%`,
                     }}
                   >
-                    {seg.label}
+                    {displayChordLabel(seg, chordNotation, tonic)}
                   </span>
                 ))}
               </div>
@@ -252,15 +282,20 @@ export default function TabSheet({
                         </text>
                       </g>
                     ))}
-                    {gNotes.map((note, i) => {
-                      if (note.string == null || note.fret == null) return null;
-                      const x = ((note.startSec - win.startSec) / span) * inner;
-                      const y = 11 + note.string * TAB_LINE_GAP;
-                      return (
-                        <text key={`${note.startSec}-${i}`} x={x} y={y} fontSize="10" fill="currentColor">
-                          {note.fret}
-                        </text>
-                      );
+                    {voicings.map((col, i) => {
+                      const x = Math.min(inner - 12, ((col.startSec - win.startSec) / span) * inner + 6);
+                      return col.frets.map((fret, string) => {
+                        const y = 11 + string * TAB_LINE_GAP;
+                        const glyph = fret < 0 ? "x" : String(fret);
+                        return (
+                          <g key={`${col.startSec}-${string}-${i}`}>
+                            <rect x={x - 3} y={y - 8} width={glyph.length > 1 ? 12 : 9} height={10} fill="#f6f1e6" />
+                            <text x={x} y={y} fontSize="10" fill="currentColor">
+                              {glyph}
+                            </text>
+                          </g>
+                        );
+                      });
                     })}
                   </svg>
                 </div>
