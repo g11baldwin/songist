@@ -1,16 +1,4 @@
-import {
-  EQ_HZ,
-  HARM_N,
-  appliedCents,
-  centsToRatio,
-  dbToGain,
-  lookupAtTime,
-  paramsAreDry,
-  type StemSoundParams,
-  type StemSoundPayload,
-} from "./stemSound.ts";
-
-const GRAIN = 1024;
+import { EQ_HZ, HARM_N, dbToGain, lookupAtTime, type StemSoundParams, type StemSoundPayload } from "./stemSound.ts";
 
 export type StemSoundListenOpts = {
   stemUrl: string;
@@ -18,21 +6,26 @@ export type StemSoundListenOpts = {
   onFrame?: (info: { time: number; cents: number | null }) => void;
 };
 
-function activeDb(values: number[] | undefined, i: number): boolean {
-  return Math.abs(values?.[i] ?? 0) > 0.05;
+function harmonicsWet(params: StemSoundParams): boolean {
+  return params.harmonicDb.some((v) => Math.abs(v) > 0.05);
+}
+
+function eqWet(params: StemSoundParams): boolean {
+  return params.eqDb.some((v) => Math.abs(v) > 0.05);
 }
 
 export class StemSoundListen {
   private ctx: AudioContext | null = null;
-  private processor: ScriptProcessorNode | null = null;
+  private source: AudioBufferSourceNode | null = null;
+  private worklet: AudioWorkletNode | null = null;
   private eq: BiquadFilterNode[] = [];
   private buffer: AudioBuffer | null = null;
-  private mono: Float32Array | null = null;
   private extras: HTMLAudioElement[] = [];
   private playing = false;
-  private read = 0;
-  private f0 = 0;
-  private phase = new Float64Array(HARM_N);
+  private fromSec = 0;
+  private startedAt = 0;
+  private frameTimer = 0;
+  private workletLoaded = false;
   private params: StemSoundParams = {
     cents: 0,
     vibratoAmount: 1,
@@ -40,27 +33,36 @@ export class StemSoundListen {
     eqDb: Array.from({ length: EQ_HZ.length }, () => 0),
   };
   private payload: StemSoundPayload | null = null;
-  private dry = true;
   private opts: StemSoundListenOpts;
+  private graphGen = 0;
 
   constructor(opts: StemSoundListenOpts) {
     this.opts = opts;
   }
 
   setParams(params: StemSoundParams): void {
+    const wasHarm = harmonicsWet(this.params);
+    const wasEq = eqWet(this.params);
     this.params = params;
-    this.dry = paramsAreDry(params);
-    this.wireEq();
+    if (!this.playing || !this.ctx || !this.buffer) return;
+    const nowHarm = harmonicsWet(params);
+    const nowEq = eqWet(params);
+    if (wasHarm !== nowHarm || wasEq !== nowEq) {
+      this.graph(this.currentTime);
+      return;
+    }
+    this.pushWorklet();
+    this.applyEqGains();
   }
 
   setPayload(payload: StemSoundPayload): void {
     this.payload = payload;
-    if (payload.f0Hz && payload.f0Hz > 0 && this.f0 === 0) this.f0 = payload.f0Hz;
+    this.pushWorklet();
   }
 
   get currentTime(): number {
-    if (!this.buffer) return 0;
-    return this.read / this.buffer.sampleRate;
+    if (!this.ctx || !this.playing) return this.fromSec;
+    return this.fromSec + Math.max(0, this.ctx.currentTime - this.startedAt);
   }
 
   async start(inSong: boolean, fromSec = 0): Promise<void> {
@@ -70,19 +72,11 @@ export class StemSoundListen {
     if (ctx.state === "suspended") await ctx.resume();
     const res = await fetch(this.opts.stemUrl, { cache: "no-store" });
     if (!res.ok) throw new Error("Could not load stem");
-    const buf = await ctx.decodeAudioData(await res.arrayBuffer());
-    this.buffer = buf;
-    this.mono = mixMono(buf);
-    this.read = Math.max(0, Math.min(buf.length - 1, Math.floor(fromSec * buf.sampleRate)));
-    this.phase.fill(0);
-    this.f0 = this.payload?.f0Hz && this.payload.f0Hz > 0 ? this.payload.f0Hz : 0;
-    this.dry = paramsAreDry(this.params);
-
-    const proc = ctx.createScriptProcessor(GRAIN, 1, 1);
-    this.processor = proc;
-    proc.onaudioprocess = (ev) => this.fill(ev.outputBuffer.getChannelData(0));
-    this.wireEq();
-
+    this.buffer = await ctx.decodeAudioData(await res.arrayBuffer());
+    if (!this.workletLoaded) {
+      await ctx.audioWorklet.addModule(new URL("./stemSoundWorklet.js", import.meta.url).href);
+      this.workletLoaded = true;
+    }
     if (inSong) {
       this.extras = this.opts.otherStemUrls.map((row) => {
         const a = new Audio(row.url);
@@ -92,35 +86,68 @@ export class StemSoundListen {
         return a;
       });
     }
-
     this.playing = true;
+    this.graph(fromSec);
   }
 
   stop(): void {
     this.playing = false;
-    this.processor?.disconnect();
-    this.processor = null;
-    this.eq.forEach((n) => n.disconnect());
-    this.eq = [];
+    if (this.frameTimer) cancelAnimationFrame(this.frameTimer);
+    this.frameTimer = 0;
+    this.tearGraph();
     void this.ctx?.close();
     this.ctx = null;
+    this.workletLoaded = false;
     this.extras.forEach((a) => {
       a.pause();
       a.src = "";
     });
     this.extras = [];
     this.buffer = null;
-    this.mono = null;
   }
 
-  private wireEq(): void {
-    const proc = this.processor;
-    const ctx = this.ctx;
-    if (!proc || !ctx) return;
-    proc.disconnect();
+  private tearGraph(): void {
+    const src = this.source;
+    this.source = null;
+    try {
+      src?.stop();
+    } catch {
+      /* already stopped */
+    }
+    src?.disconnect();
+    this.worklet?.disconnect();
+    this.worklet = null;
     this.eq.forEach((n) => n.disconnect());
     this.eq = [];
-    let node: AudioNode = proc;
+  }
+
+  private graph(fromSec: number): void {
+    const ctx = this.ctx;
+    const buf = this.buffer;
+    if (!ctx || !buf || !this.playing) return;
+    const gen = ++this.graphGen;
+    this.tearGraph();
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.onended = () => {
+      if (this.source === src) this.stop();
+    };
+    let node: AudioNode = src;
+    if (harmonicsWet(this.params) && this.workletLoaded) {
+      const ch = Math.max(1, buf.numberOfChannels);
+      const worklet = new AudioWorkletNode(ctx, "stem-harmonic-scale", {
+        numberOfInputs: 1,
+        numberOfOutputs: 1,
+        outputChannelCount: [ch],
+        channelCount: ch,
+        channelCountMode: "explicit",
+      });
+      this.worklet = worklet;
+      src.connect(worklet);
+      node = worklet;
+      this.pushWorklet();
+    }
+    this.eq = [];
     EQ_HZ.forEach((hz, i) => {
       const db = this.params.eqDb[i] ?? 0;
       if (Math.abs(db) < 0.05) return;
@@ -134,80 +161,40 @@ export class StemSoundListen {
       node = f;
     });
     node.connect(ctx.destination);
+    this.fromSec = Math.max(0, fromSec);
+    this.startedAt = ctx.currentTime;
+    this.source = src;
+    src.start(0, this.fromSec);
+    if (this.frameTimer) cancelAnimationFrame(this.frameTimer);
+    const tick = () => {
+      if (!this.playing || gen !== this.graphGen) return;
+      const t = this.currentTime;
+      const look = lookupAtTime(this.payload?.window, t);
+      this.opts.onFrame?.({ time: t, cents: look.cents });
+      this.pushWorklet();
+      this.frameTimer = requestAnimationFrame(tick);
+    };
+    this.frameTimer = requestAnimationFrame(tick);
   }
 
-  private fill(out: Float32Array): void {
-    const src = this.mono;
-    const buf = this.buffer;
-    if (!src || !buf || !this.playing) {
-      out.fill(0);
-      return;
-    }
-    const sr = buf.sampleRate;
-    const t0 = this.read / sr;
-    const look = lookupAtTime(this.payload?.window, t0);
-    const extra = this.dry ? 0 : appliedCents(this.params, look.residual);
-    const ratio = extra === 0 ? 1 : centsToRatio(extra);
-    if (ratio === 1) {
-      for (let i = 0; i < out.length; i += 1) {
-        const p = this.read + i;
-        out[i] = p >= 0 && p < src.length ? src[p] : 0;
-      }
-    } else {
-      for (let i = 0; i < out.length; i += 1) {
-        const pos = this.read + i * ratio;
-        const i0 = Math.floor(pos);
-        const frac = pos - i0;
-        const a = i0 >= 0 && i0 < src.length ? src[i0] : 0;
-        const b = i0 + 1 >= 0 && i0 + 1 < src.length ? src[i0 + 1] : 0;
-        out[i] = a + (b - a) * frac;
-      }
-    }
-    this.addHarmonics(out, sr, look.smoothHz ?? look.hz);
-    this.read += out.length;
-    if (this.read >= src.length) this.playing = false;
-    this.opts.onFrame?.({ time: t0, cents: look.cents });
+  private pushWorklet(): void {
+    if (!this.worklet) return;
+    const t = this.currentTime;
+    const look = lookupAtTime(this.payload?.window, t);
+    const f0 = look.smoothHz ?? look.hz ?? this.payload?.f0Hz ?? 0;
+    this.worklet.port.postMessage({
+      f0,
+      gains: this.params.harmonicDb.map((db) => dbToGain(db)),
+    });
   }
 
-  private addHarmonics(out: Float32Array, sr: number, instHz: number | null): void {
-    if (!this.params.harmonicDb.some((_, i) => activeDb(this.params.harmonicDb, i))) return;
-    const target = instHz && instHz > 0 ? instHz : this.payload?.f0Hz;
-    if (!(target && target > 0)) return;
-    this.f0 = this.f0 > 0 ? this.f0 + (target - this.f0) * 0.12 : target;
-    let power = 0;
-    for (let i = 0; i < out.length; i += 1) power += out[i] * out[i];
-    const rms = Math.sqrt(power / out.length);
-    if (rms < 1e-4) return;
-    const nyquist = sr / 2;
-    for (let k = 0; k < HARM_N; k += 1) {
-      const db = this.params.harmonicDb[k] ?? 0;
-      const freq = this.f0 * (k + 1);
-      if (Math.abs(db) < 0.05 || freq >= nyquist) continue;
-      const gain = dbToGain(db);
-      const measured = this.payload?.harmonics[k] ?? 0;
-      if (db < 0 && measured < 0.02) continue;
-      const mix = (gain - 1) * (0.1 + measured) * rms * 1.8;
-      const step = (2 * Math.PI * freq) / sr;
-      for (let i = 0; i < out.length; i += 1) {
-        this.phase[k] += step;
-        out[i] += mix * Math.sin(this.phase[k]);
-      }
-      this.phase[k] %= 2 * Math.PI;
-    }
+  private applyEqGains(): void {
+    let i = 0;
+    EQ_HZ.forEach((_, idx) => {
+      const db = this.params.eqDb[idx] ?? 0;
+      if (Math.abs(db) < 0.05) return;
+      if (this.eq[i]) this.eq[i].gain.value = db;
+      i += 1;
+    });
   }
-}
-
-function mixMono(buf: AudioBuffer): Float32Array {
-  const n = buf.length;
-  const out = new Float32Array(n);
-  const ch = buf.numberOfChannels;
-  for (let c = 0; c < ch; c += 1) {
-    const data = buf.getChannelData(c);
-    for (let i = 0; i < n; i += 1) out[i] += data[i];
-  }
-  if (ch > 1) {
-    const inv = 1 / ch;
-    for (let i = 0; i < n; i += 1) out[i] *= inv;
-  }
-  return out;
 }

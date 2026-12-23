@@ -253,7 +253,10 @@ export default function StemSoundPanel({ job, currentTime, durationSec, onTakeov
       )}
 
       <h4>Harmonics</h4>
-      <p className="hint">Gold bars follow the sliders. Boost adds that overtone to the listen; cut thins it.</p>
+      <p className="hint">
+        Gold bars follow the sliders. Each slider turns that overtone up or down in this stem — it
+        does not mix in a new tone.
+      </p>
       <div className="stem-sound-harms">
         {Array.from({ length: HARM_N }, (_, i) => {
           const here = payload?.harmonics[i] ?? 0;
