@@ -2719,6 +2719,89 @@ button.linkish {
   display: none;
 }
 
+.stem-sound-panel {
+  margin-top: 16px;
+}
+
+.stem-sound-panel h4 {
+  margin: 16px 0 8px;
+  font-size: 13px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
+.stem-sound-plot {
+  display: block;
+  width: 100%;
+  height: 88px;
+  border-radius: 8px;
+  background: #14161a;
+}
+
+.stem-sound-harms {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 6px;
+  align-items: end;
+}
+
+.stem-sound-harm-bars {
+  position: relative;
+  height: 72px;
+  background: #14161a;
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.stem-sound-harm-bars span {
+  position: absolute;
+  left: 10%;
+  right: 42%;
+  bottom: 0;
+  background: var(--brass);
+  border-radius: 3px 3px 0 0;
+}
+
+.stem-sound-harm-bars span.compare {
+  left: 52%;
+  right: 10%;
+  background: transparent;
+  border: 1px solid #8fba7a;
+  border-bottom: 0;
+}
+
+.stem-sound-harm label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 4px;
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.stem-sound-harm input[type="range"] {
+  width: 100%;
+}
+
+.stem-sound-eq {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.stem-sound-eq label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.stem-sound-eq input[type="range"] {
+  width: 100%;
+}
+
 .sheet-card {
   margin-top: 12px;
 }
@@ -3076,6 +3159,10 @@ button.linkish {
   }
   .audition-sliders {
     grid-template-columns: 1fr;
+  }
+  .stem-sound-harms,
+  .stem-sound-eq {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 
