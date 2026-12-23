@@ -85,6 +85,23 @@ export function appliedCents(params: StemSoundParams, residual: number): number 
   return params.cents + (params.vibratoAmount - 1) * residual;
 }
 
+export function dbToGain(db: number): number {
+  if (!Number.isFinite(db)) return 1;
+  return 10 ** (db / 20);
+}
+
+/** Measured partial after the harmonic slider, for the bar and the listen mix. */
+export function scaledHarmonic(measured: number, db: number): number {
+  return Math.max(0, measured * dbToGain(db));
+}
+
+/** Bar height source: sliders move the gold bar even when that partial was near silent. */
+export function harmonicBarLevel(measured: number, db: number): number {
+  if (Math.abs(db) <= 0.05) return Math.max(0, measured);
+  if (db > 0) return Math.max(measured, 0.08) * dbToGain(db);
+  return Math.max(0, measured * dbToGain(db));
+}
+
 export function paramsAreDry(params: StemSoundParams): boolean {
   if (Math.abs(params.cents) > 0.05) return false;
   if (Math.abs(params.vibratoAmount - 1) > 0.01) return false;

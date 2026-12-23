@@ -5,6 +5,7 @@ import {
   HARM_N,
   defaultParams,
   eqLabel,
+  harmonicBarLevel,
   lookupAtTime,
   readHarmonicProfiles,
   saveHarmonicProfile,
@@ -152,7 +153,10 @@ export default function StemSoundPanel({ job, currentTime, durationSec, onTakeov
     [profiles, compareId],
   );
   const look = lookupAtTime(payload?.window, listening === "off" ? currentTime : playhead);
-  const maxHarm = Math.max(0.08, ...(payload?.harmonics ?? []), ...(compare?.harmonics ?? []));
+  const displayed = (payload?.harmonics ?? Array.from({ length: HARM_N }, () => 0)).map((here, i) =>
+    harmonicBarLevel(here, params.harmonicDb[i] ?? 0),
+  );
+  const maxHarm = Math.max(0.08, ...displayed, ...(compare?.harmonics ?? []));
 
   const stopListen = () => {
     listenRef.current?.stop();
@@ -249,14 +253,17 @@ export default function StemSoundPanel({ job, currentTime, durationSec, onTakeov
       )}
 
       <h4>Harmonics</h4>
+      <p className="hint">Gold bars follow the sliders. Boost adds that overtone to the listen; cut thins it.</p>
       <div className="stem-sound-harms">
         {Array.from({ length: HARM_N }, (_, i) => {
           const here = payload?.harmonics[i] ?? 0;
+          const tweaked = displayed[i] ?? here;
           const other = compare?.harmonics[i] ?? 0;
           return (
             <div key={i} className="stem-sound-harm">
               <div className="stem-sound-harm-bars">
-                <span style={{ height: `${(here / maxHarm) * 100}%` }} />
+                <span className="measured" style={{ height: `${(here / maxHarm) * 100}%` }} />
+                <span style={{ height: `${(tweaked / maxHarm) * 100}%` }} />
                 {compare && <span className="compare" style={{ height: `${(other / maxHarm) * 100}%` }} />}
               </div>
               {payload?.pitched !== false && (
