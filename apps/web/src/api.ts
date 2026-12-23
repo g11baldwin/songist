@@ -12,8 +12,9 @@ import {
   STEM_AUDIO_CROSS_ORIGIN,
 } from "./jobsPayload";
 import type { CompareSnapshot } from "./compareSnapshot";
-import type { AnalysisJob, ChordSegment, SheetMeta } from "./types";
+import type { AnalysisJob, ChordSegment, SheetMeta, StemName } from "./types";
 import type { SheetVoicings } from "./chordDiagrams";
+import type { StemSoundPayload } from "./stemSound.ts";
 
 export { audioUrl, LOCAL_ANALYZE, stemPlaySrc, stemUrl, STEM_AUDIO_CROSS_ORIGIN };
 
@@ -389,6 +390,20 @@ export type DrumPocketResult = {
   } | null;
   error?: string;
 };
+
+export async function getStemSound(
+  id: string,
+  name: StemName | string,
+  start: number,
+  end: number,
+): Promise<StemSoundPayload> {
+  const q = new URLSearchParams({ start: String(start), end: String(end) });
+  const res = await fetchAnalyze(
+    `/jobs/${encodeURIComponent(id)}/stems/${encodeURIComponent(name)}/sound?${q}`,
+  );
+  if (!res.ok) throw new Error(await readError(res));
+  return res.json();
+}
 
 export async function getDrumPocket(id: string): Promise<DrumPocketResult> {
   const res = await fetchAnalyze(`/jobs/${encodeURIComponent(id)}/drum-pocket`);

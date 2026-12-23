@@ -49,6 +49,7 @@ from .jobs import (
 )
 from .library import is_demo_fixture, jobs_payload, migrate_checkout_jobs, purge_demo_jobs
 from .modules import frequency
+from .modules import stem_sound as stem_sound_mod
 from .modules import coach as coach_mod
 from .modules import drum_pocket as drum_pocket_mod
 from .modules.lyrics import lyrics_runtime
@@ -680,6 +681,21 @@ def get_surface(
     duration = float(y.size / sr) if sr else 0.0
     end_sec = duration if end is None else float(end)
     return frequency.surface_window(y, int(sr), float(start), end_sec, max_hz=maxHz, n_fft=nFft)
+
+
+@app.get("/jobs/{job_id}/stems/{name}/sound")
+def get_stem_sound(job_id: str, name: str, start: float = 0.0, end: float | None = None):
+    if not known_stem(name):
+        raise HTTPException(status_code=404, detail="Unknown stem")
+    if read_document(job_id) is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+    path = job_dir(job_id) / "stems" / f"{name}.wav"
+    if not path.exists():
+        raise HTTPException(status_code=404, detail="Stem not ready")
+    try:
+        return stem_sound_mod.analyze_stem_file(path, name, start_sec=start, end_sec=end)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail="Could not analyze stem sound") from exc
 
 
 @app.get("/jobs/{job_id}/analysis.json")

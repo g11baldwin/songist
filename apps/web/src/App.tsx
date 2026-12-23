@@ -60,6 +60,7 @@ import MixViewer from "./MixViewer";
 import ComparePanel from "./ComparePanel";
 import TabSheet from "./TabSheet";
 import AuditionPanel from "./AuditionPanel";
+import StemSoundPanel from "./StemSoundPanel";
 import { clampPan } from "./freqZoom";
 import { tempoHalfWidth, tempoRangeLabel } from "./tempoRange";
 import {
@@ -1384,6 +1385,15 @@ export default function App() {
           health={health}
           onError={setError}
           onLibraryRefresh={refreshLibrary}
+        />
+      )}
+
+      {showSong && job && ready && (
+        <StemSoundPanel
+          job={job}
+          currentTime={currentTime}
+          durationSec={durationSec}
+          onTakeover={pauseClock}
         />
       )}
 
