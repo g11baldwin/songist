@@ -19,9 +19,8 @@ fi
 if [[ ! -x .venv/bin/python ]]; then
   echo "Missing .venv. From services/analyze run:" >&2
   echo "  python3 -m venv .venv && .venv/bin/pip install -r requirements.txt" >&2
-  echo "Optional stems (htdemucs, 4-stem default):" >&2
-  echo "  .venv/bin/pip install torch torchaudio && .venv/bin/pip install -r requirements-stems.txt" >&2
-  echo "macOS uses those torch lines (PyPI). Linux CPU: add --index-url https://download.pytorch.org/whl/cpu on torch." >&2
+  echo "Optional stems (htdemucs, 4-stem default, macOS PyPI):" >&2
+  echo "  source .venv/bin/activate && pip install torch torchaudio && pip install -r requirements-stems.txt" >&2
   exit 1
 fi
 

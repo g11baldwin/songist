@@ -21,9 +21,11 @@ def test_describe_missing_demucs_is_not_cpu_slow() -> None:
     assert runtime["warning"] == STEMS_MISSING_WARNING
     assert runtime["warning6"] == STEMS_MISSING_WARNING
     assert CPU_STEMS_WARNING not in (runtime["warning"] or "")
-    assert ".venv/bin/pip" in STEMS_MISSING_WARNING
+    assert "source .venv/bin/activate" in STEMS_MISSING_WARNING
+    assert "pip install torch torchaudio" in STEMS_MISSING_WARNING
     assert "refresh the browser" in STEMS_MISSING_WARNING
-    assert "macOS" in STEMS_MISSING_WARNING
+    assert "whl/cpu" not in STEMS_MISSING_WARNING
+    assert "--index-url" not in STEMS_MISSING_WARNING
     assert STEMS_MISSING_WARNING.startswith("Demucs is not installed")
 
 
