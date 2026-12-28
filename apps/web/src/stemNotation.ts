@@ -200,6 +200,40 @@ export function keySignaturePitchClasses(fifths: number): { kind: Accidental; pc
   return { kind: "sharp", pcs: [] };
 }
 
+const TREBLE_SHARP_STEPS = [38, 35, 39, 36, 33, 37, 34]; // F5 C5 G5 D5 A4 E5 B4
+const BASS_SHARP_STEPS = [24, 21, 25, 22, 19, 23, 20];
+const TREBLE_FLAT_STEPS = [34, 37, 33, 36, 32, 35, 31]; // B4 E5 A4 D5 G4 C5 F4
+const BASS_FLAT_STEPS = [20, 23, 19, 22, 18, 21, 17];
+
+export type KeySignatureMark = {
+  key: string;
+  kind: Accidental;
+  pc: number;
+  step: number;
+  x: number;
+};
+
+/** Accidental list for the staff gutter. Keys are unique per child. */
+export function keySignatureMarks(fifths: number, clef: Clef, x = 0): KeySignatureMark[] {
+  const sig = keySignaturePitchClasses(fifths);
+  if (!sig.pcs.length) return [];
+  const steps =
+    sig.kind === "sharp"
+      ? clef === "bass"
+        ? BASS_SHARP_STEPS
+        : TREBLE_SHARP_STEPS
+      : clef === "bass"
+        ? BASS_FLAT_STEPS
+        : TREBLE_FLAT_STEPS;
+  return sig.pcs.map((pc, i) => ({
+    key: `ks-${sig.kind}-${pc}-${steps[i]}-${i}`,
+    kind: sig.kind,
+    pc,
+    step: steps[i],
+    x: x + i * 8,
+  }));
+}
+
 export function durationMeta(name: DurationName): {
   units: number;
   dotted: boolean;
@@ -218,6 +252,21 @@ export function durationMeta(name: DurationName): {
     stem: !whole,
     flags,
   };
+}
+
+/** Solid 8th / 16th / 32nd flags stay distinct at a glance. */
+export function flagTint(name: DurationName): string | null {
+  const flags = durationMeta(name).flags;
+  if (flags === 1) return "#e0b35c";
+  if (flags === 2) return "#5eb0d6";
+  if (flags === 3) return "#c084fc";
+  return null;
+}
+
+/** Keep flags a stable size so zoom spreads notes instead of growing flags into neighbors. */
+export function flagScale(pxPerSec: number): number {
+  if (!(pxPerSec > 0)) return 1;
+  return Math.min(1.15, Math.max(1, pxPerSec / 160));
 }
 
 export function unitsFromSec(sec: number, bpm: number | null | undefined): number {

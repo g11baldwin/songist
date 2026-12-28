@@ -1,6 +1,8 @@
 import {
+  analyzeFetchUrls,
   analyzePath,
   audioUrl,
+  deleteJobRequest,
   loadJobsPayload,
   looksLikeHtml,
   mergeJobLibraries,
@@ -8,7 +10,9 @@ import {
   originIsLoopback,
   pickJobsPayload,
   shouldProxyJobs,
+  stemPlaySrc,
   stemUrl,
+  STEM_AUDIO_CROSS_ORIGIN,
 } from "./jobsPayload.ts";
 
 function assertEqual<T>(got: T, expected: T, label: string): void {
@@ -146,6 +150,44 @@ assertEqual(
   analyzePath("/jobs/job_1", "http://192.168.1.140:5174"),
   "/api/jobs/job_1",
   "LAN Past Remove uses /api",
+);
+assertEqual(
+  analyzeFetchUrls("/jobs/job_28c4da863f62", "http://localhost:5174"),
+  ["http://127.0.0.1:8000/jobs/job_28c4da863f62"],
+  "loopback Past DELETE never tries leftover Vite /api on 5174",
+);
+assertEqual(
+  analyzeFetchUrls("/jobs/job_1", "http://127.0.0.1:5174")[0]?.includes(":5174"),
+  false,
+  "loopback fetch URL is 8000, not 5174",
+);
+assertEqual(
+  analyzeFetchUrls("/jobs/job_1", "http://192.168.1.140:5174"),
+  ["http://127.0.0.1:8000/jobs/job_1", "/api/jobs/job_1"],
+  "LAN may fall back to /api after 8000",
+);
+assertEqual(
+  stemPlaySrc("job_wavplay", "drums", "labels", "http://localhost:5174"),
+  stemPlaySrc("job_wavplay", "drums", "staff", "http://localhost:5174"),
+  "Staff vs Note labels is display-only — same stem WAV src",
+);
+assertEqual(
+  stemPlaySrc("job_wavplay", "drums", "staff", "http://localhost:5174"),
+  "http://127.0.0.1:8000/jobs/job_wavplay/stems/drums.wav",
+  "stem Play hits 8000 WAV, not leftover /api",
+);
+assertEqual(STEM_AUDIO_CROSS_ORIGIN, undefined, "stem <audio> does not set crossOrigin");
+const pastDelete = deleteJobRequest("job_28c4da863f62", "http://localhost:5174");
+assertEqual(pastDelete.method, "DELETE", "Past Remove is DELETE");
+assertEqual(
+  pastDelete.urls.join(","),
+  "http://127.0.0.1:8000/jobs/job_28c4da863f62",
+  "loopback Past DELETE hits 8000 only",
+);
+assertEqual(
+  pastDelete.urls.some((url) => url.includes(":5174") || url.startsWith("/api")),
+  false,
+  "loopback Past DELETE does not hit leftover Vite /api on 5174",
 );
 
 const loopbackUrls: string[] = [];

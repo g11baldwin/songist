@@ -13,6 +13,16 @@ import {
   zoomAnchor,
   zoomAround,
 } from "./freqZoom";
+import {
+  DEFAULT_FFT_SIZE,
+  FFT_SIZES,
+  fftBinLabel,
+  fftChipLabel,
+  wantsLiveSurface,
+  type FftScope,
+  type FftSize,
+} from "./freqFft";
+import { hzChipLabel, hzViewPresets } from "./freqHz";
 import type { GraphView } from "./stemGraph";
 import type { FrequencyPayload, StemFrequencyPayload, StemName } from "./types";
 
@@ -35,11 +45,7 @@ type Props = {
 };
 
 function hzLabel(hz: number): string {
-  if (hz >= 1000) {
-    const k = hz / 1000;
-    return `${k >= 10 ? Math.round(k) : Math.round(k * 10) / 10} kHz`;
-  }
-  return `${Math.round(hz)} Hz`;
+  return hzChipLabel(hz);
 }
 
 async function surfaceFromImage(src: string, rows = 128, cols = 160): Promise<number[][]> {
@@ -99,8 +105,13 @@ export default function FreqView({
   const [hover, setHover] = useState<FreqProbe | null>(null);
   const [pinned, setPinned] = useState<FreqProbe | null>(null);
   const [freqCeil, setFreqCeil] = useState(8000);
+  const [fftSize, setFftSize] = useState<FftSize>(DEFAULT_FFT_SIZE);
+  const [fftScope, setFftScope] = useState<FftScope>("window");
   const [sampled, setSampled] = useState<Record<string, number[][]>>({});
   const [windowed, setWindowed] = useState<Record<string, number[][]>>({});
+  const [windowMaxHz, setWindowMaxHz] = useState<number | null>(null);
+  const [liveCoversView, setLiveCoversView] = useState(false);
+  const [fftBusy, setFftBusy] = useState(false);
   const drag = useRef<{ x: number; pan: number; moved: boolean } | null>(null);
   const zoomRef = useRef(zoom);
   const panRef = useRef(pan);
@@ -169,44 +180,65 @@ export default function FreqView({
   const capZoom = maxZoomFor(durationSec);
 
   useEffect(() => {
-    if (mode !== "3d" || !ready || !durationSec) {
+    setWindowed({});
+    setWindowMaxHz(null);
+    setLiveCoversView(false);
+    setFftBusy(false);
+  }, [jobId, srcKey]);
+
+  useEffect(() => {
+    if (mode !== "3d" || !ready || !durationSec) return;
+    const viewRange = visibleRange(zoom, pan, durationSec);
+    const span = viewRange.end - viewRange.start;
+    if (!wantsLiveSurface(span, fftSize, fftScope)) {
       setWindowed({});
+      setWindowMaxHz(null);
+      setLiveCoversView(false);
+      setFftBusy(false);
       return;
     }
-    const { start, end } = visibleRange(zoom, pan, durationSec);
-    if (end - start > 12) {
-      setWindowed({});
-      return;
-    }
+    const fetchStart = fftScope === "song" ? 0 : viewRange.start;
+    const fetchEnd = fftScope === "song" ? durationSec : viewRange.end;
+    const covers =
+      Math.abs(fetchStart - viewRange.start) < 0.05 && Math.abs(fetchEnd - viewRange.end) < 0.05;
+    const nyquist = freq?.surface?.freqMaxHz ?? 20000;
+    const ceil = Math.min(nyquist, Math.max(500, freqCeil));
     const names: Array<StemName | null> =
       view.mode === "mix" ? [null] : view.stems.length ? view.stems : [null];
     let cancelled = false;
     const handle = window.setTimeout(() => {
+      if (cancelled) return;
+      setFftBusy(true);
       void Promise.all(
         names.map(async (name) => {
-          const res = await fetch(surfaceUrl(jobId, start, end, name));
+          const res = await fetch(surfaceUrl(jobId, fetchStart, fetchEnd, name, ceil, fftSize));
           if (!res.ok) throw new Error("surface");
-          const body = (await res.json()) as { db?: number[][] };
-          return [name ?? "mix", body.db ?? []] as const;
+          const body = (await res.json()) as { db?: number[][]; freqMaxHz?: number };
+          return [name ?? "mix", body.db ?? [], body.freqMaxHz] as const;
         }),
       )
         .then((rows) => {
           if (cancelled) return;
           const next: Record<string, number[][]> = {};
-          for (const [key, db] of rows) {
+          let band = ceil;
+          for (const [key, db, hz] of rows) {
             if (db.length) next[key] = db;
+            if (typeof hz === "number" && Number.isFinite(hz) && hz > 0) band = hz;
           }
           setWindowed(next);
+          setWindowMaxHz(Object.keys(next).length ? band : null);
+          setLiveCoversView(covers);
+          setFftBusy(false);
         })
         .catch(() => {
-          if (!cancelled) setWindowed({});
+          if (!cancelled) setFftBusy(false);
         });
     }, 70);
     return () => {
       cancelled = true;
       window.clearTimeout(handle);
     };
-  }, [mode, ready, durationSec, zoom, pan, jobId, view]);
+  }, [mode, ready, durationSec, zoom, pan, jobId, srcKey, freqCeil, freq?.surface?.freqMaxHz, fftSize, fftScope]);
 
   const applyZoom = (factor: number, pivot?: number) => {
     const view = visibleRange(zoom, pan, durationSec);
@@ -261,8 +293,12 @@ export default function FreqView({
   const dbMax = freq?.surface?.dbMax ?? freq?.dbMax ?? 0;
   const fMin = freq?.surface?.freqMinHz ?? 0;
   const fMax = freq?.surface?.freqMaxHz ?? 20000;
-  const freqPresets = [4000, 8000, 12000].filter((hz) => hz < fMax * 0.92);
+  const freqPresets = hzViewPresets(fMax);
   const displayMaxHz = Math.min(fMax, Math.max(500, freqCeil));
+  const gridMaxHz = windowMaxHz ?? fMax;
+  const viewRange = durationSec ? visibleRange(zoom, pan, durationSec) : { start: 0, end: 0 };
+  const liveWindow = wantsLiveSurface(viewRange.end - viewRange.start, fftSize, fftScope);
+  const sampleRate = freq?.sampleRate ?? 44100;
   const axis = [0.04, 0.35, 0.65, 0.96].map((frac) => {
     const t = 1 - frac;
     return hzLabel(Math.exp(Math.log(20) + t * (Math.log(Math.max(fMax, 40)) - Math.log(20))));
@@ -380,7 +416,7 @@ export default function FreqView({
                 className={Math.abs(displayMaxHz - hz) < 1 ? "chip on" : "chip"}
                 onClick={() => setFreqCeil(hz)}
               >
-                {hz >= 1000 ? `${hz / 1000} kHz` : `${hz} Hz`}
+                {hzChipLabel(hz)}
               </button>
             ))}
             <button
@@ -390,6 +426,48 @@ export default function FreqView({
             >
               {Math.round(fMax / 1000)} kHz
             </button>
+            <div className="spec-control" role="group" aria-label="FFT size">
+              <span className="spec-control-kicker">
+                FFT
+                <small>{fftBusy ? "resampling…" : fftBinLabel(fftSize, sampleRate)}</small>
+              </span>
+              {FFT_SIZES.map((size) => (
+                <button
+                  key={size}
+                  type="button"
+                  className={fftSize === size ? "chip on" : "chip"}
+                  onClick={() => setFftSize(size)}
+                >
+                  {fftChipLabel(size)}
+                </button>
+              ))}
+            </div>
+            <div className="spec-control" role="group" aria-label="FFT range">
+              <span className="spec-control-kicker">
+                Apply
+                <small>
+                  {fftScope === "window"
+                    ? liveWindow
+                      ? "visible time"
+                      : "2k overview"
+                    : "full mix"}
+                </small>
+              </span>
+              <button
+                type="button"
+                className={fftScope === "window" ? "chip on" : "chip"}
+                onClick={() => setFftScope("window")}
+              >
+                Window
+              </button>
+              <button
+                type="button"
+                className={fftScope === "song" ? "chip on" : "chip"}
+                onClick={() => setFftScope("song")}
+              >
+                Song
+              </button>
+            </div>
           </>
         )}
         <button type="button" className={full ? "chip on" : "chip"} onClick={() => setFull((on) => !on)}>
@@ -398,9 +476,7 @@ export default function FreqView({
         {readout ? <span className="spec-readout">{readout}</span> : null}
         <span className="spec-zoom-label">
           {zoom.toFixed(1)}×
-          {durationSec
-            ? ` · ${fmtWindow(visibleRange(zoom, pan, durationSec).start)}–${fmtWindow(visibleRange(zoom, pan, durationSec).end)}`
-            : ""}
+          {durationSec ? ` · ${fmtWindow(viewRange.start)}–${fmtWindow(viewRange.end)}` : ""}
           {mode === "3d"
             ? dragMode === "rotate"
               ? " · drag rotate · drag gold now to scrub · hold now at an edge to scroll · shift or sideways scroll pans"
@@ -423,15 +499,17 @@ export default function FreqView({
               dbMin={dbMin}
               dbMax={dbMax}
               freqMinHz={fMin}
-              freqMaxHz={fMax}
+              freqMaxHz={gridMaxHz}
               displayMaxHz={displayMaxHz}
               durationSec={durationSec}
               currentTime={currentTime}
               zoom={zoom}
               pan={pan}
-              viewStartSec={visibleRange(zoom, pan, durationSec).start}
-              viewEndSec={visibleRange(zoom, pan, durationSec).end}
-              gridCoversView={Boolean(windowed.mix || view.stems.some((name) => windowed[name]))}
+              viewStartSec={viewRange.start}
+              viewEndSec={viewRange.end}
+              gridCoversView={
+                liveCoversView && Boolean(windowed.mix || view.stems.some((name) => windowed[name]))
+              }
               yaw={yaw}
               pitch={pitch}
               dragMode={dragMode}

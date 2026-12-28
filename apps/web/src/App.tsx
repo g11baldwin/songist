@@ -10,7 +10,10 @@ import {
   getJob,
   listJobs,
   patchChordSegments,
+  saveSheetMeta,
+  saveSheetVoicings,
   spectrogramUrl,
+  startStemTab,
 } from "./api";
 import { mergeJobLibraries } from "./jobsPayload";
 import type { Health, Inbox, JobLibrary, JobSummary } from "./api";
@@ -35,6 +38,14 @@ import StemsPanel from "./StemsPanel";
 import type { StemTransport } from "./StemsPanel";
 import { minChordDurationSec, simplifyChords } from "./chordDetail";
 import type { ChordDetail } from "./chordDetail";
+import { beatGrid } from "./measures";
+import {
+  displayChordLabel,
+  keyTonic,
+  readChordNotation,
+  rememberChordNotation,
+  type ChordNotation,
+} from "./nashville";
 import {
   mergeAdjacentBubbles,
   mergeChordSnapshot,
@@ -47,8 +58,10 @@ import {
 import FreqView from "./FreqView";
 import MixViewer from "./MixViewer";
 import ComparePanel from "./ComparePanel";
+import TabSheet from "./TabSheet";
 import AuditionPanel from "./AuditionPanel";
 import { clampPan } from "./freqZoom";
+import { tempoHalfWidth, tempoRangeLabel } from "./tempoRange";
 import {
   forgetLastJob,
   isMissingJobError,
@@ -155,16 +168,22 @@ export default function App() {
   const [graphStems, setGraphStems] = useState<StemName[]>([]);
   const [followPlayGraph, setFollowPlayGraph] = useState(true);
   const [chordDetail, setChordDetail] = useState<ChordDetail>("less");
+  const [chordNotation, setChordNotation] = useState<ChordNotation>(() =>
+    typeof window === "undefined" ? "concert" : readChordNotation(),
+  );
+  const [showMeasures, setShowMeasures] = useState(true);
   const [selectedChordKey, setSelectedChordKey] = useState<{ startSec: number; endSec: number } | null>(null);
   const [chordBusy, setChordBusy] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState(0);
   const [restoring, setRestoring] = useState(() => Boolean(resolveRestoreJobId()));
+  const [freqHelp, setFreqHelp] = useState(false);
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
   const [removingId, setRemovingId] = useState<string | null>(null);
   const discardJobRef = useRef(false);
   const jobRef = useRef<AnalysisJob | null>(null);
   const chordDirtyRef = useRef(false);
+  const vocalTabRequestedRef = useRef<string | null>(null);
   jobRef.current = job;
 
   const dropMissingJob = useCallback(() => {
@@ -206,6 +225,7 @@ export default function App() {
     setPan(0);
     setSelectedChordKey(null);
     chordDirtyRef.current = false;
+    vocalTabRequestedRef.current = null;
   }, [job?.id]);
 
   const ready = job?.status === "complete";
@@ -225,6 +245,35 @@ export default function App() {
     job?.analyses.lyrics?.status === "running" ||
       (job?.analyses.lyrics?.status === "pending" && job.analyses.stems?.status === "complete"),
   );
+  const vocalTab = job?.analyses.tabs?.payload?.stems?.vocals;
+  const stemsSeparated = job?.analyses.stems?.status === "complete";
+  const hasVocalStem = Boolean(job?.analyses.stems?.payload?.files?.vocals);
+  const melodyStatus: "ready" | "running" | "needs-stems" | "needs-tab" = vocalTab?.status === "complete"
+    ? "ready"
+    : vocalTab?.status === "running" || job?.analyses.tabs?.status === "running"
+      ? "running"
+      : stemsSeparated && hasVocalStem
+        ? "needs-tab"
+        : "needs-stems";
+
+  const fillVocalMelody = useCallback(async () => {
+    const current = jobRef.current;
+    if (!current) return;
+    setError(null);
+    try {
+      keepJob(await startStemTab(current.id, "vocals"));
+    } catch (err) {
+      vocalTabRequestedRef.current = null;
+      setError(err instanceof Error ? err.message : "Vocal melody failed");
+    }
+  }, [keepJob]);
+
+  useEffect(() => {
+    if (!job || melodyStatus !== "needs-tab") return;
+    if (vocalTabRequestedRef.current === job.id) return;
+    vocalTabRequestedRef.current = job.id;
+    void fillVocalMelody();
+  }, [job?.id, melodyStatus, fillVocalMelody]);
   const durationSec = duration || job?.audio.durationSec || 0;
 
   const startClock = () => {
@@ -510,7 +559,8 @@ export default function App() {
     if (!job) return;
     rememberJob(job);
     syncJobUrl(job.id);
-  }, [job]);
+    rememberChordNotation(chordNotation);
+  }, [job, chordNotation]);
 
   useEffect(() => {
     let cancelled = false;
@@ -676,6 +726,16 @@ export default function App() {
   }, []);
 
   const tempo = job?.analyses.tempo;
+  const tempoBpm = tempo?.payload?.bpm;
+  const tempoHalf =
+    tempoBpm != null
+      ? tempoHalfWidth({
+          bpm: tempoBpm,
+          confidence: tempo?.confidence,
+          tempoStd: tempo?.payload?.tempoStd,
+        })
+      : 0;
+  const tempoRange = tempoBpm != null ? tempoRangeLabel(tempoBpm, tempoHalf) : "";
   const key = job?.analyses.key;
   const stereo = job?.analyses.stereo;
   const loudness = job?.analyses.loudness;
@@ -709,8 +769,15 @@ export default function App() {
     );
     return covering >= 0 ? covering : null;
   }, [chordSegments, selectedChordKey]);
-  const beats = tempo?.payload?.beatTimesSec ?? [];
+  const detectedBeats = tempo?.payload?.beatTimesSec ?? [];
+  const beats = beatGrid(detectedBeats, tempo?.payload?.bpm, durationSec);
+  const chordTonic = keyTonic(key?.payload) ?? keyTonic(chords?.payload?.keyHint ?? null);
   const chordDisclaimer = chords?.payload?.disclaimer ?? CHORD_DISCLAIMER;
+  const selectedChord = selectedChordIndex != null ? chordSegments[selectedChordIndex] : null;
+  const selectedNashville =
+    selectedChord && chordNotation === "nashville"
+      ? displayChordLabel(selectedChord, "nashville", chordTonic)
+      : null;
 
   const progress = useMemo(
     () => analysisProgress({ wait: clientWait, job, health }),
@@ -878,7 +945,7 @@ export default function App() {
             durationSec={durationSec}
             currentTime={currentTime}
             playing={playing}
-            beats={beats}
+            beats={detectedBeats}
             listenStems={listenStems}
             zoom={zoom}
             pan={pan}
@@ -905,6 +972,10 @@ export default function App() {
             pan={pan}
             selectedStartSec={selectedChordIndex != null ? chordSegments[selectedChordIndex]?.startSec : null}
             selectedEndSec={selectedChordIndex != null ? chordSegments[selectedChordIndex]?.endSec : null}
+            notation={chordNotation}
+            tonic={chordTonic}
+            showMeasures={showMeasures && beats.length > 0}
+            beats={beats}
             onSelectChord={(seg) => setSelectedChordKey(seg ? { startSec: seg.startSec, endSec: seg.endSec } : null)}
             onSeek={seekTo}
             onZoomPan={handleZoomPan}
@@ -915,6 +986,7 @@ export default function App() {
                 selectedIndex={selectedChordIndex}
                 currentTime={currentTime}
                 busy={chordBusy}
+                notationLabel={selectedNashville}
                 onRelabel={editRelabel}
                 onMerge={editMerge}
                 onSplit={editSplit}
@@ -928,23 +1000,81 @@ export default function App() {
               {chordDetail === "less"
                 ? " Less detail hides short passing chords."
                 : " More detail shows brief transitions."}{" "}
+              {chordNotation === "nashville"
+                ? chordTonic
+                  ? ` Nashville from ${chordTonic}${key?.payload?.scale ? ` ${key.payload.scale}` : ""} · 57 is five-seven, 4m is four-minor.`
+                  : " Nashville needs a detected key — showing concert labels until one lands."
+                : ""}{" "}
               Zoom follows the spectrogram time window so the chosen density stays readable.
             </p>
-            <div className="chord-detail" role="group" aria-label="Chord timeline detail">
-              <button
-                type="button"
-                className={chordDetail === "less" ? "chip on" : "chip"}
-                onClick={() => setChordDetail("less")}
-              >
-                Less detail
-              </button>
-              <button
-                type="button"
-                className={chordDetail === "more" ? "chip on" : "chip"}
-                onClick={() => setChordDetail("more")}
-              >
-                More detail
-              </button>
+            <div className="chord-controls">
+              <div className="chord-control" role="group" aria-label="Chord labels">
+                <span className="chord-control-kicker">
+                  Labels
+                  <small>Chart vs numbers</small>
+                </span>
+                <div className="chord-detail">
+                  <button
+                    type="button"
+                    className={chordNotation === "concert" ? "chip on" : "chip"}
+                    onClick={() => {
+                      setChordNotation("concert");
+                      rememberChordNotation("concert");
+                    }}
+                  >
+                    Concert key
+                  </button>
+                  <button
+                    type="button"
+                    className={chordNotation === "nashville" ? "chip on" : "chip"}
+                    onClick={() => {
+                      setChordNotation("nashville");
+                      rememberChordNotation("nashville");
+                    }}
+                  >
+                    Nashville
+                  </button>
+                </div>
+              </div>
+              <div className="chord-control" role="group" aria-label="Measure marks">
+                <span className="chord-control-kicker">
+                  Bars
+                  <small>Beat grid</small>
+                </span>
+                <div className="chord-detail">
+                  <button
+                    type="button"
+                    className={showMeasures ? "chip on" : "chip"}
+                    disabled={beats.length < 2}
+                    title={beats.length < 2 ? "Need beats or tempo from this analysis" : "Show measure numbers with the chords"}
+                    onClick={() => setShowMeasures((on) => !on)}
+                  >
+                    Measures
+                  </button>
+                </div>
+              </div>
+              <div className="chord-control" role="group" aria-label="Chord timeline detail">
+                <span className="chord-control-kicker">
+                  Density
+                  <small>Passing chords</small>
+                </span>
+                <div className="chord-detail">
+                  <button
+                    type="button"
+                    className={chordDetail === "less" ? "chip on" : "chip"}
+                    onClick={() => setChordDetail("less")}
+                  >
+                    Less
+                  </button>
+                  <button
+                    type="button"
+                    className={chordDetail === "more" ? "chip on" : "chip"}
+                    onClick={() => setChordDetail("more")}
+                  >
+                    More
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
           <LyricsPanel job={job} health={health} onJob={keepJob} onError={setError} />
@@ -996,15 +1126,26 @@ export default function App() {
       <audio ref={audioRef} preload="metadata" />
 
       {showSong && job && (
-        <div className="grid">
+        <div className="grid stats">
           <article className="card">
-            <h3>
-              {view.mode === "stack"
-                ? `Frequency · ${view.stems.join(" + ")}`
-                : meterStem
-                  ? `Frequency · ${meterStem}`
-                  : "Frequency"}
-            </h3>
+            <div className="stat-head">
+              <h3>
+                {view.mode === "stack"
+                  ? `Frequency · ${view.stems.join(" + ")}`
+                  : meterStem
+                    ? `Frequency · ${meterStem}`
+                    : "Frequency"}
+              </h3>
+              <button
+                type="button"
+                className="stat-help"
+                aria-label="About frequency"
+                aria-expanded={freqHelp}
+                onClick={() => setFreqHelp((on) => !on)}
+              >
+                ?
+              </button>
+            </div>
             <div className="bands">
               {(freqView?.bands ?? []).map((band) => {
                 const db = bandAtTime(band, freqView?.timeHopSec ?? 0.1, currentTime);
@@ -1018,32 +1159,29 @@ export default function App() {
                 );
               })}
             </div>
-            <p className="hint">
-              {view.mode === "stack"
-                ? `Stacked spectrograms of ${view.stems.join(", ")}. 3D waterfall: Hz left–right, time recedes, amplitude up.`
-                : meterStem
-                  ? `Waterfall of the ${meterStem} stem. Hz left–right, time into the distance, amplitude up.`
-                  : "3D waterfall: frequency left–right, time recedes, amplitude is peak height."}
-            </p>
+            {freqHelp ? (
+              <p className="hint stat-help-copy">
+                {view.mode === "stack"
+                  ? `Stacked spectrograms of ${view.stems.join(", ")}. 3D waterfall: Hz left–right, time recedes, amplitude up.`
+                  : meterStem
+                    ? `Waterfall of the ${meterStem} stem. Hz left–right, time into the distance, amplitude up.`
+                    : "3D waterfall: frequency left–right, time recedes, amplitude is peak height. Hz chips crop the floor — 1 kHz spreads bass and low mids across it. FFT 2k–16k changes bin size on the view that’s showing; 1 kHz + 8k is the finest bass detail. Window is the visible time range, Song is the full mix."}
+              </p>
+            ) : null}
           </article>
 
           <article className="card">
             <h3>Tempo</h3>
             <div className="value">
-              {tempo?.payload?.bpm ?? "—"}
+              {tempoBpm ?? "—"}
               <small>BPM</small>
             </div>
-            <p className="hint">
-              {tempo?.payload?.source === "drums" ? "From the drums stem · " : "From the mix · "}
-              confidence {pct(tempo?.confidence)}
-            </p>
-            {tempo?.payload && !tempo.payload.constant && (
-              <p className="warn">Unstable tempo — showing a single BPM anyway.</p>
-            )}
-            {!!tempo?.payload?.octaveCandidates.length && (
-              <p className="hint">
-                2×/0.5× candidates: {tempo.payload.octaveCandidates.map((n) => `${n}`).join(" · ")}
+            {tempoRange ? (
+              <p className={`hint${tempo?.payload && !tempo.payload.constant ? " warn" : ""}`}>
+                {tempoRange}
               </p>
+            ) : (
+              <p className="hint">—</p>
             )}
           </article>
 
@@ -1052,12 +1190,12 @@ export default function App() {
             <div className="value">
               {key?.payload ? `${key.payload.key} ${key.payload.scale}` : "—"}
             </div>
-            <p className="hint">Confidence {pct(key?.confidence)} · estimate, not a guarantee</p>
-            {key?.payload?.alternate && (
-              <p className="hint">
-                Relative: {key.payload.alternate.key} {key.payload.alternate.scale}
-              </p>
-            )}
+            <p className="hint">
+              {pct(key?.confidence)}
+              {key?.payload?.alternate
+                ? ` · ${key.payload.alternate.key} ${key.payload.alternate.scale}`
+                : ""}
+            </p>
           </article>
 
           <article className="card">
@@ -1067,7 +1205,7 @@ export default function App() {
               <small>LUFS</small>
             </div>
             <p className="hint">
-              True peak {loudness?.payload?.truePeakDbtp ?? "—"} dBTP · ITU-R BS.1770
+              {loudness?.payload?.truePeakDbtp ?? "—"} dBTP
             </p>
           </article>
         </div>
@@ -1202,6 +1340,40 @@ export default function App() {
             setGraphStems([]);
             setFollowPlayGraph(false);
           }}
+        />
+      )}
+
+      {showSong && job && ready && (
+        <TabSheet
+          title={job.audio.filename}
+          durationSec={durationSec}
+          bpm={tempo?.payload?.bpm ?? null}
+          beatTimesSec={tempo?.payload?.beatTimesSec ?? []}
+          concertKey={key?.payload ?? job.analyses.chords?.payload?.keyHint ?? null}
+          chordNotation={chordNotation}
+          chords={chordSegments}
+          allChords={rawChordSegments}
+          lyrics={job.analyses.lyrics?.payload?.lines ?? []}
+          vocalNotes={job.analyses.tabs?.payload?.stems?.vocals?.notes}
+          guitarStrings={
+            job.analyses.tabs?.payload?.stems?.guitar?.strings ??
+            job.analyses.tabs?.payload?.stems?.other?.strings
+          }
+          melodyStatus={melodyStatus}
+          onFillMelody={() => void fillVocalMelody()}
+          sheetMeta={job.sheetMeta}
+          createdAt={job.createdAt}
+          onSaveMeta={async (meta) => {
+            setError(null);
+            keepJob(await saveSheetMeta(job.id, meta));
+          }}
+          sheetVoicings={job.sheetVoicings}
+          onSaveVoicings={async (next) => {
+            setError(null);
+            keepJob(await saveSheetVoicings(job.id, next));
+          }}
+          currentTime={currentTime}
+          onSeek={seekTo}
         />
       )}
 

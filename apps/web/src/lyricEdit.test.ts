@@ -57,6 +57,23 @@ function jobWithLyrics(id: string, payload: LyricsPayload | null, status: Module
 }
 
 const captured = jobWithLyrics("job_a", lyricsPayload());
+const withWords = jobWithLyrics(
+  "job_a",
+  lyricsPayload({
+    lines: [
+      {
+        startSec: 0.4,
+        endSec: 2.1,
+        text: "Hello darkness",
+        words: [{ startSec: 0.4, endSec: 0.9, text: "Hello" }],
+      },
+      { startSec: 2.1, endSec: 4.8, text: "my old friend" },
+    ],
+  }),
+);
+const rewritten = applyLyricLineEdits(withWords, ["Hello darkness", "my old pal"]);
+assertEqual(rewritten.analyses.lyrics?.payload?.lines[1].words, undefined, "changed line drops word times");
+
 const saved = applyLyricLineEdits(captured, ["Hello darkness", "my old pal"]);
 
 assertEqual(saved.analyses.lyrics?.payload?.edited, true, "save marks edited");

@@ -8,7 +8,10 @@ import {
   defaultStemNotation,
   diatonicFromMidi,
   durationMeta,
+  flagScale,
+  flagTint,
   fifthsForKey,
+  keySignatureMarks,
   ledgerHalfLines,
   packDurationUnits,
   parseStemNotation,
@@ -57,6 +60,14 @@ assertEqual(durationMeta("half").filled, false, "half open");
 assertEqual(durationMeta("whole").stem, false, "whole no stem");
 assertEqual(durationMeta("eighth").flags, 1, "eighth flag");
 assertEqual(durationMeta("sixteenth").flags, 2, "16th flags");
+assertEqual(flagTint("eighth"), "#e0b35c", "eighth flag color");
+assertEqual(flagTint("dottedEighth"), "#e0b35c", "dotted eighth same color");
+assertEqual(flagTint("sixteenth"), "#5eb0d6", "sixteenth flag color");
+assertEqual(flagTint("thirtySecond"), "#c084fc", "32nd flag color");
+assertEqual(flagTint("quarter"), null, "quarter has no flag tint");
+assertEqual(flagScale(40), 1, "zoom-out flags stay readable size");
+assert(flagScale(280) >= flagScale(80), "high zoom does not shrink flags");
+assert(flagScale(280) <= 1.15, "high zoom does not grow flags into neighbors");
 
 assertEqual(diatonicFromMidi(60).letter, "C", "C4 letter");
 assertEqual(diatonicFromMidi(60).step, 28, "C4 step");
@@ -78,6 +89,20 @@ assertEqual(fifthsForKey({ key: "G", scale: "major" }), 1, "G major");
 assertEqual(fifthsForKey({ key: "F", scale: "major" }), -1, "F major");
 assertEqual(fifthsForKey({ key: "A", scale: "minor" }), 0, "A minor");
 assertEqual(fifthsForKey(null), 0, "no key");
+
+function uniqueKeys(marks: { key: string }[]): boolean {
+  return new Set(marks.map((mark) => mark.key)).size === marks.length;
+}
+const sevenSharpsTreble = keySignatureMarks(7, "treble");
+const sevenFlatsBass = keySignatureMarks(-7, "bass");
+assertEqual(sevenSharpsTreble.length, 7, "C# major seven sharps");
+assertEqual(sevenFlatsBass.length, 7, "Cb major seven flats");
+assert(uniqueKeys(sevenSharpsTreble), "treble sharp KeySignature children have unique keys");
+assert(uniqueKeys(sevenFlatsBass), "bass flat KeySignature children have unique keys");
+assert(uniqueKeys(keySignatureMarks(2, "treble")), "D major two sharps unique keys");
+assertEqual(keySignatureMarks(0, "treble").length, 0, "C major has no accidentals");
+assertEqual(parseStemNotation("staff"), "staff", "staff is a display mode");
+assertEqual(parseStemNotation("labels"), "labels", "labels is a display mode");
 
 const g4 = note(0.5, 1.0, 67, "G4");
 const a4 = note(1.5, 2.0, 69, "A4");

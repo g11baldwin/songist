@@ -167,6 +167,20 @@ def test_delete_matching_jobs_by_checksum(tmp_path, monkeypatch) -> None:
     assert jobs.list_jobs() == []
 
 
+def test_delete_matching_jobs_removes_folder_without_analysis_json(tmp_path, monkeypatch) -> None:
+    """Past Remove still rmtree a job folder if analysis.json is missing."""
+    root = tmp_path / "jobs"
+    folder = root / "job_orphan"
+    folder.mkdir(parents=True)
+    (folder / "stems").mkdir()
+    (folder / "stems" / "drums.wav").write_bytes(b"RIFF")
+    monkeypatch.setattr(jobs, "DATA_DIR", root)
+    monkeypatch.setattr("songist_analyze.jobs.DATA_DIR", root)
+    deleted = delete_matching_jobs("job_orphan")
+    assert deleted == ["job_orphan"]
+    assert not folder.exists()
+
+
 def test_delete_matching_jobs_same_id_in_other_folder(tmp_path, monkeypatch) -> None:
     root = tmp_path / "jobs"
     _write_job(root, "job_a", "2026-12-09T00:00:00Z", "mix.wav", 10)

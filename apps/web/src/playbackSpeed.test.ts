@@ -25,6 +25,9 @@ assertEqual(listenLabel([], "mix.wav"), "mix.wav", "mix");
 assertEqual(listenLabel(["vocals"], "mix.wav"), "vocals stem", "single");
 assertEqual(listenLabel(["vocals", "drums"], "mix.wav"), "vocals + drums", "stack");
 assertEqual(mediaDurationSec(12.5, 8), 12.5, "element duration wins");
+assertEqual(mediaDurationSec(45, 8), 45, "45s stem WAV, not an 8s buffer");
+assertEqual(mediaDurationSec(45, 20), 45, "45s stem WAV, not a 20s buffer");
+assertEqual(mediaDurationSec(45, 45), 45, "WAV matches mix duration");
 assertEqual(mediaDurationSec(Number.POSITIVE_INFINITY, 8), 8, "infinite duration falls back");
 assertEqual(mediaDurationSec(Number.NaN, 8), 8, "nan duration falls back");
 assertEqual(mediaDurationSec(0, 8), 8, "zero duration falls back");
@@ -57,11 +60,35 @@ assertEqual(fake.preservesPitch, true, "pitch still held at 1.5");
 applyPlaySpeed(fake, 1);
 assertEqual(fake.preservesPitch, false, "back to 1× drops stretcher");
 assertEqual(fake.playbackRate, 1, "back to identity rate");
-fake.playbackRate = 1;
-fake.defaultPlaybackRate = 1;
-fake.preservesPitch = false;
-applyPlaySpeed(fake, 1);
-assertEqual(fake.playbackRate, 1, "noop at 1× leaves rate");
+let rateWrites = 0;
+let defaultWrites = 0;
+const identityState = { rate: 1, defaultRate: 1 };
+const identity = {
+  preservesPitch: false,
+  webkitPreservesPitch: false,
+  mozPreservesPitch: false,
+  get playbackRate() {
+    return identityState.rate;
+  },
+  set playbackRate(value: number) {
+    rateWrites += 1;
+    identityState.rate = value;
+  },
+  get defaultPlaybackRate() {
+    return identityState.defaultRate;
+  },
+  set defaultPlaybackRate(value: number) {
+    defaultWrites += 1;
+    identityState.defaultRate = value;
+  },
+} as unknown as HTMLMediaElement & {
+  webkitPreservesPitch?: boolean;
+  mozPreservesPitch?: boolean;
+};
+applyPlaySpeed(identity, 1);
+assertEqual(identity.preservesPitch, false, "1× PCM keeps stretcher off");
+assertEqual(rateWrites, 0, "do not reassign playbackRate if already 1");
+assertEqual(defaultWrites, 0, "do not reassign defaultPlaybackRate if already 1");
 
 const listeners: Record<string, () => void> = {};
 const wired = {

@@ -36,6 +36,18 @@ export function analyzePath(path: string, origin = pageOrigin()): string {
   return `${analyzeApiBase(origin)}${suffix}`;
 }
 
+/**
+ * Fetch order for JSON/mutations (including Past DELETE). Loopback Chrome
+ * must hit 127.0.0.1:8000 only — leftover Vite `/api` on :5174 404s DELETE.
+ * LAN still may fall back to `/api`.
+ */
+export function analyzeFetchUrls(path: string, origin = pageOrigin()): string[] {
+  const suffix = path.startsWith("/") ? path : `/${path}`;
+  const direct = `${LOCAL_ANALYZE}${suffix}`;
+  if (shouldProxyJobs(origin)) return [direct, `/api${suffix}`];
+  return [direct];
+}
+
 /** Mix <audio> on localhost talks to IPv4 8000 (leftover Vite `/api` 404s). */
 export function audioUrl(id: string, origin = pageOrigin()): string {
   return analyzePath(`/jobs/${id}/audio`, origin);
@@ -48,6 +60,31 @@ export function audioUrl(id: string, origin = pageOrigin()): string {
  */
 export function stemUrl(id: string, name: string, origin = pageOrigin()): string {
   return analyzePath(`/jobs/${id}/stems/${name}.wav`, origin);
+}
+
+/** Keep off so Safari does not CORS-fetch the WAV (truncated 8s/20s buffer). */
+export const STEM_AUDIO_CROSS_ORIGIN: undefined = undefined;
+
+/**
+ * Staff / Note labels are display-only. Play always uses the stem WAV URL,
+ * never a notation-specific src or a locked oscillator.
+ */
+export function stemPlaySrc(
+  id: string,
+  name: string,
+  notation?: "labels" | "staff" | string,
+  origin = pageOrigin(),
+): string {
+  void notation;
+  return stemUrl(id, name, origin);
+}
+
+/** Past Remove. Loopback URL is 127.0.0.1:8000, never leftover Vite DELETE /api. */
+export function deleteJobRequest(
+  id: string,
+  origin = pageOrigin(),
+): { urls: string[]; method: "DELETE" } {
+  return { urls: analyzeFetchUrls(`/jobs/${encodeURIComponent(id)}`, origin), method: "DELETE" };
 }
 
 function asJobSummary(row: unknown): JobSummary | null {

@@ -51,6 +51,24 @@ def failed_lyrics_module(message: str) -> dict[str, Any]:
     }
 
 
+def words_from_segment(item: dict[str, Any]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for raw in item.get("words") or []:
+        if not isinstance(raw, dict):
+            continue
+        text = str(raw.get("word") or raw.get("text") or "").strip()
+        if not text:
+            continue
+        if raw.get("start") is None:
+            continue
+        start = float(raw["start"])
+        end = float(raw["end"]) if raw.get("end") is not None else start
+        if end < start:
+            end = start
+        out.append({"startSec": round(start, 3), "endSec": round(end, 3), "text": text})
+    return out
+
+
 def lines_from_segments(segments: list[dict[str, Any]]) -> list[dict[str, Any]]:
     lines: list[dict[str, Any]] = []
     for item in segments:
@@ -61,7 +79,11 @@ def lines_from_segments(segments: list[dict[str, Any]]) -> list[dict[str, Any]]:
         end = float(item.get("end") or start)
         if end < start:
             end = start
-        lines.append({"startSec": round(start, 3), "endSec": round(end, 3), "text": text})
+        line: dict[str, Any] = {"startSec": round(start, 3), "endSec": round(end, 3), "text": text}
+        words = words_from_segment(item)
+        if words:
+            line["words"] = words
+        lines.append(line)
     return lines
 
 
@@ -128,7 +150,7 @@ def transcribe_vocal_wav(
         model, model_name = _load_whisper(device)
         result = model.transcribe(
             str(path),
-            word_timestamps=False,
+            word_timestamps=True,
             condition_on_previous_text=False,
             fp16=device == "cuda",
         )
@@ -143,9 +165,18 @@ def transcribe_vocal_wav(
     except Exception:
         duration = 0.0
     if duration > 0:
+        cap = round(duration, 3)
         for line in lines:
-            line["endSec"] = min(line["endSec"], round(duration, 3))
+            line["endSec"] = min(line["endSec"], cap)
             line["startSec"] = min(max(0.0, line["startSec"]), line["endSec"])
+            words = line.get("words") or []
+            clipped: list[dict[str, Any]] = []
+            for word in words:
+                end = min(float(word["endSec"]), cap)
+                start = min(max(0.0, float(word["startSec"])), end)
+                clipped.append({**word, "startSec": start, "endSec": end})
+            if clipped:
+                line["words"] = clipped
     text = str(result.get("text") or "").strip()
     if not text:
         text = " ".join(line["text"] for line in lines).strip()

@@ -1,17 +1,21 @@
 import { JobNotFoundError } from "./lastJob";
 import {
+  analyzeFetchUrls,
   analyzePath,
   audioUrl,
+  deleteJobRequest,
   loadJobsPayload,
   looksLikeHtml,
   LOCAL_ANALYZE,
-  shouldProxyJobs,
+  stemPlaySrc,
   stemUrl,
+  STEM_AUDIO_CROSS_ORIGIN,
 } from "./jobsPayload";
 import type { CompareSnapshot } from "./compareSnapshot";
-import type { AnalysisJob, ChordSegment } from "./types";
+import type { AnalysisJob, ChordSegment, SheetMeta } from "./types";
+import type { SheetVoicings } from "./chordDiagrams";
 
-export { audioUrl, LOCAL_ANALYZE, stemUrl };
+export { audioUrl, LOCAL_ANALYZE, stemPlaySrc, stemUrl, STEM_AUDIO_CROSS_ORIGIN };
 
 function isJsonResponse(res: Response): boolean {
   return (res.headers.get("content-type") || "").includes("json");
@@ -25,9 +29,7 @@ function jsonHeaders(init?: RequestInit): Headers {
 
 async function fetchAnalyze(path: string, init?: RequestInit): Promise<Response> {
   const opts: RequestInit = { cache: "no-store", ...init, headers: jsonHeaders(init) };
-  const urls = shouldProxyJobs()
-    ? [`${LOCAL_ANALYZE}${path}`, `/api${path}`]
-    : [`${LOCAL_ANALYZE}${path}`];
+  const urls = analyzeFetchUrls(path);
   let fallback: Response | null = null;
   for (const url of urls) {
     try {
@@ -140,7 +142,8 @@ export type DeleteJobResult = {
 
 export async function deleteJob(id: string): Promise<DeleteJobResult> {
   // Loopback must DELETE 127.0.0.1:8000. Leftover Vite `/api/jobs/...` 404s (Past list already uses 8000).
-  const res = await fetchAnalyze(`/jobs/${encodeURIComponent(id)}`, { method: "DELETE" });
+  const req = deleteJobRequest(id);
+  const res = await fetchAnalyze(`/jobs/${encodeURIComponent(id)}`, { method: req.method });
   if (res.status === 404) throw new JobNotFoundError(id);
   if (!res.ok) throw new Error(await readError(res));
   try {
@@ -159,9 +162,18 @@ export function spectrogramUrl(id: string, stem?: string | null): string {
   return analyzePath(`/jobs/${id}/spectrogram.png`);
 }
 
-export function surfaceUrl(id: string, start: number, end: number, stem?: string | null): string {
+export function surfaceUrl(
+  id: string,
+  start: number,
+  end: number,
+  stem?: string | null,
+  maxHz?: number | null,
+  nFft?: number | null,
+): string {
   const query = new URLSearchParams({ start: String(start), end: String(end) });
   if (stem) query.set("stem", stem);
+  if (maxHz != null && Number.isFinite(maxHz) && maxHz > 0) query.set("maxHz", String(Math.round(maxHz)));
+  if (nFft != null && Number.isFinite(nFft) && nFft > 0) query.set("nFft", String(Math.round(nFft)));
   return analyzePath(`/jobs/${id}/surface?${query.toString()}`);
 }
 
@@ -216,6 +228,26 @@ export async function patchChordSegments(id: string, segments: ChordSegment[]): 
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ segments }),
+  });
+  if (!res.ok) throw new Error(await readError(res));
+  return res.json();
+}
+
+export async function saveSheetVoicings(id: string, voicings: SheetVoicings): Promise<AnalysisJob> {
+  const res = await fetchAnalyze(`/jobs/${encodeURIComponent(id)}/sheet-voicings`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ voicings }),
+  });
+  if (!res.ok) throw new Error(await readError(res));
+  return res.json();
+}
+
+export async function saveSheetMeta(id: string, meta: SheetMeta): Promise<AnalysisJob> {
+  const res = await fetchAnalyze(`/jobs/${encodeURIComponent(id)}/sheet-meta`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(meta),
   });
   if (!res.ok) throw new Error(await readError(res));
   return res.json();
@@ -376,6 +408,7 @@ export async function askCoach(
     messages: { role: "user" | "assistant"; content: string }[];
     genre?: string | null;
     references?: CompareSnapshot[];
+    mode?: "chat" | "critique" | "suggest" | null;
   },
 ): Promise<CoachReply> {
   const res = await fetchAnalyze(`/jobs/${encodeURIComponent(id)}/coach`, {

@@ -33,6 +33,8 @@ from .config import (
 from .decode import extension_ok
 from .inbox import inbox_payload, resolve_track, sync_inbox
 from .chord_edit import replace_chord_segments
+from .sheet_meta import apply_sheet_meta
+from .sheet_voicings import apply_sheet_voicings
 from .jobs import (
     analysis_path,
     delete_matching_jobs,
@@ -157,6 +159,7 @@ class CoachBody(BaseModel):
     messages: list[CoachTurn] = []
     genre: str | None = None
     references: list[dict[str, Any]] = []
+    mode: str | None = None
 
 
 class LyricLineEdit(BaseModel):
@@ -168,6 +171,18 @@ class LyricLineEdit(BaseModel):
 class LyricEditBody(BaseModel):
     lines: list[LyricLineEdit] = []
     text: str | None = None
+
+
+class SheetMetaBody(BaseModel):
+    authors: str = ""
+    dateCreated: str = ""
+    copyrighted: bool = False
+    pro: str = "none"
+    proName: str = ""
+
+
+class SheetVoicingsBody(BaseModel):
+    voicings: dict[str, str] = {}
 
 
 def _create_job_from_file(source: Path, filename: str) -> dict:
@@ -320,6 +335,26 @@ def get_job(job_id: str) -> dict:
     if doc is None:
         raise HTTPException(status_code=404, detail="Job not found")
     return doc
+
+
+@app.patch("/jobs/{job_id}/sheet-meta")
+def patch_job_sheet_meta(job_id: str, body: SheetMetaBody) -> dict:
+    if read_document(job_id) is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+    try:
+        return update_document(job_id, lambda doc: apply_sheet_meta(doc, body.model_dump()))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+
+
+@app.patch("/jobs/{job_id}/sheet-voicings")
+def patch_job_sheet_voicings(job_id: str, body: SheetVoicingsBody) -> dict:
+    if read_document(job_id) is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+    try:
+        return update_document(job_id, lambda doc: apply_sheet_voicings(doc, body.voicings))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
 
 
 @app.patch("/jobs/{job_id}/chords")
@@ -542,6 +577,7 @@ def post_coach(job_id: str, body: CoachBody) -> dict:
             body.genre,
             list(body.references or []),
             history,
+            body.mode,
         )
         reply = coach_mod.complete_chat(messages)
     except HTTPException:
@@ -609,7 +645,14 @@ def get_stem_spectrogram(job_id: str, name: str):
 
 
 @app.get("/jobs/{job_id}/surface")
-def get_surface(job_id: str, start: float = 0.0, end: float | None = None, stem: str | None = None):
+def get_surface(
+    job_id: str,
+    start: float = 0.0,
+    end: float | None = None,
+    stem: str | None = None,
+    maxHz: float | None = None,
+    nFft: int | None = None,
+):
     import numpy as np
     import soundfile as sf
 
@@ -636,7 +679,7 @@ def get_surface(job_id: str, start: float = 0.0, end: float | None = None, stem:
     y = frequency._to_mono(np.asarray(samples))
     duration = float(y.size / sr) if sr else 0.0
     end_sec = duration if end is None else float(end)
-    return frequency.surface_window(y, int(sr), float(start), end_sec)
+    return frequency.surface_window(y, int(sr), float(start), end_sec, max_hz=maxHz, n_fft=nFft)
 
 
 @app.get("/jobs/{job_id}/analysis.json")
