@@ -19,13 +19,13 @@ cd songist
 
 Install `ffmpeg` (macOS: `brew install ffmpeg`). Python 3.11+ and Node 18+ are enough.
 
-Run the `cd` lines from the **repo root** (`songist/`). If the shell is already in `services/analyze`, `cd services/analyze` will print `no such file or directory` — skip it. If uvicorn says **address already in use** on port 8000, or Chrome still logs `GET http://localhost:5174/api/jobs` 502/404, an old process is still bound. `./run.sh` (or `run-api.sh` + `apps/web/run-web.sh`) kills those listeners and starts a fresh API + Vite:
+Run the `cd` lines from the **repo root** (`songist/`). If the shell is already in `services/analyze`, `cd services/analyze` will print `no such file or directory` — skip it. If uvicorn says **address already in use** on port 8000, or Chrome still logs `GET http://localhost:5174/api/jobs` 502/404, an old process is still bound. `./run.sh` (or `run-api.sh` + `apps/web/run-web.sh`) kills those listeners and starts a fresh API + Vite. After `git pull`, do not keep a leftover `npm run dev` on 5174 — that process keeps serving the old `jobsPayload` (Chrome then shows `jobsPayload.ts:73`).
 
 ```bash
 ./run.sh
 ```
 
-That loads `services/analyze/.env` via `run-api.sh`, waits for `127.0.0.1:8000`, then starts Vite. Ctrl+C stops both. Two terminals still work; each script kills its own leftover port first. Open the Local URL Vite prints — do not type a port from memory.
+That loads `services/analyze/.env` (`OPENAI_API_KEY`) via `run-api.sh`, waits for `127.0.0.1:8000`, then starts Vite. Ctrl+C stops both. Two terminals still work; each script kills its own leftover port first. Open the Local URL Vite prints — do not type a port from memory.
 
 Terminal 1 — analysis API (from the repo root):
 
@@ -72,14 +72,16 @@ Start (from the repo root; skip the `cd` if you are already in `services/analyze
 cd services/analyze && ./run-api.sh
 ```
 
-Terminal 2 — web UI (from the repo root, in a second terminal):
+Terminal 2 — web UI (from the repo root, in a second terminal). This **kills leftover Vite on 5174** so pull + start cannot keep the old poll:
 
 ```bash
 cd apps/web
 ./run-web.sh
 ```
 
-After `npm run dev`, open the **Local** URL Vite prints (this checkout: [http://127.0.0.1:5174](http://127.0.0.1:5174)). Do not reuse an old :5173 tab. The Vite dev server proxies `/api` to `http://127.0.0.1:8000` (IPv4). uvicorn is `--host 127.0.0.1`, not `localhost`/`::1`; Chrome on `http://localhost:5174` should still list Past from that 8000 JSON even if the proxy 502s. The top of the dashboard is two icons: **Drop a mix from this computer** and **Past analyses**. Click either to expand a short strip — not a large block. Past: pick a song, then Open or Remove, or step newer/older. The scroller shows the newest five, then scrolls. Remove (after confirm) deletes every stored copy of that mix. Songs you opened on Try Live or another computer stayed on that machine. Optional Files ready (`~/Songist-Uploads`) lists on that Vite URL when the API is this computer. Ignore leftover Cursor/Try Live tabs.
+(`npm install` then `npm run dev` still works if 5174 is free. Prefer `./run-web.sh` after a pull.)
+
+After Vite starts, open the **Local** URL it prints (this checkout: [http://127.0.0.1:5174](http://127.0.0.1:5174)). Do not reuse an old :5173 tab. Hard-reload Chrome once. Past polls `http://127.0.0.1:8000/jobs` only — Chrome on `http://localhost:5174` must not GET `/api/jobs`. The Vite proxy still uses IPv4 `127.0.0.1:8000` for other `/api` paths. The top of the dashboard is two icons: **Drop a mix from this computer** and **Past analyses**. Click either to expand a short strip — not a large block. Past: pick a song, then Open or Remove, or step newer/older. The scroller shows the newest five, then scrolls. Remove (after confirm) deletes every stored copy of that mix. Songs you opened on Try Live or another computer stayed on that machine. Optional Files ready (`~/Songist-Uploads`) lists on that Vite URL when the API is this computer. Ignore leftover Cursor/Try Live tabs.
 
 If stems still look missing, print the real probe (same binary as uvicorn) instead of guessing pip:
 
